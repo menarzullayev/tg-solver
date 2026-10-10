@@ -67,6 +67,7 @@ For geometry tasks the solver also returns a figure spec: named points with exac
 coordinates, segments and vectors (arrows), circles, lateral surfaces (cylinder, cone), angle
 marks, shaded faces
 (`prompts/figure.md`). For tasks about functions it returns a graph instead: formulas in `x`,
+parametric and polar curves in `t`,
 marked points, asymptote lines, shaded areas (under a curve or between two curves); with no
 formula but an x-range it draws bare axes for vectors and points given by coordinates. Formulas are parsed with `ast` against a
 whitelist in `tgsolver/graph.py`; nothing the model writes is ever evaluated as code. `tgsolver/figure.py`

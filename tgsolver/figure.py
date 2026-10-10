@@ -120,7 +120,7 @@ def is_graph(spec) -> bool:
     g = spec.get("graph") or {}
     x0, x1 = g.get("x_min"), g.get("x_max")
     ranged = all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (x0, x1)) and x1 - x0 > 1e-9
-    return bool(g.get("functions")) or ranged
+    return bool(g.get("functions")) or bool(g.get("curves")) or ranged
 
 
 def angle_mark(P, angle, radius):

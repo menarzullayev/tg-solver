@@ -161,6 +161,71 @@ class VectorTest(unittest.TestCase):
             self.assertEqual(figure.render(spec, Path(d) / "v.png"), "auto")
 
 
+def curve(kind, label="", x="", y="", r="", t0=0.0, t1=2 * math.pi, fill=False):
+    return {"kind": kind, "x_expr": x, "y_expr": y, "r_expr": r, "t_min": t0, "t_max": t1,
+            "label": label, "dashed": False, "fill": fill}
+
+
+def curves_spec(*curves, **over):
+    base = dict(functions=[], curves=list(curves), x_min=0, x_max=0, y_min=0, y_max=0, marks=[], lines=[], fills=[])
+    base.update(over)
+    return graph_spec(**base)
+
+
+class CurveTest(unittest.TestCase):
+    def points(self, c):
+        (spec, fn), = graph.compile_curves({"curves": [c]})
+        return graph.sample_curve(spec, fn)
+
+    def test_parametric_circle_has_constant_radius(self):
+        x, y = self.points(curve("parametric", x="2*cos(t)", y="2*sin(t)"))
+        self.assertTrue(np.allclose(np.hypot(x, y), 2))
+        self.assertAlmostEqual(x[0], 2)
+        self.assertAlmostEqual(y[len(y) // 4], 2, places=6)
+
+    def test_polar_cardioid_passes_through_known_points(self):
+        x, y = self.points(curve("polar", r="1 + cos(t)"))
+        self.assertTrue(np.allclose([x[0], y[0]], [2, 0]))                    # t = 0
+        self.assertTrue(np.allclose([x[len(x) // 2], y[len(y) // 2]], [0, 0], atol=1e-9))   # t = π: the cusp
+        self.assertTrue(np.allclose([x[len(x) // 4], y[len(y) // 4]], [0, 1], atol=1e-9))   # t = π/2
+        area = 0.5 * abs(float(np.sum(x[:-1] * y[1:] - x[1:] * y[:-1])))       # shoelace formula
+        self.assertAlmostEqual(area, 1.5 * math.pi, places=3)                 # known area 3π/2
+
+    def test_curve_uses_t_and_function_uses_x(self):
+        with self.assertRaises(graph.GraphError):
+            graph.compile_curves({"curves": [curve("parametric", x="cos(x)", y="sin(x)")]})
+        with self.assertRaises(graph.GraphError):
+            graph.compile_expr("t**2")
+        self.assertTrue(np.allclose(graph.compile_expr("t**2", "t")(np.array([3.0])), [9]))
+
+    def test_rejects_bad_curves(self):
+        bad = [curve("spiral", r="t"), curve("polar", r="t", t0=3, t1=1), curve("polar", r=""),
+               curve("parametric", x="cos(t)", y=""), curve("polar", r="__import__('os')"),
+               curve("polar", r="sqrt(-1 - t**2)")]
+        with tempfile.TemporaryDirectory() as d:
+            for c in bad:
+                with self.subTest(c=c), self.assertRaises(figure.FigureError):
+                    figure.render(curves_spec(c), Path(d) / "c.png")
+
+    def test_branch_jumps_are_cut(self):
+        x, y = self.points(curve("parametric", x="t", y="tan(t)", t0=-4, t1=4))
+        self.assertTrue(np.isnan(y).any())
+        ok = np.isfinite(y[1:]) & np.isfinite(y[:-1])
+        self.assertLess(np.abs(np.diff(y))[ok].max(), 20)                     # no stroke across a pole
+
+    def test_curves_size_the_picture_and_functions_still_need_a_range(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "c.png"
+            spec = curves_spec(curve("polar", "r = 1 + cos φ", r="1 + cos(t)", fill=True),
+                               curve("parametric", "x² + y² = 4", x="2*cos(t)", y="2*sin(t)"))
+            self.assertTrue(figure.is_graph(spec))
+            self.assertEqual(figure.render(spec, out), "graph")
+            self.assertGreater(out.stat().st_size, 10_000)
+            fn = {"expr": "x", "label": "", "x_min": 0, "x_max": 0, "dashed": False}
+            with self.assertRaises(figure.FigureError):                        # a function, but no x-range
+                figure.render(curves_spec(curve("polar", r="1"), functions=[fn]), out)
+
+
 class GraphRenderTest(unittest.TestCase):
     def test_renders_png(self):
         with tempfile.TemporaryDirectory() as d:

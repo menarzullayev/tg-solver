@@ -27,7 +27,8 @@ You do not draw; you give exact data:
 - `title`: one short line in the reader's language.
 
 Function graphs: for a task about a function (graph of a function, roots, extrema,
-inequalities solved graphically, area under a curve, intersection of curves) fill `graph`
+inequalities solved graphically, area under a curve, intersection of curves, a curve given
+parametrically or in polar coordinates) fill `graph`
 instead of drawing a shape. Then `points`, `segments` (2D, z = 0) are optional extras drawn
 on the same axes, and `circles`, `surfaces`, `faces`, `angles` are ignored.
 - `functions`: `expr` is a formula in `x` using only + - * / ** (or ^), parentheses,
@@ -35,7 +36,17 @@ on the same axes, and `circles`, `surfaces`, `faces`, `angles` are ignored.
   sqrt cbrt abs exp ln log10 log2 sign floor ceil. Write every multiplication explicitly:
   `2*x`, `x*(x-1)`, `3*sin(2*x)`. `label` is what the legend shows ("y = x² − 4x + 3").
   Per-function `x_min`/`x_max` restrict that one curve; set both to 0 to use the full range.
-- `x_min`, `x_max`: the visible interval. `y_min`, `y_max`: the vertical range, or both 0
+- `curves`: curves that are not graphs of a function of x. The parameter is always called
+  `t` (same formula rules as above, with `t` instead of `x`).
+  `kind` "parametric": `x_expr` and `y_expr` are formulas in t (leave `r_expr` empty).
+  A circle x² + y² = 4 is `2*cos(t)`, `2*sin(t)` for t from 0 to 2*pi; an ellipse, a
+  cycloid, an astroid, a Lissajous figure are written the same way.
+  `kind` "polar": `r_expr` is r as a formula in the angle t (leave `x_expr`, `y_expr`
+  empty): a cardioid `1 + cos(t)`, a rose `sin(3*t)`, a spiral `0.5*t`, a lemniscate.
+  `t_min`, `t_max` are numbers (6.283185 for 2π). `fill` true shades the inside of a closed
+  curve (for area tasks). `label` is the legend text ("r = 1 + cos φ").
+- `x_min`, `x_max`: the visible interval. With curves and no functions you may set both to
+  0 and the program fits the picture to the curves. `y_min`, `y_max`: the vertical range, or both 0
   to let the program choose. `equal` true forces the same scale on both axes.
 - `marks`: important points with a label: roots, vertex, intersections ("(1; 0)").
 - `lines`: dashed vertical (`axis` "x") or horizontal (`axis` "y") lines at `value`:
@@ -48,7 +59,7 @@ Vectors and points on a coordinate plane without any function (vector sums, coor
 a triangle given by vertex coordinates): leave `functions` empty but give `x_min` < `x_max`
 (and a y-range, or both 0 for automatic). The axes are then drawn and `points` and
 `segments` (with `arrow` for vectors) are placed on them.
-When there is no graph, set `functions` to an empty array, the four range numbers to 0,
+When there is no graph, set `functions` and `curves` to empty arrays, the four range numbers to 0,
 `equal` to false, and the other arrays empty.
 
 The coordinates must satisfy the task exactly (lengths, angles, tangencies): the drawing is

@@ -9,7 +9,7 @@ import math
 import numpy as np
 
 MAX_EXPR_LEN = 120
-MAX_FUNCTIONS, MAX_MARKS, MAX_LINES, MAX_FILLS = 6, 20, 8, 4
+MAX_FUNCTIONS, MAX_MARKS, MAX_LINES, MAX_FILLS, MAX_CURVES = 6, 20, 8, 4, 6
 COLORS = ["#C00000", "#2E75B6", "#2E7D32", "#7B3FA0", "#D98200", "#00838F"]
 INK = "#1F3864"
 
@@ -28,8 +28,15 @@ BINOPS = {ast.Add: np.add, ast.Sub: np.subtract, ast.Mult: np.multiply, ast.Div:
 
 GRAPH_SCHEMA = {
     "type": "object",
-    "required": ["functions", "x_min", "x_max", "y_min", "y_max", "equal", "marks", "lines", "fills"],
+    "required": ["functions", "curves", "x_min", "x_max", "y_min", "y_max", "equal", "marks", "lines", "fills"],
     "properties": {
+        "curves": {"type": "array", "items": {
+            "type": "object",
+            "required": ["kind", "x_expr", "y_expr", "r_expr", "t_min", "t_max", "label", "dashed", "fill"],
+            "properties": {"kind": {"type": "string", "enum": ["parametric", "polar"]},
+                           "x_expr": {"type": "string"}, "y_expr": {"type": "string"}, "r_expr": {"type": "string"},
+                           "t_min": {"type": "number"}, "t_max": {"type": "number"}, "label": {"type": "string"},
+                           "dashed": {"type": "boolean"}, "fill": {"type": "boolean"}}}},
         "functions": {"type": "array", "items": {
             "type": "object", "required": ["expr", "label", "x_min", "x_max", "dashed"],
             "properties": {"expr": {"type": "string"}, "label": {"type": "string"}, "x_min": {"type": "number"},
@@ -56,8 +63,9 @@ class GraphError(ValueError):
     pass
 
 
-def compile_expr(expr: str):
-    """Turn 'x**2 - 4*x + 3' into a function of a numpy array. Raises GraphError on anything else."""
+def compile_expr(expr: str, var: str = "x"):
+    """Turn 'x**2 - 4*x + 3' into a function of a numpy array. Raises GraphError on anything else.
+    `var` is the one variable name the expression may use."""
     if not isinstance(expr, str) or not expr.strip() or len(expr) > MAX_EXPR_LEN:
         raise GraphError("expression missing or too long")
     try:
@@ -72,7 +80,7 @@ def compile_expr(expr: str):
             value = np.float64(node.value)          # floats: 9**9**9 overflows to inf, never a huge int
             return lambda x: value
         if isinstance(node, ast.Name):
-            if node.id == "x":
+            if node.id == var:
                 return lambda x: x
             if node.id in CONSTS:
                 value = np.float64(CONSTS[node.id])
@@ -144,8 +152,9 @@ def validate(g: dict):
     if len(g.get("marks") or []) > MAX_MARKS or len(g.get("lines") or []) > MAX_LINES \
             or len(g.get("fills") or []) > MAX_FILLS:
         raise GraphError("too many graph elements")
+    curves = compile_curves(g)
     x0, x1 = _num(g.get("x_min"), "x_min"), _num(g.get("x_max"), "x_max")
-    if not x1 - x0 > 1e-9:
+    if not x1 - x0 > 1e-9 and (fns or not curves):     # only curves can size the picture themselves
         raise GraphError("x_min must be less than x_max")
     _num(g.get("y_min"), "y_min"), _num(g.get("y_max"), "y_max")
     compiled = []
@@ -171,6 +180,45 @@ def validate(g: dict):
             raise GraphError("fill needs a different second function, or -1 for the x-axis")
         _num(fl.get("x_from"), "fill"), _num(fl.get("x_to"), "fill")
     return compiled
+
+
+def compile_curves(g: dict):
+    """Curves given by a parameter: [(spec, function t -> (x, y))]. In a polar curve t is the angle."""
+    curves = g.get("curves") or []
+    if len(curves) > MAX_CURVES:
+        raise GraphError(f"at most {MAX_CURVES} curves")
+    out = []
+    for c in curves:
+        if not _num(c.get("t_max"), "t_max") - _num(c.get("t_min"), "t_min") > 1e-9:
+            raise GraphError("t_min must be less than t_max")
+        if len(str(c.get("label", ""))) > 40:
+            raise GraphError("curve label too long")
+        if c.get("kind") == "parametric":
+            fx, fy = compile_expr(c.get("x_expr"), "t"), compile_expr(c.get("y_expr"), "t")
+            out.append((c, lambda t, fx=fx, fy=fy: (fx(t), fy(t))))
+        elif c.get("kind") == "polar":
+            fr = compile_expr(c.get("r_expr"), "t")
+            out.append((c, lambda t, fr=fr: (fr(t) * np.cos(t), fr(t) * np.sin(t))))
+        else:
+            raise GraphError(f"curve kind must be parametric or polar: {c.get('kind')!r}")
+    return out
+
+
+def sample_curve(curve, fn, n=2401):
+    """Points of a parametric or polar curve, with gaps (nan) where it is undefined or runs off."""
+    t = np.linspace(curve["t_min"], curve["t_max"], n)
+    x, y = (np.array(v, dtype=np.float64) for v in fn(t))
+    bad = ~(np.isfinite(x) & np.isfinite(y))
+    x[bad] = y[bad] = np.nan
+    if (~bad).sum() < 2:
+        raise GraphError(f"curve has no finite points: {curve.get('label') or curve.get('kind')}")
+    lo, hi = np.nanpercentile(np.c_[x, y], [5, 95], axis=0)
+    span = max(float((hi - lo).max()), 1e-9)                  # size of the bulk of the curve
+    far = (np.abs(x - (lo[0] + hi[0]) / 2) > 25 * span) | (np.abs(y - (lo[1] + hi[1]) / 2) > 25 * span)
+    x[far] = y[far] = np.nan
+    jump = np.hypot(np.diff(x), np.diff(y)) > 2 * span         # a branch change, not a real stroke
+    x[1:][jump] = y[1:][jump] = np.nan
+    return x, y
 
 
 def sample(fn, x0, x1, y_span=None, n=1601):
@@ -200,14 +248,21 @@ def render(spec: dict, P: dict, out_path):
 
     g = spec["graph"]
     fns = validate(g)
+    curves = [(c, sample_curve(c, fn)) for c, fn in compile_curves(g)]
+    extra_x = [np.array([p[0] for p in P.values()] + [m["x"] for m in g.get("marks") or []])]
+    extra_y = [np.array([p[1] for p in P.values()] + [m["y"] for m in g.get("marks") or []])]
     x0, x1 = float(g["x_min"]), float(g["x_max"])
     y0, y1 = float(g["y_min"]), float(g["y_max"])
+    if not x1 - x0 > 1e-9:                           # automatic horizontal range, from the curves
+        xs = np.concatenate([xy[0] for _, xy in curves] + extra_x)
+        xs = xs[np.isfinite(xs)]
+        pad = max(0.1 * np.ptp(xs), 0.5)
+        x0, x1 = min(xs.min() - pad, -0.3 * pad), max(xs.max() + pad, 0.3 * pad)
     for f, fn in zip(g["functions"], fns):
         if not np.isfinite(sample(fn, x0, x1)[1]).any():
             raise GraphError(f"function has no finite values on the interval: {f['expr']}")
     if not y1 - y0 > 1e-9:                           # automatic vertical range
-        ys = np.concatenate([sample(fn, x0, x1)[1] for fn in fns]
-                            + [np.array([p[1] for p in P.values()] + [m["y"] for m in g.get("marks") or []])])
+        ys = np.concatenate([sample(fn, x0, x1)[1] for fn in fns] + [xy[1] for _, xy in curves] + extra_y)
         ys = ys[np.isfinite(ys)]
         if not len(ys):
             raise GraphError("nothing to show: no finite function values, points or marks")
@@ -226,6 +281,12 @@ def render(spec: dict, P: dict, out_path):
         x, y = sample(fn, max(a, x0), min(b, x1), span)
         ax.plot(x, y, color=COLORS[i % len(COLORS)], lw=2, ls=(0, (5, 3)) if f.get("dashed") else "-",
                 label=f.get("label") or None)
+    for i, (c, (x, y)) in enumerate(curves, len(fns)):
+        color = COLORS[i % len(COLORS)]
+        if c.get("fill"):
+            ok = np.isfinite(x)
+            ax.fill(x[ok], y[ok], color=color, alpha=0.18, lw=0)
+        ax.plot(x, y, color=color, lw=2, ls=(0, (5, 3)) if c.get("dashed") else "-", label=c.get("label") or None)
     for ln in g.get("lines") or []:
         draw = ax.axvline if ln["axis"] == "x" else ax.axhline
         draw(ln["value"], color="#555555", lw=1.1, ls=(0, (4, 3)))
@@ -249,7 +310,7 @@ def render(spec: dict, P: dict, out_path):
 
     ax.set_xlim(x0, x1)
     ax.set_ylim(y0, y1)
-    if g.get("equal"):
+    if g.get("equal") or any(c["kind"] == "polar" for c, _ in curves):   # polar shapes need true proportions
         ax.set_aspect("equal", adjustable="box")
     for side in ("top", "right"):
         ax.spines[side].set_visible(False)
@@ -266,7 +327,7 @@ def render(spec: dict, P: dict, out_path):
                 xytext=(8, 0), fontsize=12, color=INK, style="italic")
     ax.grid(color="#D9D9D9", lw=0.6)
     ax.tick_params(colors=INK, labelsize=9)
-    if any(f.get("label") for f in g["functions"]):
+    if any(f.get("label") for f in list(g["functions"]) + [c for c, _ in curves]):
         ax.legend(loc="best", fontsize=10, framealpha=0.9)
     if spec.get("title"):
         ax.set_title(spec["title"], fontsize=11, color=INK, wrap=True, pad=14)
