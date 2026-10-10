@@ -14,6 +14,11 @@ You do not draw; you give exact data:
   or "√3", or an empty string.
 - `circles`: `center` is a named point, `radius` a number, `normal` the unit normal of the
   circle's plane ([0, 0, 1] in plane geometry).
+- `surfaces`: curved lateral surfaces. `from` is the centre of a circle; `to` is either the
+  centre of another circle (cylinder, truncated cylinder, frustum: the program joins the
+  two circles with straight generators) or an ordinary point (cone with that apex). Use it
+  whenever the task is about a cylinder or a cone, so the body is visible, not just its
+  bases. Leave the array empty otherwise.
 - `faces`: lists of point names for polygons to shade lightly (optional; use sparingly).
 - `title`: one short line in the reader's language.
 

@@ -9,12 +9,13 @@ import math
 
 import numpy as np
 
-MAX_POINTS, MAX_SEGMENTS, MAX_CIRCLES, MAX_FACES = 40, 80, 10, 12
+MAX_POINTS, MAX_SEGMENTS, MAX_CIRCLES, MAX_FACES, MAX_SURFACES = 40, 80, 10, 12, 6
 INK, RED, BLUE = "#1F3864", "#C00000", "#2E75B6"
 
 FIGURE_SCHEMA = {
     "type": "object",
-    "required": ["needed", "title", "points", "segments", "circles", "faces", "source_image", "source_points"],
+    "required": ["needed", "title", "points", "segments", "circles", "faces", "surfaces", "source_image",
+                 "source_points"],
     "properties": {
         "needed": {"type": "boolean"},
         "title": {"type": "string"},
@@ -32,6 +33,9 @@ FIGURE_SCHEMA = {
                            "normal": {"type": "array", "items": {"type": "number"}},
                            "dashed": {"type": "boolean"}}}},
         "faces": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}},
+        "surfaces": {"type": "array", "items": {
+            "type": "object", "required": ["from", "to"],
+            "properties": {"from": {"type": "string"}, "to": {"type": "string"}}}},
         "source_image": {"type": "integer"},
         "source_points": {"type": "array", "items": {
             "type": "object", "required": ["name", "u", "v"],
@@ -80,6 +84,14 @@ def validate(spec: dict) -> dict:
     for f in spec.get("faces") or []:
         if len(f) < 3 or any(n not in P for n in f):
             raise FigureError("face refers to unknown point")
+    centres = {c["center"] for c in spec.get("circles") or []}
+    if len(spec.get("surfaces") or []) > MAX_SURFACES:
+        raise FigureError("too many surfaces")
+    for sf in spec.get("surfaces") or []:
+        if sf.get("from") not in centres:
+            raise FigureError(f"surface must start at a circle centre: {sf.get('from')}")
+        if sf.get("to") not in P or sf["to"] == sf["from"]:
+            raise FigureError(f"surface ends at unknown point: {sf.get('to')}")
     if len(str(spec.get("title", ""))) > 90:
         raise FigureError("title too long")
     return P
@@ -91,14 +103,42 @@ def is_3d(spec, P) -> bool:
     return any(abs(c["normal"][0]) > 1e-9 or abs(c["normal"][1]) > 1e-9 for c in spec.get("circles") or [])
 
 
-def circle_points(center, radius, normal, n=181):
-    normal = np.asarray(normal, float) / np.linalg.norm(normal)
-    helper = np.array([1.0, 0, 0]) if abs(normal[0]) < 0.9 else np.array([0, 1.0, 0])
-    u = np.cross(normal, helper)
-    u /= np.linalg.norm(u)
-    v = np.cross(normal, u)
+def _unit(v):
+    return np.asarray(v, float) / np.linalg.norm(v)
+
+
+def circle_points(center, radius, normal, n=181, u=None, flip=False):
+    """Points of a circle; `u` fixes the in-plane direction where the parameter starts."""
+    normal = _unit(normal)
+    if u is None:
+        helper = np.array([1.0, 0, 0]) if abs(normal[0]) < 0.9 else np.array([0, 1.0, 0])
+        u = _unit(np.cross(normal, helper))
+    v = np.cross(normal, u) * (-1 if flip else 1)
     t = np.linspace(0, 2 * np.pi, n)
     return center + radius * (np.outer(np.cos(t), u) + np.outer(np.sin(t), v))
+
+
+def lateral_surface(spec, P, surface, n=181):
+    """Generators of the surface from one circle to another circle (cylinder, truncated
+    cylinder, frustum) or to a single point (cone): two (n, 3) arrays of matching points."""
+    circles = {c["center"]: c for c in spec["circles"]}
+    c1 = circles[surface["from"]]
+    c2 = circles.get(surface["to"])
+    o1 = P[c1["center"]]
+    if c2 is None:
+        return circle_points(o1, c1["radius"], c1["normal"], n), np.tile(P[surface["to"]], (n, 1))
+    o2 = P[c2["center"]]
+    n1, n2 = _unit(c1["normal"]), _unit(c2["normal"])
+    common = np.cross(n1, n2)                       # direction shared by the two planes
+    u = _unit(common) if np.linalg.norm(common) > 1e-9 else None
+    a = circle_points(o1, c1["radius"], n1, n, u)
+    if u is None:                                   # parallel planes: start where the first circle starts
+        u = _unit(a[0] - o1)
+    # of the two ways to run round the second circle, keep the one whose radii stay aligned
+    # with the first circle's: that gives straight, untwisted generators
+    options = [circle_points(o2, c2["radius"], n2, n, u, flip) for flip in (False, True)]
+    b = max(options, key=lambda q: float(np.sum((q - o2) * (a - o1))))
+    return a, b
 
 
 def ortho_camera(az_deg, el_deg):
@@ -170,6 +210,13 @@ def render(spec: dict, out_path, image_size=None) -> str:
     for face in spec.get("faces") or []:
         poly = np.array([Q[n] for n in face])
         ax.fill(poly[:, 0], poly[:, 1], color=BLUE, alpha=0.10, lw=0)
+    for sf in spec.get("surfaces") or []:
+        a, b = (arr @ cam for arr in lateral_surface(spec, P, sf))
+        for i in range(0, len(a) - 1, 3):
+            quad = np.array([a[i], a[i + 3], b[i + 3], b[i]])
+            ax.fill(quad[:, 0], quad[:, 1], color=BLUE, alpha=0.13, lw=0)
+        for i in range(0, len(a) - 1, 15):
+            ax.plot([a[i, 0], b[i, 0]], [a[i, 1], b[i, 1]], color=BLUE, lw=0.7, alpha=0.85)
     for s in spec.get("segments") or []:
         a, b = Q[s["a"]], Q[s["b"]]
         style = dict(ls=(0, (5, 4)), lw=1.2) if s.get("dashed") else dict(lw=1.8)

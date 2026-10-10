@@ -20,8 +20,18 @@ def tetra_spec():
         "segments": [{"a": a, "b": b, "dashed": a + b == "AC", "label": ""}
                      for a, b in ("AD", "DC", "AC", "AB", "DB", "CB")],
         "circles": [{"center": "O", "radius": S3, "normal": [0, 0, 1], "dashed": False}],
-        "faces": [["A", "C", "D"]], "source_image": 0, "source_points": [],
+        "faces": [["A", "C", "D"]], "surfaces": [], "source_image": 0, "source_points": [],
     }
+
+
+def wedge_spec():
+    """Tetrahedron with the incircles of ACD and BCD joined by a truncated cylinder."""
+    spec = tetra_spec()
+    spec["points"].append({"name": "O2", "x": 4, "y": 4 * S3 / 3, "z": 2 * S6 / 3, "show": True})
+    n = np.cross(np.array([3, S3, 2 * S6]) - [6, 0, 0], np.array([3, 3 * S3, 0]) - [6, 0, 0])
+    spec["circles"].append({"center": "O2", "radius": S3, "normal": list(n / np.linalg.norm(n)), "dashed": False})
+    spec["surfaces"] = [{"from": "O", "to": "O2"}]
+    return spec
 
 
 class ValidateTest(unittest.TestCase):
@@ -51,6 +61,45 @@ class ValidateTest(unittest.TestCase):
     def test_rejects_oversized_specs(self):
         self.bad(lambda s: s["segments"].extend(copy.deepcopy(s["segments"][:1]) * 100))
         self.bad(lambda s: s.update(points=s["points"][:1]))
+
+
+class SurfaceTest(unittest.TestCase):
+    def test_truncated_cylinder_generators_are_parallel_and_meet_on_cd(self):
+        spec = wedge_spec()
+        P = figure.validate(spec)
+        a, b = figure.lateral_surface(spec, P, spec["surfaces"][0])
+        gen = b - a
+        length = np.linalg.norm(gen, axis=1)
+        axis = (P["O2"] - P["O"]) / 2                     # |O O2| = 2
+        long_ones = length > 1e-6
+        self.assertTrue(np.allclose(gen[long_ones] / length[long_ones, None], axis, atol=1e-9))
+        self.assertAlmostEqual(length.min(), 0, places=6)   # the circles touch at the midpoint of CD
+        self.assertAlmostEqual(length.max(), 4, places=3)
+
+    def test_straight_cylinder_and_cone(self):
+        spec = tetra_spec()
+        spec["points"].append({"name": "T", "x": 3, "y": S3, "z": 5, "show": True})
+        spec["circles"].append({"center": "T", "radius": S3, "normal": [0, 0, -1], "dashed": False})
+        spec["surfaces"] = [{"from": "O", "to": "T"}]
+        P = figure.validate(spec)
+        a, b = figure.lateral_surface(spec, P, spec["surfaces"][0])
+        self.assertTrue(np.allclose(b - a, [0, 0, 5], atol=1e-9))   # no twist despite opposite normals
+        spec["surfaces"] = [{"from": "O", "to": "B"}]
+        a, b = figure.lateral_surface(spec, figure.validate(spec), spec["surfaces"][0])
+        self.assertTrue(np.allclose(b, P["B"]))
+
+    def test_rejects_surface_not_starting_at_a_circle(self):
+        for bad in ({"from": "A", "to": "B"}, {"from": "O", "to": "nope"}, {"from": "O", "to": "O"}):
+            spec = tetra_spec()
+            spec["surfaces"] = [bad]
+            with self.assertRaises(figure.FigureError):
+                figure.validate(spec)
+
+    def test_renders_with_surface(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "w.png"
+            figure.render(wedge_spec(), out)
+            self.assertGreater(out.stat().st_size, 10_000)
 
 
 class CameraTest(unittest.TestCase):
