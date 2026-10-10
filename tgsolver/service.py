@@ -1,0 +1,270 @@
+"""tg-solver: watch Telegram groups and reply to posted tasks with a checked solution.
+
+    python -m tgsolver.service                      run the listener
+    python -m tgsolver.service --once               one poll cycle, then exit
+    python -m tgsolver.service --replay CHAT ID...  process these messages now; result goes
+                                                    to Saved Messages, never to the group
+"""
+import argparse
+import json
+import logging
+import sys
+import time
+from datetime import datetime
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
+
+from . import llm
+from .lint import lint, split_message
+from .mcp_client import McpClient, McpError
+from .store import Store, parse_sender
+
+ROOT = Path(__file__).resolve().parent.parent
+log = logging.getLogger("tgsolver")
+
+TRIAGE_SCHEMA = {"type": "object", "required": ["is_task", "reason", "reply_to_id", "summary"], "properties": {
+    "is_task": {"type": "boolean"}, "reason": {"type": "string"},
+    "reply_to_id": {"type": "integer"}, "summary": {"type": "string"}}}
+SOLVE_SCHEMA = {"type": "object",
+                "required": ["status", "problem_statement", "final_answer", "message", "confidence"],
+                "properties": {
+                    "status": {"type": "string", "enum": ["solved", "need_clarification", "cannot_solve"]},
+                    "problem_statement": {"type": "string"}, "final_answer": {"type": "string"},
+                    "message": {"type": "string"}, "confidence": {"type": "number"}}}
+VERIFY_SCHEMA = {"type": "object", "required": ["verdict", "independent_answer", "issues"], "properties": {
+    "verdict": {"type": "string", "enum": ["correct", "incorrect", "unsure"]},
+    "independent_answer": {"type": "string"}, "issues": {"type": "string"}}}
+REPAIR_SCHEMA = {"type": "object", "required": ["message"], "properties": {"message": {"type": "string"}}}
+
+
+def prompt(name):
+    return (ROOT / "prompts" / f"{name}.md").read_text(encoding="utf-8")
+
+
+class Service:
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.data = Path(cfg["data_dir"]).expanduser()
+        (self.data / "media").mkdir(parents=True, exist_ok=True)
+        self.store = Store(self.data / "state.db")
+        self.tg = McpClient(cfg["mcp_server"])
+        self.attempts = {}
+        self.fmt = prompt("format")
+
+    # ---------- Telegram ----------
+    def fetch(self, chat, limit):
+        res = self.tg.call("list_messages", {"chat_id": chat, "limit": limit})
+        return res.get("results", []) if isinstance(res, dict) else []
+
+    def download(self, chat, msg_id):
+        path = self.data / "media" / f"{chat}_{msg_id}.jpg"
+        if not path.exists():
+            self.tg.call("download_media", {"chat_id": chat, "message_id": msg_id, "file_path": str(path)})
+        if not path.exists():
+            raise McpError(f"download of {chat}/{msg_id} produced no file")
+        return path
+
+    def send(self, chat, text, reply_to=None):
+        for part in split_message(text):
+            if reply_to:
+                args = {"chat_id": chat, "message_id": reply_to, "text": part, "parse_mode": "rich"}
+                res = self.tg.call("reply_to_message", args)
+            else:
+                res = self.tg.call("send_message", {"chat_id": chat, "message": part, "parse_mode": "rich"})
+            if isinstance(res, dict) and res.get("sent") is False:
+                raise McpError(f"not sent: {res}")
+
+    def draft(self, chat, msg_id, reason, text):
+        link = f"https://t.me/{chat}/{msg_id}" if not str(chat).lstrip("-").isdigit() else f"{chat}/{msg_id}"
+        self.send(self.cfg["drafts_chat"],
+                  f"**Qoralama** (guruhga yuborilmadi)\n\nSabab: {reason}\n\nAsl xabar: {link}\n\n{text}")
+
+    # ---------- polling ----------
+    def poll(self):
+        my_id = self.cfg["my_user_id"]
+        for chat in self.cfg["chats"]:
+            last = self.store.last_seen(chat)
+            msgs = self.fetch(chat, 50)
+            if last is not None and msgs and min(m["id"] for m in msgs) > last + 1 and len(msgs) >= 50:
+                msgs = self.fetch(chat, 200)
+            for m in sorted(msgs, key=lambda m: m["id"]):
+                if last is None:
+                    # first run: remember history as context, never answer it
+                    sid, _ = parse_sender(m.get("sender", ""))
+                    self.store.add(chat, m, my_id, status="me" if sid == my_id else "done")
+                elif m["id"] > last and self.store.add(chat, m, my_id):
+                    log.info("new %s/%s from %s", chat, m["id"], m.get("sender"))
+
+    def cycle(self):
+        self.poll()
+        for batch in self.store.ready_batches(self.cfg["settle_seconds"]):
+            key = (batch[0]["chat"], batch[-1]["id"])
+            try:
+                self.process(batch)
+            except (llm.LLMError, McpError) as e:
+                self.attempts[key] = self.attempts.get(key, 0) + 1
+                log.warning("batch %s failed (attempt %s): %s", key, self.attempts[key], e)
+                if self.attempts[key] >= self.cfg["max_attempts"]:
+                    self.store.finish(key[0], batch[0]["sender_id"], [r["id"] for r in batch], "failed", str(e))
+                if isinstance(e, McpError):
+                    self.tg.close()
+
+    # ---------- one request ----------
+    def chat_text(self, context, batch, images):
+        answered = {r["reply_to"] for r in context if r["status"] == "me" and r["reply_to"]}
+        img_no = {mid: n for n, (mid, _) in enumerate(images, 1)}
+        lines = []
+        for tag, rows in (("context", context), ("NEW", batch)):
+            for r in rows:
+                who = "GROUP OWNER (you)" if r["status"] == "me" else r["sender"]
+                when = datetime.fromtimestamp(r["ts"]).strftime("%H:%M")
+                extra = ""
+                if r["media"]:
+                    extra = f" [image {img_no[r['id']]}]" if r["id"] in img_no else f" [{r['media']}, not shown]"
+                if r["id"] in answered:
+                    extra += " [ANSWERED by group owner]"
+                reply = f" (reply to {r['reply_to']})" if r["reply_to"] else ""
+                lines.append(f"{tag} id={r['id']} {when} {who}{reply}: {r['text']}{extra}")
+        return "<chat>\n" + "\n".join(lines) + "\n</chat>"
+
+    def process(self, batch, to_saved=False):
+        cfg = self.cfg
+        chat, sender_id = batch[0]["chat"], batch[0]["sender_id"]
+        ids = [r["id"] for r in batch]
+
+        trace = {"chat": chat, "ids": ids}
+
+        def done(outcome, detail="", answer=""):
+            log.info("%s/%s -> %s %s", chat, ids, outcome, detail[:200])
+            trace.update(outcome=outcome, detail=detail, message=answer)
+            (self.data / "jobs").mkdir(exist_ok=True)
+            (self.data / "jobs" / f"{chat}_{ids[-1]}.json").write_text(
+                json.dumps(trace, ensure_ascii=False, indent=1), encoding="utf-8")
+            if not to_saved:
+                self.store.finish(chat, sender_id, ids, outcome, detail, answer)
+
+        if not to_saved:
+            if time.time() - max(r["ts"] for r in batch) > cfg["max_age_minutes"] * 60:
+                return done("stale")
+            if self.store.answered_by_me(chat, ids):
+                return done("skipped_answered")
+
+        context = self.store.context(chat, min(ids), cfg["context_messages"])
+        recent = max(r["ts"] for r in batch) - cfg["context_image_minutes"] * 60
+        photo_rows = [r for r in context if r["sender_id"] == sender_id and r["media"] == "photo"
+                      and r["ts"] >= recent] + [r for r in batch if r["media"] == "photo"]
+        images = [(r["id"], self.download(chat, r["id"])) for r in photo_rows[-cfg["max_images"]:]]
+        paths = [p for _, p in images]
+        chat_text = self.chat_text(context, batch, images)
+        models, timeouts = cfg["models"], cfg["timeouts"]
+
+        triage = llm.run(models["triage"], prompt("triage"),
+                         f"{chat_text}\n\nNEW message ids: {ids}", TRIAGE_SCHEMA, paths, timeouts["triage"])
+        trace["triage"] = triage
+        if not triage["is_task"]:
+            return done("ignored", triage["reason"])
+        target = triage["reply_to_id"] if triage["reply_to_id"] in ids else ids[0]
+        log.info("%s/%s task: %s", chat, target, triage["summary"])
+
+        solved = llm.run(models["solve"], prompt("solve").replace("{format}", self.fmt),
+                         f"{chat_text}\n\nSolve the task in the NEW messages. "
+                         f"Rough hint from triage, possibly wrong: {triage['summary']}",
+                         SOLVE_SCHEMA, paths, timeouts["solve"])
+        message = solved["message"]
+        trace["solved"] = {k: v for k, v in solved.items() if k != "message"}
+        if solved["status"] != "solved":
+            self.draft(chat, target, f"model holati: {solved['status']}", message)
+            return done("draft_" + solved["status"], answer=message)
+
+        problems = lint(message)
+        if problems:
+            fixed = llm.run(models["solve"],
+                            "Reformat a Telegram message so it fits a phone screen. Change layout only; "
+                            "never change any number, sign, wording of the result, or the maths.\n\n" + self.fmt,
+                            "Problems found:\n- " + "\n- ".join(problems) + f"\n\n<message>\n{message}\n</message>",
+                            REPAIR_SCHEMA, (), timeouts["solve"])
+            message = fixed["message"]
+            problems = lint(message)
+
+        verdict = llm.run(models["verify"], prompt("verify"),
+                          f"{chat_text}\n\n<solution>\nTask as read: {solved['problem_statement']}\n"
+                          f"Final answer: {solved['final_answer']}\n\n{message}\n</solution>",
+                          VERIFY_SCHEMA, paths, timeouts["verify"])
+
+        trace.update(verdict=verdict, lint=problems)
+        reason = ""
+        if verdict["verdict"] != "correct":
+            reason = f"tekshiruv: {verdict['verdict']}. {verdict['issues']} (tekshiruvchi javobi: {verdict['independent_answer']})"
+        elif problems:
+            reason = "format telefonga sig'maydi: " + "; ".join(problems[:3])
+        elif to_saved:
+            reason = "replay rejimi (tekshiruvdan o'tdi, guruhga yuborishga tayyor)"
+        elif not cfg["live"]:
+            reason = "live=false (tekshiruvdan o'tdi)"
+
+        if reason:
+            self.draft(chat, target, reason, message)
+            return done("draft", reason, message)
+        self.send(chat, message, reply_to=target)
+        return done("replied", f"confidence={solved['confidence']}", message)
+
+    def replay(self, chat, ids):
+        my_id = self.cfg["my_user_id"]
+        msgs = sorted(self.fetch(chat, 200), key=lambda m: m["id"])
+        for m in msgs:
+            sid, _ = parse_sender(m.get("sender", ""))
+            self.store.add(chat, m, my_id, status="me" if sid == my_id else "done")
+        rows = self.store.db.execute(
+            f"SELECT * FROM messages WHERE chat=? AND id IN ({','.join('?' * len(ids))}) ORDER BY id",
+            (chat, *ids)).fetchall()
+        if len(rows) != len(ids):
+            sys.exit(f"only {len(rows)} of {len(ids)} messages found in the last 200")
+        self.process(rows, to_saved=True)
+
+
+def single_instance(data: Path):
+    lock = open(data / "service.lock", "w")
+    try:
+        import msvcrt
+        msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+    except ImportError:
+        import fcntl
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        sys.exit("tg-solver is already running")
+    return lock
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--config", default=str(ROOT / "config.json"))
+    ap.add_argument("--once", action="store_true")
+    ap.add_argument("--replay", nargs="+", metavar=("CHAT", "ID"))
+    args = ap.parse_args()
+    cfg = json.loads(Path(args.config).read_text(encoding="utf-8"))
+    svc = Service(cfg)
+
+    handlers = [RotatingFileHandler(svc.data / "service.log", maxBytes=2_000_000, backupCount=3, encoding="utf-8")]
+    if sys.stderr is not None:
+        handlers.append(logging.StreamHandler())
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", handlers=handlers)
+
+    if args.replay:
+        return svc.replay(args.replay[0], [int(i) for i in args.replay[1:]])
+    lock = single_instance(svc.data)  # noqa: F841 - held for the life of the process
+    log.info("started: chats=%s live=%s", cfg["chats"], cfg["live"])
+    while True:
+        try:
+            svc.cycle()
+        except McpError as e:
+            log.warning("telegram connection: %s", e)
+            svc.tg.close()
+        except Exception:
+            log.exception("cycle failed")
+        if args.once:
+            break
+        time.sleep(cfg["poll_seconds"])
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,64 @@
+# tg-solver
+
+Watches Telegram groups and replies to posted tasks (maths problems, exercises, questions,
+photos of them) with a checked solution, formatted to read well on a phone.
+
+## How it works
+
+```
+listener (Python, every 15 s)          no LLM, reads the group through the shared
+        |                              telegram-chigwell MCP server (no new session)
+        v
+batch per sender, 45 s of quiet        "hello" + photo + caption become one request
+        |
+        v
+triage   claude -p, haiku              is this a task? -> otherwise ignored
+solve    claude -p, opus               reads the photos, writes the reply
+lint     Python                        phone-width rules; one reformat pass if needed
+verify   claude -p, opus               independent re-solve, compares every number
+        |
+        +-- verified and fits a phone  -> reply in the group
+        +-- anything else              -> draft in Saved Messages with the reason
+```
+
+The model runs with `--tools ""` and no MCP servers: it can only return JSON. It cannot
+read files or send messages, so text planted in a group message cannot make it act.
+Sending is done by the Python service alone.
+
+## Run
+
+```
+.\run.ps1                 start hidden in the background
+.\stop.ps1                stop
+python -m tgsolver.service --once
+python -m tgsolver.service --replay oliy_matematika_tv 2745521 2745522
+python -m unittest discover -s tests
+```
+
+`--replay` runs the full pipeline on existing messages and always sends the result to Saved
+Messages, never to the group. Use it to test prompt or format changes.
+
+On first start the service records the current history as context and answers only messages
+that arrive afterwards. Messages older than `max_age_minutes` are never answered.
+
+## Configuration (`config.json`)
+
+| Key | Meaning |
+|---|---|
+| `chats` | Group usernames or ids to watch |
+| `live` | `true`: verified answers go to the group. `false`: everything goes to Saved Messages |
+| `mcp_server`, `my_user_id` | Telegram account used (must have Premium for rich formatting) |
+| `settle_seconds` | Quiet time after a sender's last message before the batch is processed |
+| `models`, `timeouts` | Model alias and time limit per stage |
+
+## Data (`~/.tg-solver`)
+
+`state.db` (messages and jobs), `service.log`, `jobs/<chat>_<id>.json` (full trace of each
+request: triage, reading of the task, verdict, message), `media/` (downloaded photos; they
+must live under the home folder, the only root the Telegram server may write to).
+
+## Phone format
+
+The rules live in `prompts/format.md` and are enforced by `tgsolver/lint.py`.
+`tests/approved_mobile.md` is a message confirmed to read well on a phone;
+`tests/rejected_wide.md` is the one that needed horizontal scrolling.

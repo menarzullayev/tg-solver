@@ -1,0 +1,53 @@
+"""Headless Claude Code calls (`claude -p`) with no tools and no MCP servers.
+
+The model only ever returns structured JSON; it cannot read files or reach Telegram, so
+text planted in a group message cannot make it act.
+"""
+import base64
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+MEDIA_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
+
+
+class LLMError(RuntimeError):
+    pass
+
+
+def run(model: str, system: str, text: str, schema: dict, images=(), timeout=600) -> dict:
+    content = []
+    for path in images:
+        path = Path(path)
+        content.append({"type": "image", "source": {
+            "type": "base64", "media_type": MEDIA_TYPES.get(path.suffix.lower(), "image/jpeg"),
+            "data": base64.b64encode(path.read_bytes()).decode()}})
+    content.append({"type": "text", "text": text})
+    cmd = [
+        shutil.which("claude") or "claude", "-p", "--model", model,
+        "--tools", "", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
+        "--disable-slash-commands", "--no-session-persistence",
+        "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+        "--system-prompt", system, "--json-schema", json.dumps(schema),
+    ]
+    try:
+        p = subprocess.run(
+            cmd, input=json.dumps({"type": "user", "message": {"role": "user", "content": content}}) + "\n",
+            capture_output=True, text=True, encoding="utf-8", timeout=timeout,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except subprocess.TimeoutExpired:
+        raise LLMError(f"{model}: timeout after {timeout}s") from None
+    result = None
+    for line in p.stdout.splitlines():
+        try:
+            obj = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if obj.get("type") == "result":
+            result = obj
+    if result is None:
+        raise LLMError(f"{model}: no result (rc={p.returncode}) {p.stderr[:300]}")
+    if result.get("is_error") or not isinstance(result.get("structured_output"), dict):
+        raise LLMError(f"{model}: {str(result.get('result'))[:300]}")
+    return result["structured_output"]

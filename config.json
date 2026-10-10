@@ -1,0 +1,17 @@
+{
+  "mcp_server": "telegram-chigwell-menarzullayev",
+  "my_user_id": 1808327630,
+  "chats": ["oliy_matematika_tv"],
+  "live": true,
+  "drafts_chat": "me",
+  "data_dir": "~/.tg-solver",
+  "poll_seconds": 15,
+  "settle_seconds": 45,
+  "context_messages": 15,
+  "context_image_minutes": 30,
+  "max_images": 8,
+  "max_attempts": 3,
+  "max_age_minutes": 180,
+  "models": {"triage": "haiku", "solve": "opus", "verify": "opus"},
+  "timeouts": {"triage": 180, "solve": 900, "verify": 600}
+}
