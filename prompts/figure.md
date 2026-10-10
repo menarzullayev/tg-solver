@@ -10,8 +10,9 @@ You do not draw; you give exact data:
   For plane geometry set z = 0 everywhere. `show` false hides the dot and the name (use it
   for helper points). Names are the labels from the task (A, B, O₁ ...), at most 6 characters.
 - `segments`: edges and auxiliary lines between named points. `dashed` true for hidden
-  edges and auxiliary lines (heights, radii, axes). `label` is a short length such as "6"
-  or "√3", or an empty string.
+  edges and auxiliary lines (heights, radii, axes). `arrow` true draws a vector: an
+  arrowhead at point `b` (so `a` is the tail and `b` the head). `label` is a short length
+  such as "6" or "√3", a vector name such as "a" or "a + b", or an empty string.
 - `circles`: `center` is a named point, `radius` a number, `normal` the unit normal of the
   circle's plane ([0, 0, 1] in plane geometry).
 - `surfaces`: curved lateral surfaces. `from` is the centre of a circle; `to` is either the
@@ -43,6 +44,10 @@ on the same axes, and `circles`, `surfaces`, `faces`, `angles` are ignored.
   function number (0 = first). `to_function` is -1 to shade between that curve and the
   x-axis, or the number of a second function to shade between the two curves (use their
   intersection abscissas as `x_from` and `x_to`).
+Vectors and points on a coordinate plane without any function (vector sums, coordinates,
+a triangle given by vertex coordinates): leave `functions` empty but give `x_min` < `x_max`
+(and a y-range, or both 0 for automatic). The axes are then drawn and `points` and
+`segments` (with `arrow` for vectors) are placed on them.
 When there is no graph, set `functions` to an empty array, the four range numbers to 0,
 `equal` to false, and the other arrays empty.
 

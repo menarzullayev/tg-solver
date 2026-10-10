@@ -99,6 +99,68 @@ class FillTest(unittest.TestCase):
             self.assertGreater(out.stat().st_size, 10_000)
 
 
+def vectors_spec():
+    """a = (3; 2), b = (1; 4) and their sum on a bare coordinate plane (no functions)."""
+    pts = {"O": (0, 0), "A": (3, 2), "B": (1, 4), "C": (4, 6)}
+    seg = lambda a, b, label, dashed=False, arrow=True: {"a": a, "b": b, "dashed": dashed, "arrow": arrow, "label": label}
+    spec = graph_spec(functions=[], x_min=-1, x_max=6, y_min=-1, y_max=7, marks=[], lines=[], fills=[])
+    spec["points"] = [{"name": n, "x": x, "y": y, "z": 0, "show": True} for n, (x, y) in pts.items()]
+    spec["segments"] = [seg("O", "A", "a"), seg("O", "B", "b"), seg("O", "C", "a + b"),
+                        seg("A", "C", "", dashed=True, arrow=False), seg("B", "C", "", dashed=True, arrow=False)]
+    return spec
+
+
+class VectorTest(unittest.TestCase):
+    def arrows(self, seg):
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        fig, ax = plt.subplots()
+        graph.draw_segment(ax, (0, 0), (3, 2), seg)
+        found = [t.arrow_patch for t in ax.texts if t.arrow_patch is not None]
+        limits = (ax.get_xlim(), ax.get_ylim())
+        plt.close(fig)
+        return found, limits
+
+    def test_arrow_flag_draws_exactly_one_head_and_plain_segments_none(self):
+        found, limits = self.arrows({"dashed": False, "arrow": True, "label": ""})
+        self.assertEqual(len(found), 1)
+        self.assertTrue(limits[0][1] >= 3 and limits[1][1] >= 2)      # the vector is inside the view
+        self.assertEqual(self.arrows({"dashed": False, "arrow": False, "label": ""})[0], [])
+        self.assertEqual(self.arrows({"dashed": True, "label": ""})[0], [])   # key missing: no arrow
+
+    def test_label_stays_on_its_own_side_of_the_line(self):
+        self.assertEqual(graph.label_anchor((-1, 0)), ("right", "center"))   # left of a vertical vector
+        self.assertEqual(graph.label_anchor((1, 0)), ("left", "center"))
+        self.assertEqual(graph.label_anchor((0, -1)), ("center", "top"))     # below a horizontal one
+        self.assertEqual(graph.label_anchor((-0.6, 0.8)), ("right", "bottom"))
+
+    def test_vectors_on_bare_axes_render_as_graph(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "v.png"
+            self.assertEqual(figure.render(vectors_spec(), out), "graph")
+            self.assertGreater(out.stat().st_size, 10_000)
+
+    def test_no_functions_and_no_range_is_not_a_graph(self):
+        spec = vectors_spec()
+        spec["graph"].update(x_min=0, x_max=0)
+        self.assertFalse(figure.is_graph(spec))
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(figure.render(spec, Path(d) / "v.png"), "2d")   # falls back to a plain drawing
+
+    def test_empty_plane_with_automatic_range_is_refused(self):
+        spec = graph_spec(functions=[], marks=[], lines=[], fills=[])        # y range 0..0, nothing to show
+        with tempfile.TemporaryDirectory() as d, self.assertRaises(figure.FigureError):
+            figure.render(spec, Path(d) / "v.png")
+
+    def test_vector_in_solid_geometry_renders(self):
+        spec = vectors_spec()
+        spec["graph"].update(x_min=0, x_max=0)
+        spec["points"][3]["z"] = 5                                           # lift C out of the plane
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(figure.render(spec, Path(d) / "v.png"), "auto")
+
+
 class GraphRenderTest(unittest.TestCase):
     def test_renders_png(self):
         with tempfile.TemporaryDirectory() as d:

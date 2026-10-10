@@ -99,6 +99,37 @@ def compile_expr(expr: str):
     return evaluate
 
 
+def label_anchor(normal):
+    """Text alignment that keeps a label wholly on the side its offset points to, so a long
+    label never runs back across the line it describes."""
+    ha = "left" if normal[0] > 0.35 else "right" if normal[0] < -0.35 else "center"
+    va = "bottom" if normal[1] > 0.35 else "top" if normal[1] < -0.35 else "center"
+    return ha, va
+
+
+def draw_segment(ax, a, b, seg, centre=None):
+    """One segment between 2D points: solid or dashed, optionally a vector with an arrowhead
+    at `b`, optionally labelled beside its midpoint (on the side away from `centre`)."""
+    a, b = np.asarray(a, float)[:2], np.asarray(b, float)[:2]
+    dashed = bool(seg.get("dashed"))
+    lw, ls = (1.2, (0, (5, 4))) if dashed else (1.8, "-")
+    if seg.get("arrow"):
+        ax.plot([a[0], b[0]], [a[1], b[1]], alpha=0)       # annotations do not extend the axis limits
+        ax.annotate("", xy=b, xytext=a, zorder=4, arrowprops=dict(
+            arrowstyle="-|>", color=INK, lw=lw, linestyle=ls, shrinkA=0, shrinkB=0, mutation_scale=17))
+    else:
+        ax.plot([a[0], b[0]], [a[1], b[1]], color=INK, lw=lw, ls=ls, solid_capstyle="round")
+    if seg.get("label"):
+        mid, d = (a + b) / 2, b - a
+        normal = np.array([-d[1], d[0]]) / (np.linalg.norm(d) or 1)
+        if centre is not None and normal @ (mid - np.asarray(centre)[:2]) < 0:
+            normal = -normal
+        ha, va = label_anchor(normal)
+        ax.annotate(seg["label"], mid, textcoords="offset points", xytext=normal * 6, fontsize=11,
+                    ha=ha, va=va, color="#C00000", zorder=6,
+                    bbox=dict(boxstyle="round,pad=0.12", fc="white", ec="none", alpha=0.75))
+
+
 def _num(v, what, limit=1e6):
     if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or abs(v) > limit:
         raise GraphError(f"bad number in {what}: {v!r}")
@@ -108,8 +139,8 @@ def _num(v, what, limit=1e6):
 def validate(g: dict):
     """Return the compiled functions; raise GraphError when the graph cannot be drawn safely."""
     fns = g.get("functions") or []
-    if not 1 <= len(fns) <= MAX_FUNCTIONS:
-        raise GraphError(f"need 1..{MAX_FUNCTIONS} functions")
+    if len(fns) > MAX_FUNCTIONS:                       # none is fine: a bare coordinate plane
+        raise GraphError(f"at most {MAX_FUNCTIONS} functions")
     if len(g.get("marks") or []) > MAX_MARKS or len(g.get("lines") or []) > MAX_LINES \
             or len(g.get("fills") or []) > MAX_FILLS:
         raise GraphError("too many graph elements")
@@ -171,11 +202,15 @@ def render(spec: dict, P: dict, out_path):
     fns = validate(g)
     x0, x1 = float(g["x_min"]), float(g["x_max"])
     y0, y1 = float(g["y_min"]), float(g["y_max"])
+    for f, fn in zip(g["functions"], fns):
+        if not np.isfinite(sample(fn, x0, x1)[1]).any():
+            raise GraphError(f"function has no finite values on the interval: {f['expr']}")
     if not y1 - y0 > 1e-9:                           # automatic vertical range
-        ys = np.concatenate([sample(fn, x0, x1)[1] for fn in fns])
+        ys = np.concatenate([sample(fn, x0, x1)[1] for fn in fns]
+                            + [np.array([p[1] for p in P.values()] + [m["y"] for m in g.get("marks") or []])])
         ys = ys[np.isfinite(ys)]
         if not len(ys):
-            raise GraphError("functions have no finite values on the interval")
+            raise GraphError("nothing to show: no finite function values, points or marks")
         lo, hi = np.percentile(ys, [3, 97])
         pad = max(0.12 * (hi - lo), 0.5)
         y0, y1 = min(lo - pad, 0 - 0.3 * pad), max(hi + pad, 0 + 0.3 * pad)
@@ -199,9 +234,7 @@ def render(spec: dict, P: dict, out_path):
             ax.annotate(ln["label"], pos, textcoords="offset points", xytext=(4, -12) if ln["axis"] == "x" else (-4, 5),
                         fontsize=10, color="#555555", ha="left" if ln["axis"] == "x" else "right")
     for s in spec.get("segments") or []:
-        a, b = P[s["a"]], P[s["b"]]
-        ax.plot([a[0], b[0]], [a[1], b[1]], color=INK, lw=1.2 if s.get("dashed") else 1.6,
-                ls=(0, (5, 4)) if s.get("dashed") else "-")
+        draw_segment(ax, P[s["a"]], P[s["b"]], s)
     for m in g.get("marks") or []:
         ax.plot(m["x"], m["y"], "o", ms=5.5, color=INK, zorder=5)
         if m.get("label"):
@@ -210,8 +243,9 @@ def render(spec: dict, P: dict, out_path):
     for p in spec.get("points") or []:
         if p.get("show", True):
             ax.plot(p["x"], p["y"], "o", ms=5.5, color=INK, zorder=5)
-            ax.annotate(p["name"], (p["x"], p["y"]), textcoords="offset points", xytext=(7, 7), fontsize=12,
-                        fontweight="bold", color=INK)
+            # names go up-left, mark labels up-right, so "A" and "(3; 2)" at one point do not collide
+            ax.annotate(p["name"], (p["x"], p["y"]), textcoords="offset points", xytext=(-7, 7), fontsize=12,
+                        fontweight="bold", color=INK, ha="right", zorder=6)
 
     ax.set_xlim(x0, x1)
     ax.set_ylim(y0, y1)

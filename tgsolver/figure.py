@@ -27,9 +27,9 @@ FIGURE_SCHEMA = {
             "properties": {"name": {"type": "string"}, "x": {"type": "number"}, "y": {"type": "number"},
                            "z": {"type": "number"}, "show": {"type": "boolean"}}}},
         "segments": {"type": "array", "items": {
-            "type": "object", "required": ["a", "b", "dashed", "label"],
-            "properties": {"a": {"type": "string"}, "b": {"type": "string"},
-                           "dashed": {"type": "boolean"}, "label": {"type": "string"}}}},
+            "type": "object", "required": ["a", "b", "dashed", "arrow", "label"],
+            "properties": {"a": {"type": "string"}, "b": {"type": "string"}, "dashed": {"type": "boolean"},
+                           "arrow": {"type": "boolean"}, "label": {"type": "string"}}}},
         "circles": {"type": "array", "items": {
             "type": "object", "required": ["center", "radius", "normal", "dashed"],
             "properties": {"center": {"type": "string"}, "radius": {"type": "number"},
@@ -116,7 +116,11 @@ def validate(spec: dict) -> dict:
 
 
 def is_graph(spec) -> bool:
-    return bool((spec.get("graph") or {}).get("functions"))
+    """Coordinate-plane mode: there are functions, or at least an x-range for bare axes."""
+    g = spec.get("graph") or {}
+    x0, x1 = g.get("x_min"), g.get("x_max")
+    ranged = all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (x0, x1)) and x1 - x0 > 1e-9
+    return bool(g.get("functions")) or ranged
 
 
 def angle_mark(P, angle, radius):
@@ -264,16 +268,7 @@ def render(spec: dict, out_path, image_size=None) -> str:
         for i in range(0, len(a) - 1, 15):
             ax.plot([a[i, 0], b[i, 0]], [a[i, 1], b[i, 1]], color=BLUE, lw=0.7, alpha=0.85)
     for s in spec.get("segments") or []:
-        a, b = Q[s["a"]], Q[s["b"]]
-        style = dict(ls=(0, (5, 4)), lw=1.2) if s.get("dashed") else dict(lw=1.8)
-        ax.plot([a[0], b[0]], [a[1], b[1]], color=INK, solid_capstyle="round", **style)
-        if s.get("label"):
-            mid, d = (a + b) / 2, b - a
-            normal = np.array([-d[1], d[0]]) / (np.linalg.norm(d) or 1)
-            if normal @ (mid - centre) < 0:
-                normal = -normal
-            ax.annotate(s["label"], mid, textcoords="offset points", xytext=normal * 11, fontsize=11,
-                        ha="center", va="center", color=RED)
+        graph.draw_segment(ax, Q[s["a"]], Q[s["b"]], s, centre)
     for c in spec.get("circles") or []:
         q = circle_points(P[c["center"]], c["radius"], c["normal"]) @ cam
         ax.plot(q[:, 0], q[:, 1], color=RED, lw=1.5, ls=(0, (5, 4)) if c.get("dashed") else "-")
