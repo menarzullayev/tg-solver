@@ -45,9 +45,9 @@ GRAPH_SCHEMA = {
             "properties": {"axis": {"type": "string", "enum": ["x", "y"]}, "value": {"type": "number"},
                            "label": {"type": "string"}}}},
         "fills": {"type": "array", "items": {
-            "type": "object", "required": ["function", "x_from", "x_to"],
-            "properties": {"function": {"type": "integer"}, "x_from": {"type": "number"},
-                           "x_to": {"type": "number"}}}},
+            "type": "object", "required": ["function", "to_function", "x_from", "x_to"],
+            "properties": {"function": {"type": "integer"}, "to_function": {"type": "integer"},
+                           "x_from": {"type": "number"}, "x_to": {"type": "number"}}}},
     },
 }
 
@@ -134,6 +134,10 @@ def validate(g: dict):
     for fl in g.get("fills") or []:
         if not isinstance(fl.get("function"), int) or not 0 <= fl["function"] < len(fns):
             raise GraphError("fill refers to unknown function")
+        other = fl.get("to_function", -1)             # -1: fill down (or up) to the x-axis
+        if isinstance(other, bool) or not isinstance(other, int) or not -1 <= other < len(fns) \
+                or other == fl["function"]:
+            raise GraphError("fill needs a different second function, or -1 for the x-axis")
         _num(fl.get("x_from"), "fill"), _num(fl.get("x_to"), "fill")
     return compiled
 
@@ -148,6 +152,14 @@ def sample(fn, x0, x1, y_span=None, n=1601):
         jump = np.abs(np.diff(y)) > 2 * y_span
         y[1:][jump] = np.nan
     return x, y
+
+
+def fill_region(fns, fill, a, b, y_span=None, n=400):
+    """x, upper/lower curve and the curve (or axis) it is filled against, for one shaded region."""
+    x, y = sample(fns[fill["function"]], a, b, y_span, n)
+    other = fill.get("to_function", -1)
+    base = np.zeros_like(x) if other < 0 else sample(fns[other], a, b, y_span, n)[1]
+    return x, y, base
 
 
 def render(spec: dict, P: dict, out_path):
@@ -172,8 +184,8 @@ def render(spec: dict, P: dict, out_path):
     fig, ax = plt.subplots(figsize=(6, 5.4), dpi=200)
     for fl in g.get("fills") or []:
         a, b = sorted((fl["x_from"], fl["x_to"]))
-        x, y = sample(fns[fl["function"]], max(a, x0), min(b, x1), span, 400)
-        ax.fill_between(x, 0, y, color=COLORS[fl["function"] % len(COLORS)], alpha=0.18, lw=0)
+        x, y, base = fill_region(fns, fl, max(a, x0), min(b, x1), span)
+        ax.fill_between(x, base, y, color=COLORS[fl["function"] % len(COLORS)], alpha=0.18, lw=0)
     for i, (f, fn) in enumerate(zip(g["functions"], fns)):
         a, b = (f["x_min"], f["x_max"]) if f["x_max"] - f["x_min"] > 1e-9 else (x0, x1)
         x, y = sample(fn, max(a, x0), min(b, x1), span)

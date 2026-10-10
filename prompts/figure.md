@@ -39,8 +39,10 @@ on the same axes, and `circles`, `surfaces`, `faces`, `angles` are ignored.
 - `marks`: important points with a label: roots, vertex, intersections ("(1; 0)").
 - `lines`: dashed vertical (`axis` "x") or horizontal (`axis` "y") lines at `value`:
   asymptotes, axis of symmetry, a level y = c. `label` may be empty.
-- `fills`: shade the region between function number `function` (0 = first) and the x-axis
-  from `x_from` to `x_to`, for areas and integrals.
+- `fills`: shade a region from `x_from` to `x_to`, for areas and integrals. `function` is a
+  function number (0 = first). `to_function` is -1 to shade between that curve and the
+  x-axis, or the number of a second function to shade between the two curves (use their
+  intersection abscissas as `x_from` and `x_to`).
 When there is no graph, set `functions` to an empty array, the four range numbers to 0,
 `equal` to false, and the other arrays empty.
 

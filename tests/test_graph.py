@@ -61,6 +61,44 @@ class ExpressionTest(unittest.TestCase):
         self.assertTrue(np.isnan(y[0]) and np.isfinite(y[-1]))
 
 
+def two_curves_spec():
+    """Region between y = x and y = x² on [0, 1]; its area is 1/6."""
+    fn = lambda expr, label: {"expr": expr, "label": label, "x_min": 0, "x_max": 0, "dashed": False}
+    return graph_spec(functions=[fn("x", "y = x"), fn("x**2", "y = x²")], x_min=-0.5, x_max=1.5,
+                      marks=[{"x": 0, "y": 0, "label": "(0; 0)"}, {"x": 1, "y": 1, "label": "(1; 1)"}], lines=[],
+                      fills=[{"function": 0, "to_function": 1, "x_from": 0, "x_to": 1}])
+
+
+class FillTest(unittest.TestCase):
+    def test_region_between_two_curves_has_the_right_area(self):
+        g = two_curves_spec()["graph"]
+        fns = graph.validate(g)
+        x, y, base = graph.fill_region(fns, g["fills"][0], 0, 1, n=2001)
+        self.assertAlmostEqual(float(np.trapezoid(y - base, x)), 1 / 6, places=5)
+        self.assertTrue(np.all(y >= base - 1e-12))          # y = x stays above y = x² on [0, 1]
+
+    def test_fill_to_axis_is_the_default_and_minus_one(self):
+        g = graph_spec()["graph"]                            # this fill has no to_function key
+        fns = graph.validate(g)
+        for fill in (g["fills"][0], {**g["fills"][0], "to_function": -1}):
+            x, y, base = graph.fill_region(fns, fill, 1, 3, n=2001)
+            self.assertTrue(np.all(base == 0))
+            self.assertAlmostEqual(float(np.trapezoid(y - base, x)), -4 / 3, places=5)
+
+    def test_rejects_bad_second_function(self):
+        for other in (0, 5, -2, 1.0, True, "1"):             # itself, missing, below -1, wrong types
+            spec = two_curves_spec()
+            spec["graph"]["fills"][0]["to_function"] = other
+            with self.subTest(other=other), self.assertRaises(graph.GraphError):
+                graph.validate(spec["graph"])
+
+    def test_renders_two_curve_fill(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "f.png"
+            self.assertEqual(figure.render(two_curves_spec(), out), "graph")
+            self.assertGreater(out.stat().st_size, 10_000)
+
+
 class GraphRenderTest(unittest.TestCase):
     def test_renders_png(self):
         with tempfile.TemporaryDirectory() as d:
