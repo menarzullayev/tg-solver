@@ -19,8 +19,30 @@ You do not draw; you give exact data:
   two circles with straight generators) or an ordinary point (cone with that apex). Use it
   whenever the task is about a cylinder or a cone, so the body is visible, not just its
   bases. Leave the array empty otherwise.
+- `angles`: angle marks. `at` is the vertex, `from` and `to` are points on the two sides.
+  `right` true draws the small square of a right angle; otherwise an arc. `label` is short
+  ("60°", "α") or empty. Mark only the angles that matter for the solution.
 - `faces`: lists of point names for polygons to shade lightly (optional; use sparingly).
 - `title`: one short line in the reader's language.
+
+Function graphs: for a task about a function (graph of a function, roots, extrema,
+inequalities solved graphically, area under a curve, intersection of curves) fill `graph`
+instead of drawing a shape. Then `points`, `segments` (2D, z = 0) are optional extras drawn
+on the same axes, and `circles`, `surfaces`, `faces`, `angles` are ignored.
+- `functions`: `expr` is a formula in `x` using only + - * / ** (or ^), parentheses,
+  numbers, `pi`, `e`, and these functions: sin cos tan cot asin acos atan sinh cosh tanh
+  sqrt cbrt abs exp ln log10 log2 sign floor ceil. Write every multiplication explicitly:
+  `2*x`, `x*(x-1)`, `3*sin(2*x)`. `label` is what the legend shows ("y = x² − 4x + 3").
+  Per-function `x_min`/`x_max` restrict that one curve; set both to 0 to use the full range.
+- `x_min`, `x_max`: the visible interval. `y_min`, `y_max`: the vertical range, or both 0
+  to let the program choose. `equal` true forces the same scale on both axes.
+- `marks`: important points with a label: roots, vertex, intersections ("(1; 0)").
+- `lines`: dashed vertical (`axis` "x") or horizontal (`axis` "y") lines at `value`:
+  asymptotes, axis of symmetry, a level y = c. `label` may be empty.
+- `fills`: shade the region between function number `function` (0 = first) and the x-axis
+  from `x_from` to `x_to`, for areas and integrals.
+When there is no graph, set `functions` to an empty array, the four range numbers to 0,
+`equal` to false, and the other arrays empty.
 
 The coordinates must satisfy the task exactly (lengths, angles, tangencies): the drawing is
 checked against the task, and a drawing that contradicts it is discarded.

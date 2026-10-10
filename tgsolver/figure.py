@@ -9,13 +9,16 @@ import math
 
 import numpy as np
 
+from . import graph
+
 MAX_POINTS, MAX_SEGMENTS, MAX_CIRCLES, MAX_FACES, MAX_SURFACES = 40, 80, 10, 12, 6
+MAX_ANGLES = 12
 INK, RED, BLUE = "#1F3864", "#C00000", "#2E75B6"
 
 FIGURE_SCHEMA = {
     "type": "object",
-    "required": ["needed", "title", "points", "segments", "circles", "faces", "surfaces", "source_image",
-                 "source_points"],
+    "required": ["needed", "title", "points", "segments", "circles", "faces", "surfaces", "angles", "graph",
+                 "source_image", "source_points"],
     "properties": {
         "needed": {"type": "boolean"},
         "title": {"type": "string"},
@@ -36,6 +39,11 @@ FIGURE_SCHEMA = {
         "surfaces": {"type": "array", "items": {
             "type": "object", "required": ["from", "to"],
             "properties": {"from": {"type": "string"}, "to": {"type": "string"}}}},
+        "angles": {"type": "array", "items": {
+            "type": "object", "required": ["at", "from", "to", "label", "right"],
+            "properties": {"at": {"type": "string"}, "from": {"type": "string"}, "to": {"type": "string"},
+                           "label": {"type": "string"}, "right": {"type": "boolean"}}}},
+        "graph": graph.GRAPH_SCHEMA,
         "source_image": {"type": "integer"},
         "source_points": {"type": "array", "items": {
             "type": "object", "required": ["name", "u", "v"],
@@ -57,7 +65,7 @@ def _num(v, what):
 def validate(spec: dict) -> dict:
     """Return {name: xyz array}; raise FigureError when the spec cannot be drawn safely."""
     pts = spec.get("points") or []
-    if not 2 <= len(pts) <= MAX_POINTS:
+    if not (0 if is_graph(spec) else 2) <= len(pts) <= MAX_POINTS:
         raise FigureError(f"need 2..{MAX_POINTS} points, got {len(pts)}")
     if len(spec.get("segments") or []) > MAX_SEGMENTS or len(spec.get("circles") or []) > MAX_CIRCLES \
             or len(spec.get("faces") or []) > MAX_FACES:
@@ -84,6 +92,16 @@ def validate(spec: dict) -> dict:
     for f in spec.get("faces") or []:
         if len(f) < 3 or any(n not in P for n in f):
             raise FigureError("face refers to unknown point")
+    if len(spec.get("angles") or []) > MAX_ANGLES:
+        raise FigureError("too many angles")
+    for a in spec.get("angles") or []:
+        names = (a.get("at"), a.get("from"), a.get("to"))
+        if any(n not in P for n in names) or len(set(names)) != 3:
+            raise FigureError(f"angle needs three different known points: {names}")
+        if min(np.linalg.norm(P[a["from"]] - P[a["at"]]), np.linalg.norm(P[a["to"]] - P[a["at"]])) < 1e-9:
+            raise FigureError("angle side has zero length")
+        if len(str(a.get("label", ""))) > 8:
+            raise FigureError("angle label too long")
     centres = {c["center"] for c in spec.get("circles") or []}
     if len(spec.get("surfaces") or []) > MAX_SURFACES:
         raise FigureError("too many surfaces")
@@ -95,6 +113,29 @@ def validate(spec: dict) -> dict:
     if len(str(spec.get("title", ""))) > 90:
         raise FigureError("title too long")
     return P
+
+
+def is_graph(spec) -> bool:
+    return bool((spec.get("graph") or {}).get("functions"))
+
+
+def angle_mark(P, angle, radius):
+    """3D points of an angle mark at a vertex: an arc, or a small square for a right angle.
+    Returns (outline points, label position)."""
+    o = P[angle["at"]]
+    a, b = P[angle["from"]] - o, P[angle["to"]] - o
+    radius = min(radius, 0.4 * np.linalg.norm(a), 0.4 * np.linalg.norm(b))
+    ea, eb = _unit(a), _unit(b)
+    bisector = ea + eb
+    bisector = _unit(bisector) if np.linalg.norm(bisector) > 1e-9 else ea
+    if angle.get("right"):
+        r = 0.6 * radius
+        return np.array([o + r * ea, o + r * (ea + eb), o + r * eb]), o + 2.0 * radius * bisector
+    theta = math.acos(float(np.clip(ea @ eb, -1, 1)))
+    perp = eb - (eb @ ea) * ea
+    perp = _unit(perp) if np.linalg.norm(perp) > 1e-9 else ea
+    t = np.linspace(0, theta, 40)
+    return o + radius * (np.outer(np.cos(t), ea) + np.outer(np.sin(t), perp)), o + 1.75 * radius * bisector
 
 
 def is_3d(spec, P) -> bool:
@@ -195,6 +236,11 @@ def render(spec: dict, out_path, image_size=None) -> str:
     import matplotlib.pyplot as plt
 
     P = validate(spec)
+    if is_graph(spec):
+        try:
+            return graph.render(spec, P, out_path)
+        except graph.GraphError as e:
+            raise FigureError(str(e)) from None
     segments = [(s["a"], s["b"]) for s in spec.get("segments") or []]
     if not is_3d(spec, P):
         cam, how = np.array([[1.0, 0], [0, 1.0], [0, 0]]), "2d"
@@ -231,6 +277,13 @@ def render(spec: dict, out_path, image_size=None) -> str:
     for c in spec.get("circles") or []:
         q = circle_points(P[c["center"]], c["radius"], c["normal"]) @ cam
         ax.plot(q[:, 0], q[:, 1], color=RED, lw=1.5, ls=(0, (5, 4)) if c.get("dashed") else "-")
+    extent = max(np.ptp(np.array(list(P.values())), axis=0).max(), 1e-9)
+    for an in spec.get("angles") or []:
+        outline, label_at = angle_mark(P, an, 0.09 * extent)
+        q = outline @ cam
+        ax.plot(q[:, 0], q[:, 1], color=RED, lw=1.3)
+        if an.get("label"):
+            ax.annotate(an["label"], label_at @ cam, fontsize=10.5, ha="center", va="center", color=RED)
     for p in spec["points"]:
         if not p.get("show", True):
             continue

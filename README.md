@@ -64,7 +64,10 @@ must live under the home folder, the only root the Telegram server may write to)
 ## Figures
 
 For geometry tasks the solver also returns a figure spec: named points with exact
-coordinates, segments, circles, shaded faces (`prompts/figure.md`). `tgsolver/figure.py`
+coordinates, segments, circles, lateral surfaces (cylinder, cone), angle marks, shaded faces
+(`prompts/figure.md`). For tasks about functions it returns a graph instead: formulas in `x`,
+marked points, asymptote lines, shaded areas. Formulas are parsed with `ast` against a
+whitelist in `tgsolver/graph.py`; nothing the model writes is ever evaluated as code. `tgsolver/figure.py`
 validates it and draws a PNG that is posted above the reply. For solid geometry the view
 is fitted to where the same labelled points sit in the task's own picture, so the drawing
 looks like the book's; otherwise a view is picked in which no points or edges overlap. The

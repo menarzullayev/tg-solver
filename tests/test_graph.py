@@ -1,0 +1,120 @@
+import math
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+from tgsolver import figure, graph
+
+
+def graph_spec(**over):
+    g = {"functions": [{"expr": "x**2 - 4*x + 3", "label": "y = x² − 4x + 3", "x_min": 0, "x_max": 0, "dashed": False}],
+         "x_min": -1, "x_max": 5, "y_min": 0, "y_max": 0, "equal": False,
+         "marks": [{"x": 1, "y": 0, "label": "(1; 0)"}, {"x": 3, "y": 0, "label": "(3; 0)"},
+                   {"x": 2, "y": -1, "label": "(2; −1)"}],
+         "lines": [{"axis": "x", "value": 2, "label": "x = 2"}],
+         "fills": [{"function": 0, "x_from": 1, "x_to": 3}]}
+    g.update(over)
+    return {"needed": True, "title": "Parabola", "points": [], "segments": [], "circles": [], "faces": [],
+            "surfaces": [], "angles": [], "graph": g, "source_image": 0, "source_points": []}
+
+
+def triangle_spec():
+    pts = {"A": (0, 0, 0), "B": (4, 0, 0), "C": (0, 3, 0)}
+    return {"needed": True, "title": "", "source_image": 0, "source_points": [],
+            "points": [{"name": n, "x": x, "y": y, "z": z, "show": True} for n, (x, y, z) in pts.items()],
+            "segments": [{"a": a, "b": b, "dashed": False, "label": ""} for a, b in ("AB", "BC", "CA")],
+            "circles": [], "faces": [], "surfaces": [],
+            "angles": [{"at": "A", "from": "B", "to": "C", "label": "", "right": True},
+                       {"at": "B", "from": "A", "to": "C", "label": "β", "right": False}]}
+
+
+class ExpressionTest(unittest.TestCase):
+    def test_evaluates_ordinary_formulas(self):
+        x = np.array([0.0, 1.0, 2.0])
+        self.assertTrue(np.allclose(graph.compile_expr("x**2 - 4*x + 3")(x), [3, 0, -1]))
+        self.assertTrue(np.allclose(graph.compile_expr("x^2")(x), [0, 1, 4]))
+        self.assertTrue(np.allclose(graph.compile_expr("2*sin(pi*x/2) + e**0")(x), [1, 3, 1]))
+        self.assertTrue(np.allclose(graph.compile_expr("-abs(x - 1)")(x), [-1, 0, -1]))
+        self.assertTrue(np.allclose(graph.compile_expr("5")(x), [5, 5, 5]))      # constants broadcast
+
+    def test_refuses_anything_that_is_not_arithmetic(self):
+        for bad in ("__import__('os').system('calc')", "open('x')", "x.real", "x[0]", "lambda: 1", "y + 1",
+                    "exec('1')", "(x for x in [1])", "sin", "sin(x, 2)", "sin(x=1)", "x if x else 1",
+                    "'a' * 5", "x; x", "", "x" * 200, "max(x, 1)", "getattr(x, 'real')", "1 < x"):
+            with self.subTest(bad=bad), self.assertRaises(graph.GraphError):
+                graph.compile_expr(bad)
+
+    def test_huge_powers_do_not_hang_or_crash(self):
+        start = time.time()
+        y = graph.compile_expr("9**9**9 + x")(np.array([1.0]))
+        self.assertLess(time.time() - start, 1.0)
+        self.assertFalse(np.isfinite(y).any())
+
+    def test_poles_and_domain_gaps_become_breaks(self):
+        _, y = graph.sample(graph.compile_expr("1/x"), -2, 2, y_span=10)
+        self.assertTrue(np.isnan(y).any())                 # the curve is cut at x = 0
+        self.assertLess(np.nanmax(np.abs(np.diff(y))), 20)  # no near-vertical joining stroke
+        _, y = graph.sample(graph.compile_expr("sqrt(x)"), -1, 1, y_span=2)
+        self.assertTrue(np.isnan(y[0]) and np.isfinite(y[-1]))
+
+
+class GraphRenderTest(unittest.TestCase):
+    def test_renders_png(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "g.png"
+            self.assertEqual(figure.render(graph_spec(), out), "graph")
+            self.assertGreater(out.stat().st_size, 10_000)
+
+    def test_rejects_bad_graphs(self):
+        bad_specs = [
+            graph_spec(x_min=5, x_max=-1),
+            graph_spec(functions=[{"expr": "import os", "label": "", "x_min": 0, "x_max": 0, "dashed": False}]),
+            graph_spec(fills=[{"function": 3, "x_from": 0, "x_to": 1}]),
+            graph_spec(lines=[{"axis": "z", "value": 1, "label": ""}]),
+            graph_spec(marks=[{"x": float("inf"), "y": 0, "label": ""}]),
+            graph_spec(functions=[{"expr": "sqrt(-1 - x**2)", "label": "", "x_min": 0, "x_max": 0, "dashed": False}]),
+        ]
+        with tempfile.TemporaryDirectory() as d:
+            for spec in bad_specs:
+                with self.subTest(spec=spec["graph"]), self.assertRaises(figure.FigureError):
+                    figure.render(spec, Path(d) / "g.png")
+
+
+class AngleTest(unittest.TestCase):
+    def test_arc_lies_between_the_sides_at_fixed_radius(self):
+        spec = triangle_spec()
+        P = figure.validate(spec)
+        arc, label = figure.angle_mark(P, spec["angles"][1], 0.5)          # angle at B
+        self.assertTrue(np.allclose(np.linalg.norm(arc - P["B"], axis=1), 0.5))
+        to_a, to_c = figure._unit(P["A"] - P["B"]), figure._unit(P["C"] - P["B"])
+        self.assertTrue(np.allclose(figure._unit(arc[0] - P["B"]), to_a))
+        self.assertTrue(np.allclose(figure._unit(arc[-1] - P["B"]), to_c))
+        self.assertAlmostEqual(math.degrees(math.acos(to_a @ to_c)), math.degrees(math.atan(3 / 4)), places=6)
+
+    def test_right_angle_is_a_square_corner(self):
+        spec = triangle_spec()
+        P = figure.validate(spec)
+        sq, _ = figure.angle_mark(P, spec["angles"][0], 0.5)
+        self.assertTrue(np.allclose(sq, [[0.3, 0, 0], [0.3, 0.3, 0], [0, 0.3, 0]]))
+
+    def test_rejects_bad_angles(self):
+        for bad in ({"at": "A", "from": "B", "to": "Z", "label": "", "right": False},
+                    {"at": "A", "from": "A", "to": "B", "label": "", "right": False},
+                    {"at": "A", "from": "B", "to": "C", "label": "far too long label", "right": False}):
+            spec = triangle_spec()
+            spec["angles"] = [bad]
+            with self.subTest(bad=bad), self.assertRaises(figure.FigureError):
+                figure.validate(spec)
+
+    def test_renders_triangle_with_angles(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "t.png"
+            self.assertEqual(figure.render(triangle_spec(), out), "2d")
+            self.assertGreater(out.stat().st_size, 5_000)
+
+
+if __name__ == "__main__":
+    unittest.main()
