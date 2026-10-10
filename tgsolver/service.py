@@ -80,6 +80,19 @@ class Service:
             self.tg.call("download_media", {"chat_id": chat, "message_id": msg_id, "file_path": str(path)})
         if not path.exists():
             raise McpError(f"download of {chat}/{msg_id} produced no file")
+        try:
+            with open(path, "rb") as f:
+                f.read(1)
+        except PermissionError:
+            # Written by a Telegram server process that runs with higher privileges than this
+            # service (it was started from an elevated session). Drop the file so a server
+            # started normally can fetch it again.
+            try:
+                path.unlink()
+            except OSError:
+                pass
+            raise McpError(f"downloaded file is not readable by this service: {path.name}; "
+                           "the shared Telegram server runs elevated, restart it") from None
         return path
 
     def send(self, chat, text, reply_to=None, photo=None):
@@ -128,13 +141,26 @@ class Service:
             key = (batch[0]["chat"], batch[-1]["id"])
             try:
                 self.process(batch)
-            except (llm.LLMError, McpError) as e:
+            except Exception as e:      # any failure counts, so no request can loop forever
                 self.attempts[key] = self.attempts.get(key, 0) + 1
-                log.warning("batch %s failed (attempt %s): %s", key, self.attempts[key], e)
-                if self.attempts[key] >= self.cfg["max_attempts"]:
-                    self.store.finish(key[0], batch[0]["sender_id"], [r["id"] for r in batch], "failed", str(e))
+                expected = isinstance(e, (llm.LLMError, McpError))
+                log.log(logging.WARNING if expected else logging.ERROR,
+                        "batch %s failed (attempt %s): %s", key, self.attempts[key], e, exc_info=not expected)
                 if isinstance(e, McpError):
                     self.tg.close()
+                if self.attempts[key] >= self.cfg["max_attempts"]:
+                    self.store.finish(key[0], batch[0]["sender_id"], [r["id"] for r in batch], "failed", str(e))
+                    self.report_failure(key, e)
+
+    def report_failure(self, key, error):
+        """Tell the owner in Saved Messages that a request was given up on."""
+        chat, msg_id = key
+        try:
+            self.send(self.cfg["drafts_chat"],
+                      f"**tg-solver: so'rov bajarilmadi**\n\nXabar: https://t.me/{chat}/{msg_id}\n\n"
+                      f"Xato: `{str(error)[:300]}`")
+        except Exception as e:
+            log.warning("could not report failure of %s: %s", key, e)
 
     # ---------- one request ----------
     def chat_text(self, context, batch, images):

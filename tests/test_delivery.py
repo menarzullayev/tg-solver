@@ -87,5 +87,48 @@ class SendTest(unittest.TestCase):
         self.assertEqual(args["photos"], ["f.png"])
 
 
+class FailureTest(SendTest):
+    CFG = {"settle_seconds": 0, "max_attempts": 3, "max_age_minutes": 180, "my_user_id": 9, "chats": []}
+
+    def failing_service(self, error):
+        from datetime import datetime, timezone
+        svc = self.service({"sent": True})
+        svc.cfg.update(self.CFG)
+        now = datetime.now(timezone.utc).isoformat()
+        svc.store.add("grp", {"id": 1, "sender": "A [id=5]", "date": now, "text": "masala"}, my_id=9)
+        svc.process = lambda batch: (_ for _ in ()).throw(error)
+        return svc
+
+    def test_unexpected_error_is_given_up_after_max_attempts_and_reported(self):
+        svc = self.failing_service(PermissionError("denied"))
+        for _ in range(6):
+            svc.cycle()
+        self.assertEqual(svc.attempts[("grp", 1)], 3)                  # not 6: it stopped retrying
+        self.assertEqual(svc.store.ready_batches(0), [])
+        job = svc.store.db.execute("SELECT outcome, detail FROM jobs").fetchall()
+        self.assertEqual([tuple(r) for r in job], [("failed", "denied")])
+        self.assertEqual(len(svc.tg.calls), 1)                         # one notice to the owner
+        self.assertIn("t.me/grp/1", svc.tg.calls[0][1]["text"])
+
+    def test_unreadable_download_is_removed_and_reported_as_an_error(self):
+        import builtins
+        from unittest import mock
+        svc = self.service({"sent": True})
+        path = svc.data / "media" / "grp_7.jpg"
+        path.write_bytes(b"x")
+        real_open = builtins.open
+
+        def deny(file, *a, **k):
+            if str(file) == str(path):
+                raise PermissionError(13, "Permission denied")
+            return real_open(file, *a, **k)
+
+        with mock.patch("builtins.open", deny), self.assertRaises(McpError):
+            svc.download("grp", 7)
+        self.assertFalse(path.exists())                                 # dropped, so it is fetched again
+        path.write_bytes(b"x")
+        self.assertEqual(svc.download("grp", 7), path)                  # a readable file passes
+
+
 if __name__ == "__main__":
     unittest.main()
