@@ -30,6 +30,7 @@ Sending is done by the Python service alone.
 ```
 .\run.ps1                 start hidden in the background
 .\stop.ps1                stop
+.\install-autostart.ps1   start at logon (Task Scheduler task "tg-solver")
 python -m tgsolver.service --once
 python -m tgsolver.service --replay oliy_matematika_tv 2745521 2745522
 python -m unittest discover -s tests
