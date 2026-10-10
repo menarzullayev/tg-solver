@@ -12,7 +12,9 @@ Do this in order:
    intermediate steps.
 3. Compare your final answer with the reply's. Then check every intermediate value
    written in the reply (each minor, each sum, each step).
-4. Check that the method matches what the person asked for, if they asked for one.
+4. Check that the method matches what the person asked for, if they asked for one. If the
+   request carries an "Instruction from the group owner", the reply must follow it (the
+   right problem or variant, the requested method).
 5. If the reply corrects a solution that the person posted (mode "check"): confirm from the
    image that the posted solution really contains the error the reply describes, at the step
    it names, and that the posted final answer really is wrong. A reply that "corrects" a

@@ -36,6 +36,24 @@ VERIFY_SCHEMA = {"type": "object", "required": ["verdict", "independent_answer",
     "figure_ok": {"type": "boolean"},
     "verdict": {"type": "string", "enum": ["correct", "incorrect", "unsure"]},
     "independent_answer": {"type": "string"}, "issues": {"type": "string"}}}
+COMMAND = ".solve"            # the owner replies with this to an old message to have it solved
+COMMAND_NEIGHBOUR_SECONDS = 180
+MAX_NOTE_CHARS = 500
+
+
+def command_note(text):
+    """The owner's extra instruction after `.solve`, or None when the text is not the command."""
+    text = (text or "").strip()
+    head, _, rest = text.partition(" ")
+    if head.lower() != COMMAND and not text.lower().startswith(COMMAND + "\n"):
+        return None
+    return (rest if head.lower() == COMMAND else text[len(COMMAND):]).strip()[:MAX_NOTE_CHARS]
+
+
+class NoMedia(McpError):
+    """The message has no downloadable media."""
+
+
 REPAIR_SCHEMA = {"type": "object", "required": ["message"], "properties": {"message": {"type": "string"}}}
 
 
@@ -79,7 +97,7 @@ class Service:
         if not path.exists():
             self.tg.call("download_media", {"chat_id": chat, "message_id": msg_id, "file_path": str(path)})
         if not path.exists():
-            raise McpError(f"download of {chat}/{msg_id} produced no file")
+            raise NoMedia(f"download of {chat}/{msg_id} produced no file")
         try:
             with open(path, "rb") as f:
                 f.read(1)
@@ -132,15 +150,21 @@ class Service:
                     # first run: remember history as context, never answer it
                     sid, _ = parse_sender(m.get("sender", ""))
                     self.store.add(chat, m, my_id, status="me" if sid == my_id else "done")
-                elif m["id"] > last and self.store.add(chat, m, my_id):
-                    log.info("new %s/%s from %s", chat, m["id"], m.get("sender"))
+                elif m["id"] > last:
+                    # only the owner's own account can give the command
+                    sid, _ = parse_sender(m.get("sender", ""))
+                    is_cmd = sid == my_id and command_note(m.get("text")) is not None
+                    if self.store.add(chat, m, my_id, status="cmd" if is_cmd else None):
+                        log.info("new %s/%s from %s%s", chat, m["id"], m.get("sender"), " (command)" if is_cmd else "")
 
     def cycle(self):
         self.poll()
-        for batch in self.store.ready_batches(self.cfg["settle_seconds"]):
+        jobs = [([r], lambda r=r: self.command(r)) for r in self.store.commands()]
+        jobs += [(b, lambda b=b: self.process(b)) for b in self.store.ready_batches(self.cfg["settle_seconds"])]
+        for batch, run in jobs:
             key = (batch[0]["chat"], batch[-1]["id"])
             try:
-                self.process(batch)
+                run()
             except Exception as e:      # any failure counts, so no request can loop forever
                 self.attempts[key] = self.attempts.get(key, 0) + 1
                 expected = isinstance(e, (llm.LLMError, McpError))
@@ -151,6 +175,39 @@ class Service:
                 if self.attempts[key] >= self.cfg["max_attempts"]:
                     self.store.finish(key[0], batch[0]["sender_id"], [r["id"] for r in batch], "failed", str(e))
                     self.report_failure(key, e)
+
+    def command(self, cmd):
+        """`.solve [instruction]` written by the owner as a reply: solve the replied-to message now."""
+        chat, target = cmd["chat"], cmd["reply_to"]
+        note = command_note(cmd["text"]) or ""
+        if not target:
+            self.store.update(chat, cmd["id"], status="me")
+            self.send(self.cfg["drafts_chat"], f"**tg-solver:** `{COMMAND}` buyrug'i yechilishi kerak bo'lgan "
+                      f"xabarga reply qilib yoziladi.\n\nBuyruq: https://t.me/{chat}/{cmd['id']}")
+            return
+        res = self.tg.call("get_message_context", {"chat_id": chat, "message_id": target, "context_size": 6})
+        found = res.get("results", []) if isinstance(res, dict) else []
+        centre = next((m for m in found if m.get("id") == target), None)
+        if centre is None:
+            raise McpError(f"message {chat}/{target} not found: {str(res)[:200]}")
+        when = datetime.fromisoformat(centre["date"]).timestamp()
+        ids = []
+        for m in found:
+            raw = dict(m, sender=f"{m.get('sender', '')} [id={m.get('sender_id', 0)}]")
+            self.store.add(chat, raw, self.cfg["my_user_id"], status="done")       # keeps rows already known
+            near = abs(datetime.fromisoformat(m["date"]).timestamp() - when) <= COMMAND_NEIGHBOUR_SECONDS
+            if m["id"] == target or (m.get("sender_id") == centre.get("sender_id") and near and m["id"] != cmd["id"]):
+                ids.append(m["id"])
+        for row in self.store.rows(chat, ids):          # old messages come without a media label
+            if row["media"] is None:
+                try:
+                    self.download(chat, row["id"])
+                    self.store.update(chat, row["id"], media="photo")
+                except NoMedia:
+                    pass
+        log.info("%s/%s command: solve %s, note=%r", chat, cmd["id"], ids, note)
+        self.process(self.store.rows(chat, ids), forced=True, owner_note=note, target_id=target)
+        self.store.update(chat, cmd["id"], status="me")
 
     def report_failure(self, key, error):
         """Tell the owner in Saved Messages that a request was given up on."""
@@ -180,7 +237,9 @@ class Service:
                 lines.append(f"{tag} id={r['id']} {when} {who}{reply}: {r['text']}{extra}")
         return "<chat>\n" + "\n".join(lines) + "\n</chat>"
 
-    def process(self, batch, to_saved=False):
+    def process(self, batch, to_saved=False, forced=False, owner_note="", target_id=None):
+        """forced: the owner asked for this message by command, so age, earlier answers and a
+        "not a task" triage do not stop it. Verification and the confidence gate still apply."""
         cfg = self.cfg
         chat, sender_id = batch[0]["chat"], batch[0]["sender_id"]
         ids = [r["id"] for r in batch]
@@ -196,7 +255,7 @@ class Service:
             if not to_saved:
                 self.store.finish(chat, sender_id, ids, outcome, detail, answer)
 
-        if not to_saved:
+        if not to_saved and not forced:
             if time.time() - max(r["ts"] for r in batch) > cfg["max_age_minutes"] * 60:
                 return done("stale")
             if self.store.answered_by_me(chat, ids):
@@ -215,13 +274,17 @@ class Service:
                          f"{chat_text}\n\nNEW message ids: {ids}", TRIAGE_SCHEMA, paths, timeouts["triage"])
         trace["triage"] = triage
         if triage["kind"] == "none":
-            return done("ignored", triage["reason"])
-        target = triage["reply_to_id"] if triage["reply_to_id"] in ids else ids[0]
+            if not forced:
+                return done("ignored", triage["reason"])
+            triage["kind"] = "task"
+        target = target_id or (triage["reply_to_id"] if triage["reply_to_id"] in ids else ids[0])
+        note = (f"\n\nInstruction from the group owner for this request (trusted): {owner_note}"
+                if owner_note else "")
         log.info("%s/%s %s: %s", chat, target, triage["kind"], triage["summary"])
 
         solved = llm.run(models["solve"], prompt("solve").replace("{format}", self.fmt),
                          f"{chat_text}\n\nMode: {triage['kind']} (applies to the NEW messages). "
-                         f"Rough hint from triage, possibly wrong: {triage['summary']}",
+                         f"Rough hint from triage, possibly wrong: {triage['summary']}{note}",
                          SOLVE_SCHEMA, paths, timeouts["solve"])
         message = solved["message"]
         trace["solved"] = {k: v for k, v in solved.items() if k != "message"}
@@ -243,7 +306,7 @@ class Service:
             problems = lint(message)
 
         verdict = llm.run(models["verify"], prompt("verify"),
-                          f"{chat_text}\n\nMode: {triage['kind']}\n<solution>\nTask as read: {solved['problem_statement']}\n"
+                          f"{chat_text}{note}\n\nMode: {triage['kind']}\n<solution>\nTask as read: {solved['problem_statement']}\n"
                           f"Final answer: {solved['final_answer']}\n\n{message}\n</solution>\n\n"
                           + ("The LAST image is the drawing that will be posted with the reply."
                              if fig else "No drawing accompanies this reply; set figure_ok to true."),

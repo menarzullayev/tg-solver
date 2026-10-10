@@ -45,6 +45,19 @@ Messages, never to the group. Use it to test prompt or format changes.
 On first start the service records the current history as context and answers only messages
 that arrive afterwards. Messages older than `max_age_minutes` are never answered.
 
+## Solving an old message on command
+
+Reply to any message in a watched group, from the owner's account, with
+
+    .solve [optional instruction]
+
+and that message is solved and answered in the group, however old it is and whether or not
+someone already answered it. The instruction is passed to the solver ("only problem 35",
+"by Cramer's rule", "short"). Messages the same person sent within three minutes of the
+target (a greeting, more photos) are taken along. Only the account in `my_user_id` can give
+the command; `.solve` written by anyone else is an ordinary message. Verification and
+`min_confidence` still apply: an answer that fails them goes to Saved Messages.
+
 ## Configuration (`config.json`)
 
 | Key | Meaning |

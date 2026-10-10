@@ -59,6 +59,20 @@ class Store:
             groups.setdefault((r["chat"], r["sender_id"]), []).append(r)
         return [g for g in groups.values() if now - max(r["ts"] for r in g) >= settle]
 
+    def commands(self):
+        return self.db.execute("SELECT * FROM messages WHERE status='cmd' ORDER BY chat, id").fetchall()
+
+    def rows(self, chat, ids):
+        q = ",".join("?" * len(ids))
+        return self.db.execute(
+            f"SELECT * FROM messages WHERE chat=? AND id IN ({q}) ORDER BY id", (chat, *ids)).fetchall()
+
+    def update(self, chat, msg_id, **fields):
+        assert set(fields) <= {"status", "media"}
+        sets = ", ".join(f"{k}=?" for k in fields)
+        self.db.execute(f"UPDATE messages SET {sets} WHERE chat=? AND id=?", (*fields.values(), chat, msg_id))
+        self.db.commit()
+
     def context(self, chat, before_id, limit):
         rows = self.db.execute(
             "SELECT * FROM messages WHERE chat=? AND id<? ORDER BY id DESC LIMIT ?",
