@@ -15,7 +15,13 @@ kind:
   discuss someone else's question, and requests that cannot be answered from what is
   visible (for example "help with problem 3" with no problem shown anywhere in the context).
 
-The context shows earlier messages, including earlier ones from the same person. If the new
+The context shows earlier messages, including earlier ones from the same person. An ANSWERED
+mark belongs only to the single earlier message that carries it: it says nothing about the
+NEW messages. A new photo or a new question from someone whose earlier, different request
+was answered is a new request. Never treat a NEW image as a repeat of an earlier one that
+you cannot see (shown as "[photo, not shown]"); judge it by its own content.
+
+If the new
 messages only add material to a request that was already answered (marked ANSWERED), choose
 "task" only when the addition changes what the answer must be (for example it shows a
 required method or format); otherwise "none". A sample solution posted to show the required
