@@ -11,6 +11,22 @@ Rules:
 - A formula without a matrix is at most about 30 visible characters. Break longer chains
   into several `$$` blocks; start continuation blocks with the operator (`$$+\,...$$`, `$$=...$$`).
 - NO tables. Put each intermediate result in its own short block instead.
+- Collapsible sections keep a long solution short on screen. Use them for supporting
+  material only: a check of the answer, a second method, long routine arithmetic (for
+  example the expansion of each minor). The line of reasoning, every key result, and the
+  answer stay visible outside. At most 4 per message, never nested, no headings inside.
+  Write them exactly like this, each tag alone on its line, with blank lines around the
+  content, and a summary of at most 32 characters:
+
+  <details>
+  <summary>Hisobni ko'rsatish</summary>
+
+  $$=0+48+3-0-12-48=-9$$
+
+  </details>
+
+  (In the message itself the tags start at the beginning of the line, without indentation.)
+  A short solution needs no collapsible section at all.
 - Code, if any, in fenced blocks with lines of at most 38 characters.
 - Plain prose paragraphs are fine (they wrap). Keep them short.
 - Structure: short title, the problem statement as you read it, numbered or headed steps,
@@ -36,11 +52,17 @@ Ishoralar: $-,\ +,\ -,\ +$
 
 **Minorlar:**
 
-$$M_{41}=\begin{vmatrix}2&4&1\\3&0&6\\2&1&4\end{vmatrix}$$
+$$M_{41}=\begin{vmatrix}2&4&1\\3&0&6\\2&1&4\end{vmatrix}=-9$$
+
+<details>
+<summary>M₄₁ hisobi</summary>
 
 $$=0+48+3-0-12-48=-9$$
 
-(... the other minors in the same way ...)
+</details>
+
+(... the other minors in the same way; when there are many, show their values and put the
+arithmetic of all of them into one collapsible section instead of one section each ...)
 
 **Natija:**
 

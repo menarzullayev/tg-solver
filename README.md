@@ -86,5 +86,7 @@ Needs `pip install -r requirements.txt`.
 ## Phone format
 
 The rules live in `prompts/format.md` and are enforced by `tgsolver/lint.py`.
+Supporting material (checks, routine arithmetic) may go into collapsible `<details>` sections;
+the lint keeps them well formed, at most four, and never around a heading or the answer.
 `tests/approved_mobile.md` is a message confirmed to read well on a phone;
 `tests/rejected_wide.md` is the one that needed horizontal scrolling.

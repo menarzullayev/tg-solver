@@ -9,6 +9,8 @@ MAX_FORMULA_CHARS = 30      # visible characters in a formula without a matrix
 MAX_MATRIX_COLS = 4
 MAX_AROUND_MATRIX = 14      # visible characters next to a matrix in the same block
 MAX_CODE_LINE = 38
+MAX_DETAILS = 4
+MAX_SUMMARY_CHARS = 32
 TELEGRAM_LIMIT = 20000     # rich messages: a 19 909-character one was accepted on 2026-10-10
 FIGURE_MARK = "{{figure}}"
 FIGURE_REF = "tg://photo?id=p1"   # how rich Markdown refers to the first uploaded photo
@@ -45,6 +47,7 @@ def lint(text: str) -> list:
             problems.append(f"line {n}: table row (tables scroll on phones)")
         if line.count("$$") == 1:
             problems.append(f"line {n}: $$ block must open and close on one line")
+    problems += lint_details(text)
     for body in BLOCK.findall(text) + INLINE.findall(text):
         short = body.strip()[:40]
         matrices = MATRIX.findall(body)
@@ -61,12 +64,60 @@ def lint(text: str) -> list:
     return problems
 
 
+def lint_details(text: str) -> list:
+    """Collapsible sections: well formed, few, and never hiding the answer."""
+    problems, depth, opened = [], 0, 0
+    lines = text.splitlines()
+    for n, line in enumerate(lines, 1):
+        s = line.strip()
+        if "<details" in s or "</details>" in s or "<summary" in s or "</summary>" in s:
+            if s == "<details>":
+                depth += 1
+                opened += 1
+                if depth > 1:
+                    problems.append(f"line {n}: nested <details>")
+                nxt = lines[n].strip() if n < len(lines) else ""
+                if not re.fullmatch(r"<summary>[^<>]+</summary>", nxt):
+                    problems.append(f"line {n}: <details> must be followed by a one-line <summary>")
+                elif len(nxt) - len("<summary></summary>") > MAX_SUMMARY_CHARS:
+                    problems.append(f"line {n + 1}: summary longer than {MAX_SUMMARY_CHARS} chars")
+            elif s == "</details>":
+                depth -= 1
+                if depth < 0:
+                    problems.append(f"line {n}: </details> without <details>")
+                    depth = 0
+            elif not re.fullmatch(r"<summary>[^<>]+</summary>", s):
+                problems.append(f"line {n}: details/summary tags must stand alone on their line")
+        elif depth and re.match(r"#+\s", s):
+            problems.append(f"line {n}: heading inside <details> (the answer and section titles stay visible)")
+    if depth:
+        problems.append("unclosed <details>")
+    if opened > MAX_DETAILS:
+        problems.append(f"more than {MAX_DETAILS} collapsible sections")
+    return problems
+
+
+def blocks_of(text: str) -> list:
+    """Blank-line separated blocks, with each <details>...</details> kept whole."""
+    out, inside = [], False
+    for block in text.split("\n\n"):
+        if inside:
+            out[-1] += "\n\n" + block
+        else:
+            out.append(block)
+        if block.lstrip().startswith("<details>"):
+            inside = True
+        if block.rstrip().endswith("</details>"):
+            inside = False
+    return out
+
+
 def place_figure(text: str, has_figure: bool, caption: str = "") -> str:
     """Turn the {{figure}} line into an embedded picture, or drop it when there is no picture.
 
     Without a mark the picture goes after the second block (title, then problem statement).
     """
-    blocks = [b for b in text.split("\n\n")]
+    blocks = blocks_of(text)
     marked = [i for i, b in enumerate(blocks) if b.strip() == FIGURE_MARK]
     blocks = [b for b in blocks if b.strip() != FIGURE_MARK]
     if not has_figure:
@@ -80,7 +131,7 @@ def place_figure(text: str, has_figure: bool, caption: str = "") -> str:
 def split_message(text: str, limit: int = TELEGRAM_LIMIT) -> list:
     """Split on blank lines so no part exceeds Telegram's message size."""
     parts, cur = [], ""
-    for para in text.split("\n\n"):
+    for para in blocks_of(text):
         if cur and len(cur) + len(para) + 2 > limit:
             parts.append(cur)
             cur = para

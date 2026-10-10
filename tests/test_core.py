@@ -45,6 +45,63 @@ class LintTest(unittest.TestCase):
         self.assertEqual("\n\n".join(parts), text)
 
 
+DETAILS = """# Misol
+
+Natija ko'rinib turadi:
+
+$$M_{41}=-9$$
+
+<details>
+<summary>Hisobni ko'rsatish</summary>
+
+$$=0+48+3-0-12-48=-9$$
+
+Izoh matni.
+
+</details>
+
+## Javob
+
+$\\Delta=54$"""
+
+
+class DetailsTest(unittest.TestCase):
+    def test_well_formed_section_passes(self):
+        self.assertEqual(lint(DETAILS), [])
+
+    def bad(self, text, expect):
+        self.assertIn(expect, " | ".join(lint(text)))
+
+    def test_malformed_sections_are_caught(self):
+        self.bad(DETAILS.replace("</details>", ""), "unclosed")
+        self.bad(DETAILS.replace("<details>\n", "", 1), "without <details>")
+        self.bad(DETAILS.replace("<summary>Hisobni ko'rsatish</summary>\n", ""), "followed by a one-line <summary>")
+        self.bad(DETAILS.replace("<details>", "<details open>"), "stand alone")
+        self.bad(DETAILS.replace("Hisobni ko'rsatish", "x" * 40), "summary longer")
+        self.bad(DETAILS.replace("Izoh matni.", "<details>\n<summary>ichki</summary>\n\nx\n\n</details>"), "nested")
+
+    def test_answer_cannot_hide_inside_a_section(self):
+        hidden = DETAILS.replace("</details>\n\n## Javob", "## Javob").replace("$\\Delta=54$", "$\\Delta=54$\n\n</details>")
+        self.bad(hidden, "heading inside")
+
+    def test_too_many_sections(self):
+        one = "<details>\n<summary>s</summary>\n\nx\n\n</details>"
+        self.bad("\n\n".join([one] * 5), "more than 4")
+
+    def test_wide_formula_inside_a_section_is_still_caught(self):
+        self.bad(DETAILS.replace("$$=0+48+3-0-12-48=-9$$", "$$" + "+".join(["12"] * 14) + "$$"), "formula wider")
+
+    def test_section_is_never_split_or_broken_by_the_picture(self):
+        from tgsolver.lint import blocks_of, place_figure
+        parts = split_message(DETAILS + "\n\n" + "p" * 300, 150)
+        self.assertTrue(all(p.count("<details>") == p.count("</details>") for p in parts))
+        self.assertEqual("\n\n".join(parts), DETAILS + "\n\n" + "p" * 300)
+        self.assertEqual(len([b for b in blocks_of(DETAILS) if "<details>" in b]), 1)
+        out = place_figure(DETAILS, True, "t")
+        self.assertEqual(lint(out), [])
+        self.assertLess(out.index("tg://photo"), out.index("<details>"))
+
+
 class StoreTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
