@@ -143,8 +143,20 @@ class TableTest(unittest.TestCase):
         one = "<table bordered compact>\n<tr><td>1</td></tr>\n</table>"
         self.bad("\n\n".join([one] * 4), "more than 3 tables")
 
-    def test_formulas_in_cells_are_refused(self):
-        self.bad(TABLE.replace("<th>x</th>", "<th>$x$</th>"), "no $formulas$ in table cells")
+    def test_inline_formulas_in_cells_are_allowed_and_measured_as_rendered(self):
+        from tgsolver.lint import cell_width
+        math = TABLE.replace("<th>x</th>", "<th>$x$</th>").replace("<td>−1</td>", "<td>$-1$</td>")
+        self.assertEqual(lint(math), [])
+        self.assertEqual(cell_width("$\\frac{\\sqrt{3}}{2}$"), 3)      # renders as √3 over 2, not 20 characters
+        self.assertEqual(cell_width(" $x$ = 2 "), len("x = 2"))
+        fractions = "<tr>" + "<td>$\\frac{\\sqrt{3}}{2}$</td>" * 6 + "</tr>"
+        self.assertEqual(lint(f"<table bordered compact>\n{fractions}\n</table>"), [])
+
+    def test_broken_or_wide_formulas_in_cells_are_refused(self):
+        self.bad(TABLE.replace("<th>x</th>", "<th>$$x$$</th>"), "inline $...$ only")
+        self.bad(TABLE.replace("<th>x</th>", "<th>$x</th>"), "inline $...$ only")
+        wide = "<tr>" + "<td>$x^2+2x+1$</td>" * 5 + "</tr>"
+        self.bad(f"<table bordered compact>\n{wide}\n</table>", "wider than 26 characters")
 
     def test_table_survives_splitting_and_picture_placement(self):
         from tgsolver.lint import place_figure

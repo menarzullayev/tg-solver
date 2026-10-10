@@ -69,6 +69,12 @@ def lint(text: str) -> list:
     return problems
 
 
+def cell_width(cell: str) -> int:
+    """Visible width of a table cell: formulas count by what they render, not by their LaTeX."""
+    parts = cell.strip().split("$")
+    return sum(visible_len(p) if i % 2 else len(p) for i, p in enumerate(parts))
+
+
 def lint_tables(text: str) -> list:
     """Compact HTML tables: the only table form that stays narrow on a phone."""
     problems, rows, tables, start = [], None, 0, 0
@@ -96,12 +102,13 @@ def lint_tables(text: str) -> list:
             continue
         m = TABLE_ROW.fullmatch(s)
         if not m:
-            problems.append(f"line {n}: each table row is one line: <tr><th>..</th><td>..</td></tr>")
+            problems.append(f"line {n}: each table row is one line: <tr><th>..</th><td>..</td></tr>, "
+                            "and cells may not contain < or > (write intervals such as (−∞; 1))")
             continue
         cells = TABLE_CELL.findall(s)
-        if any("$" in c for c in cells):
-            problems.append(f"line {n}: no $formulas$ in table cells, write plain text (x², √3, −1)")
-        if sum(len(c.strip()) for c in cells) > MAX_TABLE_ROW_CHARS:
+        if any("$$" in c or c.count("$") % 2 for c in cells):
+            problems.append(f"line {n}: in a table cell use inline $...$ only, opened and closed in the cell")
+        if sum(cell_width(c) for c in cells) > MAX_TABLE_ROW_CHARS:
             problems.append(f"line {n}: table row wider than {MAX_TABLE_ROW_CHARS} characters")
         rows.append(cells)
     if rows is not None:
