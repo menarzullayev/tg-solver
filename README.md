@@ -12,8 +12,9 @@ listener (Python, every 15 s)          no LLM, reads the group through the share
 batch per sender, 45 s of quiet        "hello" + photo + caption become one request
         |
         v
-triage   claude -p, haiku              is this a task? -> otherwise ignored
+triage   claude -p, haiku              task / posted solution to check / none (ignored)
 solve    claude -p, opus               reads the photos, writes the reply
+                                       (a posted solution that is right gets no reply)
 lint     Python                        phone-width rules; one reformat pass if needed
 verify   claude -p, opus               independent re-solve, compares every number
         |

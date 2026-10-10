@@ -22,13 +22,13 @@ from .store import Store, parse_sender
 ROOT = Path(__file__).resolve().parent.parent
 log = logging.getLogger("tgsolver")
 
-TRIAGE_SCHEMA = {"type": "object", "required": ["is_task", "reason", "reply_to_id", "summary"], "properties": {
-    "is_task": {"type": "boolean"}, "reason": {"type": "string"},
+TRIAGE_SCHEMA = {"type": "object", "required": ["kind", "reason", "reply_to_id", "summary"], "properties": {
+    "kind": {"type": "string", "enum": ["task", "check", "none"]}, "reason": {"type": "string"},
     "reply_to_id": {"type": "integer"}, "summary": {"type": "string"}}}
 SOLVE_SCHEMA = {"type": "object",
                 "required": ["status", "problem_statement", "final_answer", "message", "confidence"],
                 "properties": {
-                    "status": {"type": "string", "enum": ["solved", "need_clarification", "cannot_solve"]},
+                    "status": {"type": "string", "enum": ["solved", "solution_is_correct", "need_clarification", "cannot_solve"]},
                     "problem_statement": {"type": "string"}, "final_answer": {"type": "string"},
                     "message": {"type": "string"}, "confidence": {"type": "number"}}}
 VERIFY_SCHEMA = {"type": "object", "required": ["verdict", "independent_answer", "issues"], "properties": {
@@ -161,17 +161,19 @@ class Service:
         triage = llm.run(models["triage"], prompt("triage"),
                          f"{chat_text}\n\nNEW message ids: {ids}", TRIAGE_SCHEMA, paths, timeouts["triage"])
         trace["triage"] = triage
-        if not triage["is_task"]:
+        if triage["kind"] == "none":
             return done("ignored", triage["reason"])
         target = triage["reply_to_id"] if triage["reply_to_id"] in ids else ids[0]
-        log.info("%s/%s task: %s", chat, target, triage["summary"])
+        log.info("%s/%s %s: %s", chat, target, triage["kind"], triage["summary"])
 
         solved = llm.run(models["solve"], prompt("solve").replace("{format}", self.fmt),
-                         f"{chat_text}\n\nSolve the task in the NEW messages. "
+                         f"{chat_text}\n\nMode: {triage['kind']} (applies to the NEW messages). "
                          f"Rough hint from triage, possibly wrong: {triage['summary']}",
                          SOLVE_SCHEMA, paths, timeouts["solve"])
         message = solved["message"]
         trace["solved"] = {k: v for k, v in solved.items() if k != "message"}
+        if solved["status"] == "solution_is_correct":
+            return done("checked_ok", solved["final_answer"])
         if solved["status"] != "solved":
             self.draft(chat, target, f"model holati: {solved['status']}", message)
             return done("draft_" + solved["status"], answer=message)
@@ -187,7 +189,7 @@ class Service:
             problems = lint(message)
 
         verdict = llm.run(models["verify"], prompt("verify"),
-                          f"{chat_text}\n\n<solution>\nTask as read: {solved['problem_statement']}\n"
+                          f"{chat_text}\n\nMode: {triage['kind']}\n<solution>\nTask as read: {solved['problem_statement']}\n"
                           f"Final answer: {solved['final_answer']}\n\n{message}\n</solution>",
                           VERIFY_SCHEMA, paths, timeouts["verify"])
 
