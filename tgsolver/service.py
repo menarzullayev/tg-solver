@@ -14,7 +14,7 @@ from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from . import llm
+from . import figure, llm
 from .lint import lint, split_message
 from .mcp_client import McpClient, McpError
 from .store import Store, parse_sender
@@ -26,12 +26,14 @@ TRIAGE_SCHEMA = {"type": "object", "required": ["kind", "reason", "reply_to_id",
     "kind": {"type": "string", "enum": ["task", "check", "none"]}, "reason": {"type": "string"},
     "reply_to_id": {"type": "integer"}, "summary": {"type": "string"}}}
 SOLVE_SCHEMA = {"type": "object",
-                "required": ["status", "problem_statement", "final_answer", "message", "confidence"],
+                "required": ["status", "problem_statement", "final_answer", "message", "confidence", "figure"],
                 "properties": {
+                    "figure": figure.FIGURE_SCHEMA,
                     "status": {"type": "string", "enum": ["solved", "solution_is_correct", "need_clarification", "cannot_solve"]},
                     "problem_statement": {"type": "string"}, "final_answer": {"type": "string"},
                     "message": {"type": "string"}, "confidence": {"type": "number"}}}
-VERIFY_SCHEMA = {"type": "object", "required": ["verdict", "independent_answer", "issues"], "properties": {
+VERIFY_SCHEMA = {"type": "object", "required": ["verdict", "independent_answer", "issues", "figure_ok"], "properties": {
+    "figure_ok": {"type": "boolean"},
     "verdict": {"type": "string", "enum": ["correct", "incorrect", "unsure"]},
     "independent_answer": {"type": "string"}, "issues": {"type": "string"}}}
 REPAIR_SCHEMA = {"type": "object", "required": ["message"], "properties": {"message": {"type": "string"}}}
@@ -49,9 +51,31 @@ class Service:
         self.store = Store(self.data / "state.db")
         self.tg = McpClient(cfg["mcp_server"])
         self.attempts = {}
-        self.fmt = prompt("format")
+        self.fmt = prompt("format") + "\n" + prompt("figure")
+        (self.data / "figures").mkdir(exist_ok=True)
+
+    def draw(self, spec, chat, target, paths):
+        """Render the model's figure spec; return the PNG path, or None if there is nothing usable."""
+        if not spec.get("needed"):
+            return None
+        out = self.data / "figures" / f"{chat}_{target}.png"
+        try:
+            n = spec.get("source_image") or 0
+            size = figure.image_size(paths[n - 1]) if 1 <= n <= len(paths) else None
+            how = figure.render(spec, out, size)
+            log.info("%s/%s figure drawn (%s view)", chat, target, how)
+            return out
+        except Exception as e:  # a bad drawing must never block the answer
+            log.warning("%s/%s figure skipped: %s", chat, target, e)
+            return None
 
     # ---------- Telegram ----------
+    def send_photo(self, chat, path, reply_to=None):
+        args = {"chat_id": chat, "file_path": str(path)}
+        if reply_to:
+            args["topic_id"] = reply_to           # the server uses topic_id as reply_to as well
+        self.tg.call("send_file", args)
+
     def fetch(self, chat, limit):
         res = self.tg.call("list_messages", {"chat_id": chat, "limit": limit})
         return res.get("results", []) if isinstance(res, dict) else []
@@ -172,6 +196,7 @@ class Service:
                          SOLVE_SCHEMA, paths, timeouts["solve"])
         message = solved["message"]
         trace["solved"] = {k: v for k, v in solved.items() if k != "message"}
+        fig = self.draw(solved["figure"], chat, target, paths) if solved["status"] == "solved" else None
         if solved["status"] == "solution_is_correct":
             return done("checked_ok", solved["final_answer"])
         if solved["status"] != "solved":
@@ -190,13 +215,20 @@ class Service:
 
         verdict = llm.run(models["verify"], prompt("verify"),
                           f"{chat_text}\n\nMode: {triage['kind']}\n<solution>\nTask as read: {solved['problem_statement']}\n"
-                          f"Final answer: {solved['final_answer']}\n\n{message}\n</solution>",
-                          VERIFY_SCHEMA, paths, timeouts["verify"])
+                          f"Final answer: {solved['final_answer']}\n\n{message}\n</solution>\n\n"
+                          + ("The LAST image is the drawing that will be posted with the reply."
+                             if fig else "No drawing accompanies this reply; set figure_ok to true."),
+                          VERIFY_SCHEMA, paths + ([fig] if fig else []), timeouts["verify"])
+        if fig and not verdict["figure_ok"]:
+            log.info("%s/%s figure rejected by the checker", chat, target)
+            fig = None
 
-        trace.update(verdict=verdict, lint=problems)
+        trace.update(verdict=verdict, lint=problems, figure=str(fig) if fig else None)
         reason = ""
         if verdict["verdict"] != "correct":
             reason = f"tekshiruv: {verdict['verdict']}. {verdict['issues']} (tekshiruvchi javobi: {verdict['independent_answer']})"
+        elif solved["confidence"] < cfg["min_confidence"]:
+            reason = f"ishonch past: {solved['confidence']} (chegara {cfg['min_confidence']})"
         elif problems:
             reason = "format telefonga sig'maydi: " + "; ".join(problems[:3])
         elif to_saved:
@@ -205,8 +237,12 @@ class Service:
             reason = "live=false (tekshiruvdan o'tdi)"
 
         if reason:
+            if fig:
+                self.send_photo(cfg["drafts_chat"], fig)
             self.draft(chat, target, reason, message)
             return done("draft", reason, message)
+        if fig:
+            self.send_photo(chat, fig, reply_to=target)
         self.send(chat, message, reply_to=target)
         return done("replied", f"confidence={solved['confidence']}", message)
 

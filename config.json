@@ -10,6 +10,7 @@
   "context_messages": 15,
   "context_image_minutes": 30,
   "max_images": 8,
+  "min_confidence": 0.75,
   "max_attempts": 3,
   "max_age_minutes": 180,
   "models": {"triage": "haiku", "solve": "opus", "verify": "opus"},

@@ -16,6 +16,8 @@ triage   claude -p, haiku              task / posted solution to check / none (i
 solve    claude -p, opus               reads the photos, writes the reply
                                        (a posted solution that is right gets no reply)
 lint     Python                        phone-width rules; one reformat pass if needed
+figure   Python, matplotlib            geometry tasks: draws the figure from the model's
+                                       coordinates (a declarative spec, never code)
 verify   claude -p, opus               independent re-solve, compares every number
         |
         +-- verified and fits a phone  -> reply in the group
@@ -58,6 +60,20 @@ that arrive afterwards. Messages older than `max_age_minutes` are never answered
 `state.db` (messages and jobs), `service.log`, `jobs/<chat>_<id>.json` (full trace of each
 request: triage, reading of the task, verdict, message), `media/` (downloaded photos; they
 must live under the home folder, the only root the Telegram server may write to).
+
+## Figures
+
+For geometry tasks the solver also returns a figure spec: named points with exact
+coordinates, segments, circles, shaded faces (`prompts/figure.md`). `tgsolver/figure.py`
+validates it and draws a PNG that is posted above the reply. For solid geometry the view
+is fitted to where the same labelled points sit in the task's own picture, so the drawing
+looks like the book's; otherwise a view is picked in which no points or edges overlap. The
+verifier sees the drawing and can reject it; the answer is then posted without it.
+
+An answer is posted to the group only if the verifier agrees, the format fits a phone, and
+the solver's own confidence is at least `min_confidence`. Otherwise it becomes a draft.
+
+Needs `pip install -r requirements.txt`.
 
 ## Phone format
 

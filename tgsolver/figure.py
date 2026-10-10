@@ -1,0 +1,209 @@
+"""Render a geometry figure from a declarative spec (never from model-written code).
+
+The model returns points, segments, circles and shaded faces with exact coordinates. This
+module validates the spec and draws it. For 3D figures the view is either fitted to the
+positions the same points have in the task's own picture (so the drawing looks like the
+book's), or chosen automatically so that no points or edges overlap.
+"""
+import math
+
+import numpy as np
+
+MAX_POINTS, MAX_SEGMENTS, MAX_CIRCLES, MAX_FACES = 40, 80, 10, 12
+INK, RED, BLUE = "#1F3864", "#C00000", "#2E75B6"
+
+FIGURE_SCHEMA = {
+    "type": "object",
+    "required": ["needed", "title", "points", "segments", "circles", "faces", "source_image", "source_points"],
+    "properties": {
+        "needed": {"type": "boolean"},
+        "title": {"type": "string"},
+        "points": {"type": "array", "items": {
+            "type": "object", "required": ["name", "x", "y", "z", "show"],
+            "properties": {"name": {"type": "string"}, "x": {"type": "number"}, "y": {"type": "number"},
+                           "z": {"type": "number"}, "show": {"type": "boolean"}}}},
+        "segments": {"type": "array", "items": {
+            "type": "object", "required": ["a", "b", "dashed", "label"],
+            "properties": {"a": {"type": "string"}, "b": {"type": "string"},
+                           "dashed": {"type": "boolean"}, "label": {"type": "string"}}}},
+        "circles": {"type": "array", "items": {
+            "type": "object", "required": ["center", "radius", "normal", "dashed"],
+            "properties": {"center": {"type": "string"}, "radius": {"type": "number"},
+                           "normal": {"type": "array", "items": {"type": "number"}},
+                           "dashed": {"type": "boolean"}}}},
+        "faces": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}},
+        "source_image": {"type": "integer"},
+        "source_points": {"type": "array", "items": {
+            "type": "object", "required": ["name", "u", "v"],
+            "properties": {"name": {"type": "string"}, "u": {"type": "number"}, "v": {"type": "number"}}}},
+    },
+}
+
+
+class FigureError(ValueError):
+    pass
+
+
+def _num(v, what):
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or abs(v) > 1e4:
+        raise FigureError(f"bad number in {what}: {v!r}")
+    return float(v)
+
+
+def validate(spec: dict) -> dict:
+    """Return {name: xyz array}; raise FigureError when the spec cannot be drawn safely."""
+    pts = spec.get("points") or []
+    if not 2 <= len(pts) <= MAX_POINTS:
+        raise FigureError(f"need 2..{MAX_POINTS} points, got {len(pts)}")
+    if len(spec.get("segments") or []) > MAX_SEGMENTS or len(spec.get("circles") or []) > MAX_CIRCLES \
+            or len(spec.get("faces") or []) > MAX_FACES:
+        raise FigureError("too many elements")
+    P = {}
+    for p in pts:
+        name = str(p.get("name", ""))
+        if not name or len(name) > 6 or name in P:
+            raise FigureError(f"bad or duplicate point name: {name!r}")
+        P[name] = np.array([_num(p.get(k), name) for k in "xyz"])
+    for s in spec.get("segments") or []:
+        if s.get("a") not in P or s.get("b") not in P or s["a"] == s["b"]:
+            raise FigureError(f"segment refers to unknown point: {s.get('a')}-{s.get('b')}")
+        if len(str(s.get("label", ""))) > 12:
+            raise FigureError("segment label too long")
+    for c in spec.get("circles") or []:
+        if c.get("center") not in P:
+            raise FigureError(f"circle centre unknown: {c.get('center')}")
+        if _num(c.get("radius"), "radius") <= 0:
+            raise FigureError("circle radius must be positive")
+        n = c.get("normal") or []
+        if len(n) != 3 or np.linalg.norm([_num(v, "normal") for v in n]) < 1e-9:
+            raise FigureError("circle normal must be a non-zero 3-vector")
+    for f in spec.get("faces") or []:
+        if len(f) < 3 or any(n not in P for n in f):
+            raise FigureError("face refers to unknown point")
+    if len(str(spec.get("title", ""))) > 90:
+        raise FigureError("title too long")
+    return P
+
+
+def is_3d(spec, P) -> bool:
+    if any(abs(p[2]) > 1e-9 for p in P.values()):
+        return True
+    return any(abs(c["normal"][0]) > 1e-9 or abs(c["normal"][1]) > 1e-9 for c in spec.get("circles") or [])
+
+
+def circle_points(center, radius, normal, n=181):
+    normal = np.asarray(normal, float) / np.linalg.norm(normal)
+    helper = np.array([1.0, 0, 0]) if abs(normal[0]) < 0.9 else np.array([0, 1.0, 0])
+    u = np.cross(normal, helper)
+    u /= np.linalg.norm(u)
+    v = np.cross(normal, u)
+    t = np.linspace(0, 2 * np.pi, n)
+    return center + radius * (np.outer(np.cos(t), u) + np.outer(np.sin(t), v))
+
+
+def ortho_camera(az_deg, el_deg):
+    """3x2 matrix for an orthographic view: z is up, the eye is `el` degrees above the horizon."""
+    az, el = math.radians(az_deg), math.radians(el_deg)
+    right = np.array([-math.sin(az), math.cos(az), 0.0])
+    up = np.array([-math.sin(el) * math.cos(az), -math.sin(el) * math.sin(az), math.cos(el)])
+    return np.c_[right, up]
+
+
+def view_score(cam, P, segments) -> float:
+    """Smallest gap between any two points, or a point and an edge it is not on (0..1 of size)."""
+    names = list(P)
+    Q = {n: P[n] @ cam for n in names}
+    size = max(np.ptp([q[0] for q in Q.values()]), np.ptp([q[1] for q in Q.values()]), 1e-9)
+    best = min((np.linalg.norm(Q[a] - Q[b]) for i, a in enumerate(names) for b in names[i + 1:]), default=size)
+    for a, b in segments:
+        d = Q[b] - Q[a]
+        L2 = d @ d
+        for n in names:
+            if n in (a, b) or L2 < 1e-12:
+                continue
+            t = min(1.0, max(0.0, (Q[n] - Q[a]) @ d / L2))
+            best = min(best, np.linalg.norm(Q[n] - (Q[a] + t * d)))
+    return best / size
+
+
+def auto_camera(P, segments):
+    views = [(az, el) for el in (15, 20, 25, 30, 35) for az in range(0, 360, 10)]
+    return max((ortho_camera(az, el) for az, el in views), key=lambda cam: view_score(cam, P, segments))
+
+
+def fitted_camera(P, source_points, image_size):
+    """Affine camera that puts the model where the same points sit in the task's picture."""
+    w, h = image_size
+    rows, target = [], []
+    for s in source_points:
+        if s.get("name") in P and 0 <= s.get("u", -1) <= 1 and 0 <= s.get("v", -1) <= 1:
+            rows.append(np.r_[P[s["name"]], 1.0])
+            target.append([s["u"] * w, -s["v"] * h])          # image y grows downwards
+    if len(rows) < 4 or np.linalg.matrix_rank(np.array(rows), tol=1e-6) < 4:
+        return None
+    sol, *_ = np.linalg.lstsq(np.array(rows), np.array(target), rcond=None)
+    cam = sol[:3]
+    if np.linalg.matrix_rank(cam, tol=1e-6 * max(w, h)) < 2:
+        return None
+    return cam
+
+
+def render(spec: dict, out_path, image_size=None) -> str:
+    """Draw the figure to a PNG. Returns how the view was chosen: '2d', 'fitted' or 'auto'."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    P = validate(spec)
+    segments = [(s["a"], s["b"]) for s in spec.get("segments") or []]
+    if not is_3d(spec, P):
+        cam, how = np.array([[1.0, 0], [0, 1.0], [0, 0]]), "2d"
+    else:
+        cam = fitted_camera(P, spec.get("source_points") or [], image_size) if image_size else None
+        how = "fitted" if cam is not None else "auto"
+        if cam is None:
+            cam = auto_camera(P, segments)
+    Q = {n: p @ cam for n, p in P.items()}
+    centre = np.mean(list(Q.values()), axis=0)
+
+    fig, ax = plt.subplots(figsize=(6, 6), dpi=200)
+    for face in spec.get("faces") or []:
+        poly = np.array([Q[n] for n in face])
+        ax.fill(poly[:, 0], poly[:, 1], color=BLUE, alpha=0.10, lw=0)
+    for s in spec.get("segments") or []:
+        a, b = Q[s["a"]], Q[s["b"]]
+        style = dict(ls=(0, (5, 4)), lw=1.2) if s.get("dashed") else dict(lw=1.8)
+        ax.plot([a[0], b[0]], [a[1], b[1]], color=INK, solid_capstyle="round", **style)
+        if s.get("label"):
+            mid, d = (a + b) / 2, b - a
+            normal = np.array([-d[1], d[0]]) / (np.linalg.norm(d) or 1)
+            if normal @ (mid - centre) < 0:
+                normal = -normal
+            ax.annotate(s["label"], mid, textcoords="offset points", xytext=normal * 11, fontsize=11,
+                        ha="center", va="center", color=RED)
+    for c in spec.get("circles") or []:
+        q = circle_points(P[c["center"]], c["radius"], c["normal"]) @ cam
+        ax.plot(q[:, 0], q[:, 1], color=RED, lw=1.5, ls=(0, (5, 4)) if c.get("dashed") else "-")
+    for p in spec["points"]:
+        if not p.get("show", True):
+            continue
+        q = Q[p["name"]]
+        away = q - centre
+        away = away / np.linalg.norm(away) if np.linalg.norm(away) > 1e-9 else np.array([0.0, 1.0])
+        ax.plot(q[0], q[1], "o", ms=4, color=INK)
+        ax.annotate(p["name"], q, textcoords="offset points", xytext=away * 13, fontsize=13,
+                    fontweight="bold", ha="center", va="center", color=INK)
+    ax.set_aspect("equal")
+    ax.margins(0.12)
+    ax.axis("off")
+    if spec.get("title"):
+        ax.set_title(spec["title"], fontsize=11, color=INK, wrap=True)
+    fig.savefig(out_path, bbox_inches="tight", facecolor="white")
+    plt.close(fig)
+    return how
+
+
+def image_size(path):
+    import matplotlib.image as mpimg
+    h, w = mpimg.imread(path).shape[:2]
+    return w, h

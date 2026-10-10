@@ -18,6 +18,13 @@ Do this in order:
    it names, and that the posted final answer really is wrong. A reply that "corrects" a
    solution which is in fact right is "incorrect".
 
+6. If a drawing accompanies the reply (you are told when the last image is that drawing):
+   check that it shows the figure of the task, with the right labels on the right points,
+   the right incidences (what is inscribed, tangent, perpendicular, a midpoint), and that it
+   is readable (points and edges do not pile up on each other). Set figure_ok to false if it
+   contradicts the task or would confuse a student. figure_ok does not affect the verdict:
+   a good solution with a bad drawing is still "correct", it is just posted without it.
+
 verdict:
 - "correct": the task was read correctly, the final answer equals yours, you found no
   wrong intermediate value, and any claimed error in a posted solution is real.
