@@ -10,7 +10,20 @@ Rules:
   it (a short left-hand side such as `M_{41}=` is fine).
 - A formula without a matrix is at most about 30 visible characters. Break longer chains
   into several `$$` blocks; start continuation blocks with the operator (`$$+\,...$$`, `$$=...$$`).
-- NO tables. Put each intermediate result in its own short block instead.
+- Tables: only the compact form below, and only for data that is a table by nature: values
+  of a function, a sign chart, given data, a comparison of cases. Never use a table to lay
+  out the steps of a solution, and never use Markdown `| a | b |` tables (they are wide).
+  One row per line, every row the same number of cells, at most 6 columns and 10 rows, all
+  cells of a row together at most 26 characters. Cells hold plain text only: no `$...$`,
+  write x², √3, −1, π/2 with Unicode. `<th>` for header cells, `<td>` for the rest:
+
+  <table bordered compact>
+  <tr><th>x</th><td>−1</td><td>0</td><td>1</td><td>2</td></tr>
+  <tr><th>y</th><td>4</td><td>1</td><td>0</td><td>1</td></tr>
+  </table>
+
+  (Tags start at the beginning of the line, with a blank line before and after the table.)
+  At most 3 tables per message. A table may sit inside a collapsible section.
 - Collapsible sections keep a long solution short on screen. Use them for supporting
   material only: a check of the answer, a second method, long routine arithmetic (for
   example the expansion of each minor). The line of reasoning, every key result, and the

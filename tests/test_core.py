@@ -102,6 +102,57 @@ class DetailsTest(unittest.TestCase):
         self.assertLess(out.index("tg://photo"), out.index("<details>"))
 
 
+TABLE = """Qiymatlar:
+
+<table bordered compact>
+<tr><th>x</th><td>−1</td><td>0</td><td>1</td><td>2</td></tr>
+<tr><th>y</th><td>4</td><td>1</td><td>0</td><td>1</td></tr>
+</table>
+
+Davomi."""
+
+
+class TableTest(unittest.TestCase):
+    def test_compact_table_passes_also_inside_a_section(self):
+        self.assertEqual(lint(TABLE), [])
+        inside = "<details>\n<summary>Jadval</summary>\n\n" + TABLE.split("\n\n")[1] + "\n\n</details>"
+        self.assertEqual(lint(inside), [])
+
+    def bad(self, text, expect):
+        self.assertIn(expect, " | ".join(lint(text)))
+
+    def test_markdown_and_non_compact_tables_are_refused(self):
+        self.bad("| x | y |\n|---|---|\n| 1 | 2 |", "Markdown table row")
+        self.bad(TABLE.replace("<table bordered compact>", "<table>"), "must start with")
+        self.bad(TABLE.replace("<table bordered compact>", "<table bordered>"), "must start with")
+
+    def test_malformed_tables_are_caught(self):
+        self.bad(TABLE.replace("</table>", ""), "unclosed <table>")
+        self.bad(TABLE.replace("<td>2</td></tr>\n<tr><th>y", "</tr>\n<tr><th>y"), "different numbers of cells")
+        self.bad(TABLE.replace("<tr><th>x</th>", "<tr>\n<th>x</th>"), "one line")
+        self.bad("<tr><td>1</td></tr>", "outside a table")
+        self.bad("<table bordered compact>\n</table>", "empty table")
+
+    def test_tables_that_would_not_fit_a_phone_are_refused(self):
+        wide = "<tr>" + "<td>1</td>" * 7 + "</tr>"
+        self.bad(f"<table bordered compact>\n{wide}\n</table>", "wider than 6 columns")
+        long_cells = "<tr><td>uzun matnli katak</td><td>yana uzun katak</td></tr>"
+        self.bad(f"<table bordered compact>\n{long_cells}\n</table>", "wider than 26 characters")
+        many = "\n".join(["<tr><td>1</td><td>2</td></tr>"] * 11)
+        self.bad(f"<table bordered compact>\n{many}\n</table>", "longer than 10 rows")
+        one = "<table bordered compact>\n<tr><td>1</td></tr>\n</table>"
+        self.bad("\n\n".join([one] * 4), "more than 3 tables")
+
+    def test_formulas_in_cells_are_refused(self):
+        self.bad(TABLE.replace("<th>x</th>", "<th>$x$</th>"), "no $formulas$ in table cells")
+
+    def test_table_survives_splitting_and_picture_placement(self):
+        from tgsolver.lint import place_figure
+        parts = split_message(TABLE + "\n\n" + "p" * 300, 120)
+        self.assertTrue(all(p.count("<table") == p.count("</table>") for p in parts))
+        self.assertEqual(lint(place_figure("# T\n\nShart.\n\n" + TABLE, True, "t")), [])
+
+
 class StoreTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()

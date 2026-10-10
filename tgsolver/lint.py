@@ -10,6 +10,11 @@ MAX_MATRIX_COLS = 4
 MAX_AROUND_MATRIX = 14      # visible characters next to a matrix in the same block
 MAX_CODE_LINE = 38
 MAX_DETAILS = 4
+MAX_TABLES, MAX_TABLE_COLS, MAX_TABLE_ROWS = 3, 6, 10
+MAX_TABLE_ROW_CHARS = 26    # visible characters in one row, all cells together
+TABLE_OPEN = ("<table bordered compact>", "<table compact>")
+TABLE_ROW = re.compile(r"<tr>((?:<t[hd]>[^<>]*</t[hd]>)+)</tr>")
+TABLE_CELL = re.compile(r"<t[hd]>([^<>]*)</t[hd]>")
 MAX_SUMMARY_CHARS = 32
 TELEGRAM_LIMIT = 20000     # rich messages: a 19 909-character one was accepted on 2026-10-10
 FIGURE_MARK = "{{figure}}"
@@ -44,10 +49,10 @@ def lint(text: str) -> list:
                 problems.append(f"line {n}: code line longer than {MAX_CODE_LINE} chars")
             continue
         if re.match(r"^\s*\|.*\|\s*$", line):
-            problems.append(f"line {n}: table row (tables scroll on phones)")
+            problems.append(f"line {n}: Markdown table row (not compact; use <table bordered compact>)")
         if line.count("$$") == 1:
             problems.append(f"line {n}: $$ block must open and close on one line")
-    problems += lint_details(text)
+    problems += lint_details(text) + lint_tables(text)
     for body in BLOCK.findall(text) + INLINE.findall(text):
         short = body.strip()[:40]
         matrices = MATRIX.findall(body)
@@ -61,6 +66,48 @@ def lint(text: str) -> list:
                 problems.append(f"too much text beside a matrix: {short}")
         elif visible_len(body) > MAX_FORMULA_CHARS:
             problems.append(f"formula wider than {MAX_FORMULA_CHARS} chars: {short}")
+    return problems
+
+
+def lint_tables(text: str) -> list:
+    """Compact HTML tables: the only table form that stays narrow on a phone."""
+    problems, rows, tables, start = [], None, 0, 0
+    for n, line in enumerate(text.splitlines(), 1):
+        s = line.strip()
+        if rows is None:
+            if s.startswith("<table"):
+                if s not in TABLE_OPEN:
+                    problems.append(f"line {n}: a table must start with {TABLE_OPEN[0]} alone on its line")
+                rows, start, tables = [], n, tables + 1
+            elif "</table>" in s or s.startswith(("<tr", "<td", "<th")):
+                problems.append(f"line {n}: table markup outside a table")
+            continue
+        if s == "</table>":
+            widths = {len(r) for r in rows}
+            if not rows:
+                problems.append(f"line {start}: empty table")
+            elif len(widths) > 1:
+                problems.append(f"line {start}: table rows have different numbers of cells")
+            elif max(widths) > MAX_TABLE_COLS:
+                problems.append(f"line {start}: table wider than {MAX_TABLE_COLS} columns")
+            if len(rows) > MAX_TABLE_ROWS:
+                problems.append(f"line {start}: table longer than {MAX_TABLE_ROWS} rows")
+            rows = None
+            continue
+        m = TABLE_ROW.fullmatch(s)
+        if not m:
+            problems.append(f"line {n}: each table row is one line: <tr><th>..</th><td>..</td></tr>")
+            continue
+        cells = TABLE_CELL.findall(s)
+        if any("$" in c for c in cells):
+            problems.append(f"line {n}: no $formulas$ in table cells, write plain text (x², √3, −1)")
+        if sum(len(c.strip()) for c in cells) > MAX_TABLE_ROW_CHARS:
+            problems.append(f"line {n}: table row wider than {MAX_TABLE_ROW_CHARS} characters")
+        rows.append(cells)
+    if rows is not None:
+        problems.append("unclosed <table>")
+    if tables > MAX_TABLES:
+        problems.append(f"more than {MAX_TABLES} tables")
     return problems
 
 
