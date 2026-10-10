@@ -58,6 +58,9 @@ target (a greeting, more photos) are taken along. Only the account in `my_user_i
 the command; `.solve` written by anyone else is an ordinary message. Verification and
 `min_confidence` still apply: an answer that fails them goes to Saved Messages.
 
+The command message itself is deleted from the group as soon as the service picks it up
+(`delete_command` in `config.json`; default on). It is the only thing the service deletes.
+
 ## Configuration (`config.json`)
 
 | Key | Meaning |

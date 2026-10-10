@@ -69,6 +69,7 @@ class Service:
         self.store = Store(self.data / "state.db")
         self.tg = McpClient(cfg["mcp_server"])
         self.attempts = {}
+        self.deleted = set()
         self.fmt = prompt("format") + "\n" + prompt("figure")
         (self.data / "figures").mkdir(exist_ok=True)
 
@@ -180,6 +181,7 @@ class Service:
         """`.solve [instruction]` written by the owner as a reply: solve the replied-to message now."""
         chat, target = cmd["chat"], cmd["reply_to"]
         note = command_note(cmd["text"]) or ""
+        self.delete_command(cmd)
         if not target:
             self.store.update(chat, cmd["id"], status="me")
             self.send(self.cfg["drafts_chat"], f"**tg-solver:** `{COMMAND}` buyrug'i yechilishi kerak bo'lgan "
@@ -208,6 +210,26 @@ class Service:
         log.info("%s/%s command: solve %s, note=%r", chat, cmd["id"], ids, note)
         self.process(self.store.rows(chat, ids), forced=True, owner_note=note, target_id=target)
         self.store.update(chat, cmd["id"], status="me")
+
+    def delete_command(self, cmd):
+        """Remove the owner's `.solve` message from the group once it has been picked up.
+
+        This is the only thing the service ever deletes, so it re-checks that the message is
+        the owner's own command before touching it. A failed delete never blocks the solving.
+        """
+        key = (cmd["chat"], cmd["id"])
+        mine = cmd["sender_id"] == self.cfg["my_user_id"] and cmd["status"] == "cmd"
+        if not self.cfg.get("delete_command", True) or key in self.deleted or not mine \
+                or command_note(cmd["text"]) is None:
+            return
+        self.deleted.add(key)
+        try:
+            res = self.tg.call("delete_message", {"chat_id": cmd["chat"], "message_id": cmd["id"]})
+            failed = "error" in str(res).lower()          # the server reports failures as text
+            log.log(logging.WARNING if failed else logging.INFO, "%s/%s command message %s: %s",
+                    cmd["chat"], cmd["id"], "NOT deleted" if failed else "deleted", str(res)[:160])
+        except McpError as e:
+            log.warning("%s/%s command message not deleted: %s", cmd["chat"], cmd["id"], e)
 
     def report_failure(self, key, error):
         """Tell the owner in Saved Messages that a request was given up on."""

@@ -20,6 +20,7 @@ class FakeTg:
                ctx(100, ASKER, 0, "34 ni ishlab bering"), ctx(101, OTHER, 20, "men ham bilmayman"),
                ctx(102, ASKER, 3600, "hech kim yo'qmi")]
     WITH_PHOTO = {100}
+    delete_fails = False
 
     def __init__(self, data):
         self.data, self.calls, self.fetch = data, [], []
@@ -39,6 +40,10 @@ class FakeTg:
             return "An error occurred: no media."
         if tool == "send_rich_message":
             return {"sent": True}
+        if tool == "delete_message":
+            if self.delete_fails:
+                raise McpError("no rights")
+            return "Message deleted."
         raise AssertionError(tool)
 
     def close(self):
@@ -86,6 +91,40 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(media, {99: None, 100: "photo"})  # the photo was found although the listing had no label
         self.assertEqual(self.svc.store.commands(), [])    # handled once
         self.svc.cycle()
+        self.assertEqual(len(self.processed), 1)
+
+    def deleted(self):
+        return [a["message_id"] for t, a in self.tg.calls if t == "delete_message"]
+
+    def test_command_message_is_deleted_once_and_nothing_else(self):
+        self.give(self.msg(501, ME, ".solve", reply_to=100))
+        self.svc.cycle()
+        self.assertEqual(self.deleted(), [501])            # the command, not the target (100), and only once
+        order = [t for t, _ in self.tg.calls if t in ("delete_message", "get_message_context")]
+        self.assertEqual(order, ["delete_message", "get_message_context"])   # as soon as it is picked up
+
+    def test_nothing_is_deleted_for_other_people_or_ordinary_messages(self):
+        self.give(self.msg(501, OTHER, ".solve", reply_to=100), self.msg(502, ME, "rahmat", reply_to=100))
+        self.assertEqual(self.deleted(), [])
+
+    def test_delete_guard_refuses_rows_that_are_not_the_owners_command(self):
+        for row in ({"chat": "grp", "id": 7, "sender_id": OTHER, "status": "cmd", "text": ".solve"},
+                    {"chat": "grp", "id": 8, "sender_id": ME, "status": "new", "text": ".solve"},
+                    {"chat": "grp", "id": 9, "sender_id": ME, "status": "cmd", "text": "salom"}):
+            self.svc.delete_command(row)
+        self.assertEqual(self.deleted(), [])
+
+    def test_failed_delete_does_not_stop_the_solving_and_is_not_retried(self):
+        self.tg.delete_fails = True
+        self.give(self.msg(501, ME, ".solve", reply_to=100))
+        self.assertEqual(len(self.processed), 1)
+        self.svc.cycle()
+        self.assertEqual(len(self.deleted()), 1)
+
+    def test_delete_can_be_switched_off(self):
+        self.svc.cfg["delete_command"] = False
+        self.give(self.msg(501, ME, ".solve", reply_to=100))
+        self.assertEqual(self.deleted(), [])
         self.assertEqual(len(self.processed), 1)
 
     def test_only_the_owner_can_command(self):
