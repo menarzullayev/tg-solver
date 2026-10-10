@@ -71,7 +71,9 @@ parametric and polar curves in `t`,
 marked points, asymptote lines, shaded areas (under a curve or between two curves); with no
 formula but an x-range it draws bare axes for vectors and points given by coordinates. Formulas are parsed with `ast` against a
 whitelist in `tgsolver/graph.py`; nothing the model writes is ever evaluated as code. `tgsolver/figure.py`
-validates it and draws a PNG that is posted above the reply. For solid geometry the view
+validates it and draws a PNG that is embedded in the reply: drawing and solution are one rich
+message (the solver marks the place with a `{{figure}}` line). This uses `send_rich_message`,
+a local addition to the Telegram MCP server (`~/tools/telegram-mcp-chigwell/LOCAL_PATCHES.md`). For solid geometry the view
 is fitted to where the same labelled points sit in the task's own picture, so the drawing
 looks like the book's; otherwise a view is picked in which no points or edges overlap. The
 verifier sees the drawing and can reject it; the answer is then posted without it.

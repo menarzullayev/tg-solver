@@ -9,7 +9,9 @@ MAX_FORMULA_CHARS = 30      # visible characters in a formula without a matrix
 MAX_MATRIX_COLS = 4
 MAX_AROUND_MATRIX = 14      # visible characters next to a matrix in the same block
 MAX_CODE_LINE = 38
-TELEGRAM_LIMIT = 3800
+TELEGRAM_LIMIT = 20000     # rich messages: a 19 909-character one was accepted on 2026-10-10
+FIGURE_MARK = "{{figure}}"
+FIGURE_REF = "tg://photo?id=p1"   # how rich Markdown refers to the first uploaded photo
 
 BLOCK = re.compile(r"\$\$(.+?)\$\$", re.S)
 INLINE = re.compile(r"(?<!\$)\$(?!\$)([^$\n]+?)\$(?!\$)")
@@ -57,6 +59,22 @@ def lint(text: str) -> list:
         elif visible_len(body) > MAX_FORMULA_CHARS:
             problems.append(f"formula wider than {MAX_FORMULA_CHARS} chars: {short}")
     return problems
+
+
+def place_figure(text: str, has_figure: bool, caption: str = "") -> str:
+    """Turn the {{figure}} line into an embedded picture, or drop it when there is no picture.
+
+    Without a mark the picture goes after the second block (title, then problem statement).
+    """
+    blocks = [b for b in text.split("\n\n")]
+    marked = [i for i, b in enumerate(blocks) if b.strip() == FIGURE_MARK]
+    blocks = [b for b in blocks if b.strip() != FIGURE_MARK]
+    if not has_figure:
+        return "\n\n".join(blocks)
+    caption = re.sub(r"[\[\]()\n]", " ", caption).strip()
+    at = marked[0] if marked else min(2, len(blocks))
+    blocks.insert(at, f"![{caption}]({FIGURE_REF})")
+    return "\n\n".join(blocks)
 
 
 def split_message(text: str, limit: int = TELEGRAM_LIMIT) -> list:

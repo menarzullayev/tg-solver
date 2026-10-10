@@ -15,7 +15,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from . import figure, llm
-from .lint import lint, split_message
+from .lint import FIGURE_REF, lint, place_figure, split_message
 from .mcp_client import McpClient, McpError
 from .store import Store, parse_sender
 
@@ -70,12 +70,6 @@ class Service:
             return None
 
     # ---------- Telegram ----------
-    def send_photo(self, chat, path, reply_to=None):
-        args = {"chat_id": chat, "file_path": str(path)}
-        if reply_to:
-            args["topic_id"] = reply_to           # the server uses topic_id as reply_to as well
-        self.tg.call("send_file", args)
-
     def fetch(self, chat, limit):
         res = self.tg.call("list_messages", {"chat_id": chat, "limit": limit})
         return res.get("results", []) if isinstance(res, dict) else []
@@ -88,20 +82,29 @@ class Service:
             raise McpError(f"download of {chat}/{msg_id} produced no file")
         return path
 
-    def send(self, chat, text, reply_to=None):
-        for part in split_message(text):
-            if reply_to:
-                args = {"chat_id": chat, "message_id": reply_to, "text": part, "parse_mode": "rich"}
-                res = self.tg.call("reply_to_message", args)
-            else:
-                res = self.tg.call("send_message", {"chat_id": chat, "message": part, "parse_mode": "rich"})
-            if isinstance(res, dict) and res.get("sent") is False:
-                raise McpError(f"not sent: {res}")
+    def send(self, chat, text, reply_to=None, photo=None):
+        """Send rich text, with the drawing embedded where the text refers to it.
 
-    def draft(self, chat, msg_id, reason, text):
+        The server reports failures as plain text, not as errors, so anything that is not an
+        explicit {"sent": true} counts as a failure.
+        """
+        for part in split_message(text):
+            args = {"chat_id": chat, "text": part,
+                    "photos": [str(photo)] if photo and FIGURE_REF in part else []}
+            if reply_to:
+                args["reply_to"] = reply_to
+            res = self.tg.call("send_rich_message", args)
+            if not (isinstance(res, dict) and res.get("sent") is True):
+                raise McpError(f"not sent: {str(res)[:300]}")
+            if args["photos"] and res.get("photos") != 1:
+                log.warning("%s: drawing was uploaded but Telegram embedded %s photos", chat, res.get("photos"))
+            log.info("%s: sent message %s, blocks=%s", chat, res.get("message_id"), res.get("blocks"))
+
+    def draft(self, chat, msg_id, reason, text, photo=None):
         link = f"https://t.me/{chat}/{msg_id}" if not str(chat).lstrip("-").isdigit() else f"{chat}/{msg_id}"
         self.send(self.cfg["drafts_chat"],
-                  f"**Qoralama** (guruhga yuborilmadi)\n\nSabab: {reason}\n\nAsl xabar: {link}\n\n{text}")
+                  f"**Qoralama** (guruhga yuborilmadi)\n\nSabab: {reason}\n\nAsl xabar: {link}\n\n{text}",
+                  photo=photo)
 
     # ---------- polling ----------
     def poll(self):
@@ -200,7 +203,7 @@ class Service:
         if solved["status"] == "solution_is_correct":
             return done("checked_ok", solved["final_answer"])
         if solved["status"] != "solved":
-            self.draft(chat, target, f"model holati: {solved['status']}", message)
+            self.draft(chat, target, f"model holati: {solved['status']}", place_figure(message, False))
             return done("draft_" + solved["status"], answer=message)
 
         problems = lint(message)
@@ -236,14 +239,11 @@ class Service:
         elif not cfg["live"]:
             reason = "live=false (tekshiruvdan o'tdi)"
 
+        message = place_figure(message, bool(fig), solved["figure"].get("title", ""))
         if reason:
-            if fig:
-                self.send_photo(cfg["drafts_chat"], fig)
-            self.draft(chat, target, reason, message)
+            self.draft(chat, target, reason, message, fig)
             return done("draft", reason, message)
-        if fig:
-            self.send_photo(chat, fig, reply_to=target)
-        self.send(chat, message, reply_to=target)
+        self.send(chat, message, reply_to=target, photo=fig)
         return done("replied", f"confidence={solved['confidence']}", message)
 
     def replay(self, chat, ids):

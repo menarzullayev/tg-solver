@@ -1,8 +1,18 @@
 ## Figure (`figure` field)
 
-For a geometry task (plane or solid) where a drawing helps the reader, describe the drawing
-in `figure`; it is rendered by a program and posted as a picture above your reply. For any
-other task set `needed` to false and leave the arrays empty.
+A drawing is part of the answer. Set `needed` to true and describe the drawing in `figure`
+for every task of these kinds, also when the person did not ask for a drawing and also when
+the task already comes with its own picture (the reader wants your clean drawing with the
+notation of your solution):
+- geometry, plane or solid;
+- vectors, forces, coordinates of points;
+- a function or a curve: its graph, roots, extrema, areas, intersections.
+Only for tasks with nothing to draw (pure algebra, arithmetic, chemistry calculations, text
+questions) set `needed` to false and leave the arrays empty.
+
+The drawing is rendered by a program and embedded in your reply. Mark its place: put a line
+that contains only `{{figure}}` in `message` where the drawing belongs, normally right after
+the problem statement. Do not write any other image syntax yourself.
 
 You do not draw; you give exact data:
 - `points`: every point you use, with exact coordinates you computed from the task (place
