@@ -14,7 +14,7 @@ from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from . import figure, llm
+from . import control, figure, llm
 from .lint import FIGURE_REF, lint, place_figure, split_message
 from .mcp_client import McpClient, McpError
 from .store import Store, parse_sender
@@ -71,6 +71,8 @@ class Service:
         self.attempts = {}
         self.deleted = set()
         self.fmt = prompt("format") + "\n" + prompt("figure")
+        self.rt = control.Runtime(self.data / "runtime.json", cfg)
+        self.me = cfg.get("drafts_chat", "me")
         (self.data / "figures").mkdir(exist_ok=True)
 
     def draw(self, spec, chat, target, paths):
@@ -120,6 +122,7 @@ class Service:
         The server reports failures as plain text, not as errors, so anything that is not an
         explicit {"sent": true} counts as a failure.
         """
+        ids = []
         for part in split_message(text):
             args = {"chat_id": chat, "text": part,
                     "photos": [str(photo)] if photo and FIGURE_REF in part else []}
@@ -131,17 +134,23 @@ class Service:
             if args["photos"] and res.get("photos") != 1:
                 log.warning("%s: drawing was uploaded but Telegram embedded %s photos", chat, res.get("photos"))
             log.info("%s: sent message %s, blocks=%s", chat, res.get("message_id"), res.get("blocks"))
+            ids.append(res.get("message_id"))
+        return ids
 
-    def draft(self, chat, msg_id, reason, text, photo=None):
+    def draft(self, chat, msg_id, reason, text, photo=None, batch_ids=()):
         link = f"https://t.me/{chat}/{msg_id}" if not str(chat).lstrip("-").isdigit() else f"{chat}/{msg_id}"
-        self.send(self.cfg["drafts_chat"],
-                  f"**Qoralama** (guruhga yuborilmadi)\n\nSabab: {reason}\n\nAsl xabar: {link}\n\n{text}",
-                  photo=photo)
+        sent = self.send(self.me,
+                         f"**Qoralama** (guruhga yuborilmadi)\n\nSabab: {reason}\n\nAsl xabar: {link}\n\n"
+                         f"Guruhga yuborish: shu xabarga `.send` deb reply qiling.\n\n{text}", photo=photo)
+        # kept so that `.send` can post exactly this answer later
+        self.store.record_sent(self.me, sent, "draft", chat, msg_id, batch_ids or [msg_id], text, photo)
 
     # ---------- polling ----------
     def poll(self):
         my_id = self.cfg["my_user_id"]
-        for chat in self.cfg["chats"]:
+        for chat in [*self.rt.chats, self.me]:
+            mine = chat == self.me                  # Saved Messages: only commands matter there
+            scope = control.ME_COMMANDS if mine else control.GROUP_COMMANDS
             last = self.store.last_seen(chat)
             msgs = self.fetch(chat, 50)
             if last is not None and msgs and min(m["id"] for m in msgs) > last + 1 and len(msgs) >= 50:
@@ -150,18 +159,24 @@ class Service:
                 if last is None:
                     # first run: remember history as context, never answer it
                     sid, _ = parse_sender(m.get("sender", ""))
-                    self.store.add(chat, m, my_id, status="me" if sid == my_id else "done")
+                    self.store.add(chat, m, my_id, status="me" if sid == my_id or mine else "done")
                 elif m["id"] > last:
-                    # only the owner's own account can give the command
+                    # only the owner's own account can give a command, and each kind only in its place
                     sid, _ = parse_sender(m.get("sender", ""))
-                    is_cmd = sid == my_id and command_note(m.get("text")) is not None
-                    if self.store.add(chat, m, my_id, status="cmd" if is_cmd else None):
+                    parsed = control.parse_command(m.get("text"))
+                    is_cmd = sid == my_id and parsed is not None and parsed[0] in scope
+                    if self.store.add(chat, m, my_id, status="cmd" if is_cmd else "me" if mine else None):
                         log.info("new %s/%s from %s%s", chat, m["id"], m.get("sender"), " (command)" if is_cmd else "")
 
     def cycle(self):
         self.poll()
         jobs = [([r], lambda r=r: self.command(r)) for r in self.store.commands()]
-        jobs += [(b, lambda b=b: self.process(b)) for b in self.store.ready_batches(self.cfg["settle_seconds"])]
+        if not self.rt.paused:                      # commands are deliberate and run even when paused
+            for b in self.store.ready_batches(self.cfg["settle_seconds"]):
+                if str(b[0]["sender_id"]) in self.rt.blocked:
+                    self.store.finish(b[0]["chat"], b[0]["sender_id"], [r["id"] for r in b], "blocked")
+                else:
+                    jobs.append((b, lambda b=b: self.process(b)))
         for batch, run in jobs:
             key = (batch[0]["chat"], batch[-1]["id"])
             try:
@@ -178,15 +193,84 @@ class Service:
                     self.report_failure(key, e)
 
     def command(self, cmd):
+        """Run one command of the owner: management ones from Saved Messages, the rest from a group."""
+        chat = cmd["chat"]
+        name, arg = control.parse_command(cmd["text"])
+        if chat == self.me:
+            if name == "send":
+                answer = self.cmd_send(cmd, arg)
+            else:
+                answer = control.handle_me(self, cmd, name, arg)
+            self.store.update(chat, cmd["id"], status="me")
+            if answer:
+                self.send(self.me, answer, reply_to=cmd["id"])
+            log.info("command .%s %s -> %s", name, arg[:60], " ".join((answer or "(no answer)").split())[:400])
+            return
+        self.delete_command(cmd)
+        if not cmd["reply_to"]:
+            self.store.update(chat, cmd["id"], status="me")
+            self.send(self.me, f"**tg-solver:** `.{name}` buyrug'i tegishli xabarga reply qilib yoziladi."
+                      f"\n\nBuyruq: https://t.me/{chat}/{cmd['id']}")
+            return
+        {"solve": self.cmd_solve, "fix": self.cmd_fix, "undo": self.cmd_undo}[name](cmd, arg)
+        self.store.update(chat, cmd["id"], status="me")
+
+    def own_reply(self, cmd, name):
+        """The service's own answer that the command replies to, or [] after telling the owner."""
+        parts = self.store.sent(cmd["chat"], cmd["reply_to"], "reply")
+        if not parts:
+            self.send(self.me, f"**tg-solver:** `.{name}` faqat tizim yuborgan javobga reply qilib yoziladi. "
+                      f"Hech narsa o'zgartirilmadi.\n\nXabar: https://t.me/{cmd['chat']}/{cmd['reply_to']}")
+        return parts
+
+    def correction(self, previous, remark):
+        return (f"this is a correction of your earlier reply. Fix what the remark says and keep what was right. "
+                f"The owner's remark: {remark}\n<earlier_reply>\n{previous}\n</earlier_reply>")
+
+    def cmd_fix(self, cmd, arg):
+        """`.fix remark` as a reply to the service's answer: solve again with the remark, post a new answer."""
+        parts = self.own_reply(cmd, "fix")
+        if not parts:
+            return
+        if not arg:
+            self.send(self.me, "**tg-solver:** `.fix` dan keyin nimani tuzatish kerakligini yozing, masalan "
+                      "`.fix javobni kasr ko'rinishida yoz`")
+            return
+        first = parts[0]
+        batch = self.store.rows(first["origin_chat"], [int(i) for i in first["batch_ids"].split(",")])
+        log.info("%s/%s command: fix reply %s", cmd["chat"], cmd["id"], first["msg_id"])
+        self.process(batch, forced=True, owner_note=self.correction(first["text"], arg), target_id=first["target_id"])
+
+    def cmd_undo(self, cmd, arg):
+        """`.undo` as a reply to the service's answer: delete that answer, and nothing else."""
+        for part in self.own_reply(cmd, "undo"):
+            res = self.tg.call("delete_message", {"chat_id": part["chat"], "message_id": part["msg_id"]})
+            if "error" in str(res).lower():
+                raise McpError(f"could not delete {part['chat']}/{part['msg_id']}: {str(res)[:160]}")
+            self.store.mark_deleted(part["chat"], part["msg_id"])
+            log.info("%s/%s own reply deleted on command", part["chat"], part["msg_id"])
+
+    def cmd_send(self, cmd, arg):
+        """`.send [remark]` as a reply to a draft in Saved Messages: post that answer in the group."""
+        parts = self.store.sent(self.me, cmd["reply_to"], "draft") if cmd["reply_to"] else []
+        if not parts:
+            return "`.send` qoralama xabariga reply qilib yoziladi."
+        d = parts[0]
+        chat, target = d["origin_chat"], d["target_id"]
+        ids = [int(i) for i in d["batch_ids"].split(",")]
+        if arg:
+            self.process(self.store.rows(chat, ids), forced=True,
+                         owner_note=self.correction(d["text"], arg), target_id=target)
+            return "Izoh bo'yicha qayta yechildi; natija tekshiruvdan o'tsa guruhga ketdi, aks holda yangi qoralama keldi."
+        photo = d["figure"] if d["figure"] and Path(d["figure"]).exists() else None
+        sent = self.send(chat, place_figure(d["text"], False) if not photo else d["text"], reply_to=target, photo=photo)
+        self.store.record_sent(chat, sent, "reply", chat, target, ids, d["text"], photo)
+        self.store.finish(chat, 0, ids, "replied", "sent from a draft on command", d["text"])
+        return f"Guruhga yuborildi: https://t.me/{chat}/{target}"
+
+    def cmd_solve(self, cmd, note):
         """`.solve [instruction]` written by the owner as a reply: solve the replied-to message now."""
         chat, target = cmd["chat"], cmd["reply_to"]
-        note = command_note(cmd["text"]) or ""
-        self.delete_command(cmd)
-        if not target:
-            self.store.update(chat, cmd["id"], status="me")
-            self.send(self.cfg["drafts_chat"], f"**tg-solver:** `{COMMAND}` buyrug'i yechilishi kerak bo'lgan "
-                      f"xabarga reply qilib yoziladi.\n\nBuyruq: https://t.me/{chat}/{cmd['id']}")
-            return
         res = self.tg.call("get_message_context", {"chat_id": chat, "message_id": target, "context_size": 6})
         found = res.get("results", []) if isinstance(res, dict) else []
         centre = next((m for m in found if m.get("id") == target), None)
@@ -209,7 +293,6 @@ class Service:
                     pass
         log.info("%s/%s command: solve %s, note=%r", chat, cmd["id"], ids, note)
         self.process(self.store.rows(chat, ids), forced=True, owner_note=note, target_id=target)
-        self.store.update(chat, cmd["id"], status="me")
 
     def delete_command(self, cmd):
         """Remove the owner's `.solve` message from the group once it has been picked up.
@@ -219,8 +302,9 @@ class Service:
         """
         key = (cmd["chat"], cmd["id"])
         mine = cmd["sender_id"] == self.cfg["my_user_id"] and cmd["status"] == "cmd"
-        if not self.cfg.get("delete_command", True) or key in self.deleted or not mine \
-                or command_note(cmd["text"]) is None:
+        parsed = control.parse_command(cmd["text"])
+        if not self.cfg.get("delete_command", True) or key in self.deleted or not mine or cmd["chat"] == self.me \
+                or parsed is None or parsed[0] not in control.GROUP_COMMANDS:
             return
         self.deleted.add(key)
         try:
@@ -314,7 +398,8 @@ class Service:
         if solved["status"] == "solution_is_correct":
             return done("checked_ok", solved["final_answer"])
         if solved["status"] != "solved":
-            self.draft(chat, target, f"model holati: {solved['status']}", place_figure(message, False))
+            self.draft(chat, target, f"model holati: {solved['status']}", place_figure(message, False),
+                       batch_ids=ids)
             return done("draft_" + solved["status"], answer=message)
 
         problems = lint(message)
@@ -341,20 +426,21 @@ class Service:
         reason = ""
         if verdict["verdict"] != "correct":
             reason = f"tekshiruv: {verdict['verdict']}. {verdict['issues']} (tekshiruvchi javobi: {verdict['independent_answer']})"
-        elif solved["confidence"] < cfg["min_confidence"]:
-            reason = f"ishonch past: {solved['confidence']} (chegara {cfg['min_confidence']})"
+        elif solved["confidence"] < self.rt.min_confidence:
+            reason = f"ishonch past: {solved['confidence']} (chegara {self.rt.min_confidence})"
         elif problems:
             reason = "format telefonga sig'maydi: " + "; ".join(problems[:3])
         elif to_saved:
             reason = "replay rejimi (tekshiruvdan o'tdi, guruhga yuborishga tayyor)"
-        elif not cfg["live"]:
-            reason = "live=false (tekshiruvdan o'tdi)"
+        elif not self.rt.is_live(chat):
+            reason = "qoralama rejimi (tekshiruvdan o'tdi)"
 
         message = place_figure(message, bool(fig), solved["figure"].get("title", ""))
         if reason:
-            self.draft(chat, target, reason, message, fig)
+            self.draft(chat, target, reason, message, fig, batch_ids=ids)
             return done("draft", reason, message)
-        self.send(chat, message, reply_to=target, photo=fig)
+        sent = self.send(chat, message, reply_to=target, photo=fig)
+        self.store.record_sent(chat, sent, "reply", chat, target, ids, message, fig)
         return done("replied", f"confidence={solved['confidence']}", message)
 
     def replay(self, chat, ids):

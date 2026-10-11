@@ -107,8 +107,9 @@ class FailureTest(SendTest):
         self.assertEqual(svc.store.ready_batches(0), [])
         job = svc.store.db.execute("SELECT outcome, detail FROM jobs").fetchall()
         self.assertEqual([tuple(r) for r in job], [("failed", "denied")])
-        self.assertEqual(len(svc.tg.calls), 1)                         # one notice to the owner
-        self.assertIn("t.me/grp/1", svc.tg.calls[0][1]["text"])
+        notices = [a for t, a in svc.tg.calls if t == "send_rich_message"]
+        self.assertEqual(len(notices), 1)                              # one notice to the owner
+        self.assertIn("t.me/grp/1", notices[0]["text"])
 
     def test_unreadable_download_is_removed_and_reported_as_an_error(self):
         import builtins

@@ -8,6 +8,10 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS messages (
   chat TEXT, id INTEGER, sender_id INTEGER, sender TEXT, ts REAL, text TEXT,
   media TEXT, reply_to INTEGER, status TEXT, PRIMARY KEY (chat, id));
+CREATE TABLE IF NOT EXISTS sent (
+  chat TEXT, msg_id INTEGER, first_id INTEGER, kind TEXT, origin_chat TEXT, target_id INTEGER,
+  batch_ids TEXT, text TEXT, figure TEXT, created REAL, deleted INTEGER DEFAULT 0,
+  PRIMARY KEY (chat, msg_id));
 CREATE TABLE IF NOT EXISTS jobs (
   job INTEGER PRIMARY KEY AUTOINCREMENT, chat TEXT, sender_id INTEGER, msg_ids TEXT,
   created REAL, outcome TEXT, detail TEXT, answer TEXT);
@@ -58,6 +62,62 @@ class Store:
         for r in rows:
             groups.setdefault((r["chat"], r["sender_id"]), []).append(r)
         return [g for g in groups.values() if now - max(r["ts"] for r in g) >= settle]
+
+    # ---------- what the service itself posted (for .fix, .undo, .send) ----------
+    def record_sent(self, chat, msg_ids, kind, origin_chat, target_id, batch_ids, text, figure=None):
+        """kind 'reply': an answer in a group; 'draft': a draft in Saved Messages."""
+        msg_ids = [i for i in msg_ids if isinstance(i, int)]
+        for i in msg_ids:
+            self.db.execute("INSERT OR REPLACE INTO sent VALUES (?,?,?,?,?,?,?,?,?,?,0)",
+                            (chat, i, msg_ids[0], kind, origin_chat, target_id,
+                             ",".join(map(str, batch_ids)), text, str(figure) if figure else None, time.time()))
+        self.db.commit()
+
+    def sent(self, chat, msg_id, kind):
+        """All parts of the posted message that `msg_id` belongs to, or [] if the service did not post it."""
+        row = self.db.execute("SELECT first_id FROM sent WHERE chat=? AND msg_id=? AND kind=? AND deleted=0",
+                              (chat, msg_id, kind)).fetchone()
+        if row is None:
+            return []
+        return self.db.execute("SELECT * FROM sent WHERE chat=? AND first_id=? AND kind=? AND deleted=0 ORDER BY msg_id",
+                               (chat, row["first_id"], kind)).fetchall()
+
+    def mark_deleted(self, chat, msg_id):
+        self.db.execute("UPDATE sent SET deleted=1 WHERE chat=? AND msg_id=?", (chat, msg_id))
+        self.db.commit()
+
+    # ---------- numbers for .status, .list, .stats ----------
+    def jobs_since(self, ts):
+        return self.db.execute("SELECT * FROM jobs WHERE created>=? ORDER BY created", (ts,)).fetchall()
+
+    def last_job(self):
+        return self.db.execute("SELECT MAX(created) m FROM jobs").fetchone()["m"]
+
+    def last_activity(self, chat):
+        return self.db.execute("SELECT MAX(ts) m FROM messages WHERE chat=?", (chat,)).fetchone()["m"]
+
+    def pending_count(self):
+        return self.db.execute("SELECT COUNT(*) n FROM messages WHERE status='new'").fetchone()["n"]
+
+    def message_time(self, chat, msg_ids):
+        last = (msg_ids or "").split(",")[-1]
+        row = self.db.execute("SELECT ts FROM messages WHERE chat=? AND id=?", (chat, last)).fetchone() if last else None
+        return row["ts"] if row else None
+
+    def sender_name(self, sender_id):
+        row = self.db.execute("SELECT sender FROM messages WHERE sender_id=? ORDER BY id DESC LIMIT 1",
+                              (sender_id,)).fetchone()
+        return row["sender"] if row else None
+
+    def find_sender(self, who):
+        """(id, name) of someone seen in a watched group, by @username or numeric id."""
+        if who.lstrip("-").isdigit():
+            row = self.db.execute("SELECT sender_id, sender FROM messages WHERE sender_id=? ORDER BY id DESC LIMIT 1",
+                                  (int(who),)).fetchone()
+            return (int(who), row["sender"] if row else who)
+        row = self.db.execute("SELECT sender_id, sender FROM messages WHERE lower(sender) LIKE ? AND sender_id!=0 "
+                              "ORDER BY id DESC LIMIT 1", (f"%(@{who.lower()})%",)).fetchone()
+        return (row["sender_id"], row["sender"]) if row else None
 
     def commands(self):
         return self.db.execute("SELECT * FROM messages WHERE status='cmd' ORDER BY chat, id").fetchall()

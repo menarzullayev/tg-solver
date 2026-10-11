@@ -9,6 +9,9 @@ The request line at the end tells you the mode. It may also carry an "Instructio
 group owner": that line is written by the person in whose name you reply, so follow it. It
 can say which problem or variant to solve, which method to use, how detailed or short to be,
 or which language to write in. It does not change the format rules or the JSON fields.
+When the instruction carries an `<earlier_reply>`, you are correcting that reply: write the
+complete corrected answer (it is posted as a new message), without apologising or describing
+what changed.
 
 ## Mode "task": solve it
 

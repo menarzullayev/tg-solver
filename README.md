@@ -61,6 +61,35 @@ the command; `.solve` written by anyone else is an ordinary message. Verificatio
 The command message itself is deleted from the group as soon as the service picks it up
 (`delete_command` in `config.json`; default on). It is the only thing the service deletes.
 
+## Control from Telegram
+
+Only the owner's account (`my_user_id`) can give commands; an unknown `.word` is ignored.
+
+Written in Saved Messages; the service answers there:
+
+| Command | Effect |
+|---|---|
+| `.status` | state, mode, groups, today's counts, confidence threshold |
+| `.pause` / `.resume` | stop answering (messages are still recorded) / continue |
+| `.live on\|off [group]` | post to the group, or drafts only; globally or for one group |
+| `.list`, `.add group`, `.del group` | watched groups; a new group is live at once and its history is never answered |
+| `.conf [0..1]` | show or set the confidence threshold |
+| `.stats [days]` | counts, draft reasons, average answer time, most active askers |
+| `.block @user` / `.unblock @user` | never answer this person automatically |
+| `.send [remark]` | as a reply to a draft: post it in the group; with a remark it is corrected and checked again |
+| `.help` | this list |
+
+Written in the group as a reply; the command message is deleted when picked up:
+
+| Command | Effect |
+|---|---|
+| `.solve [instruction]` | solve the replied-to message (see above) |
+| `.fix remark` | as a reply to the service's answer: solve again with the remark, post a new answer |
+| `.undo` | as a reply to the service's answer: delete that answer |
+
+`.fix`, `.undo` and `.send` work only on messages the service itself posted (table `sent`).
+These settings live in `~/.tg-solver/runtime.json`; `config.json` only seeds them once.
+
 ## Configuration (`config.json`)
 
 | Key | Meaning |

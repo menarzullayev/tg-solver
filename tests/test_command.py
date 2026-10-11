@@ -28,7 +28,7 @@ class FakeTg:
     def call(self, tool, args, timeout=120):
         self.calls.append((tool, args))
         if tool == "list_messages":
-            return {"results": self.fetch}
+            return {"results": self.fetch if args["chat_id"] == "grp" else []}
         if tool == "get_message_context":
             hit = any(m["id"] == args["message_id"] for m in self.CONTEXT)
             return {"results": self.CONTEXT} if hit else "Message not found."
