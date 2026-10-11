@@ -9,7 +9,8 @@ MAX_FORMULA_CHARS = 30      # visible characters in a formula without a matrix
 MAX_MATRIX_COLS = 4
 MAX_AROUND_MATRIX = 14      # visible characters next to a matrix in the same block
 MAX_CODE_LINE = 38
-MAX_DETAILS = 4
+MAX_DETAILS = 5              # four of the solver's own, plus the full statement the service adds
+STATEMENT_TITLE = "To'liq shart (model o'qigani)"
 MAX_TABLES, MAX_TABLE_COLS, MAX_TABLE_ROWS = 3, 6, 10
 MAX_TABLE_ROW_CHARS = 26    # visible characters in one row, all cells together
 TABLE_OPEN = ("<table bordered compact>", "<table compact>")
@@ -37,6 +38,7 @@ def visible_len(tex: str) -> int:
 def lint(text: str) -> list:
     """Return a list of problems; empty means the message fits a phone screen."""
     problems = []
+    text = text.replace("\\$", "")              # an escaped dollar is a character, not a formula
     if text.count("$$") % 2:
         problems.append("unbalanced $$")
     in_code = False
@@ -164,6 +166,33 @@ def blocks_of(text: str) -> list:
         if block.rstrip().endswith("</details>"):
             inside = False
     return out
+
+
+def escape_plain(text: str) -> str:
+    """Plain text made safe to sit inside a rich message, character for character.
+
+    Measured on 2026-10-11: unescaped, `2*3*4` arrives as `234`; with a backslash before each of
+    these characters the text arrives unchanged. `<` must NOT be escaped (the backslash would
+    show), so a `<` that could open a tag gets a space after it instead.
+    """
+    text = re.sub(r"([\\*_\[\]`$#|~])", r"\\\1", text)
+    text = re.sub(r"<(?=[A-Za-z/!])", "< ", text)
+    return "\n\n".join(" ".join(p.split()) for p in re.split(r"\n\s*\n|\n", text) if p.strip())
+
+
+def place_statement(text: str, statement: str) -> str:
+    """Add the task exactly as the model read it, folded away, right after the short statement.
+
+    The reader can open it and compare with the photo: a misread number shows up there.
+    """
+    statement = escape_plain(statement or "")
+    if not statement:
+        return text
+    blocks = blocks_of(text)
+    at = next((i for i, b in enumerate(blocks) if i >= 1 and (b.strip() == FIGURE_MARK or b.lstrip().startswith("## "))),
+              min(2, len(blocks)))
+    blocks.insert(at, f"<details>\n<summary>{STATEMENT_TITLE}</summary>\n\n{statement}\n\n</details>")
+    return "\n\n".join(blocks)
 
 
 def place_figure(text: str, has_figure: bool, caption: str = "") -> str:

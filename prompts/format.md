@@ -29,6 +29,8 @@ Rules:
   material only: a check of the answer, a second method, long routine arithmetic (for
   example the expansion of each minor). The line of reasoning, every key result, and the
   answer stay visible outside. At most 4 per message, never nested, no headings inside.
+  (The program adds one more by itself, with the full task as you read it in
+  `problem_statement`; keep your visible statement short and do not write that section.)
   Write them exactly like this, each tag alone on its line, with blank lines around the
   content, and a summary of at most 32 characters:
 

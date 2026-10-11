@@ -15,7 +15,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from . import control, figure, llm
-from .lint import FIGURE_REF, lint, place_figure, split_message
+from .lint import FIGURE_REF, lint, place_figure, place_statement, split_message
 from .mcp_client import McpClient, McpError
 from .store import Store, parse_sender
 
@@ -435,6 +435,11 @@ class Service:
         elif not self.rt.is_live(chat):
             reason = "qoralama rejimi (tekshiruvdan o'tdi)"
 
+        with_statement = place_statement(message, solved["problem_statement"])
+        if lint(with_statement) == problems:        # never let the added block break the layout
+            message = with_statement
+        else:
+            log.warning("%s/%s full statement left out: %s", chat, target, lint(with_statement)[:2])
         message = place_figure(message, bool(fig), solved["figure"].get("title", ""))
         if reason:
             self.draft(chat, target, reason, message, fig, batch_ids=ids)
