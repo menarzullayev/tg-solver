@@ -14,20 +14,24 @@ class McpError(RuntimeError):
 
 
 class McpClient:
-    def __init__(self, server: str):
+    def __init__(self, server: str, command=None):
         self.server = server
+        self.command = command or [sys.executable, str(SHIM), server]
         self.proc = None
         self._id = 0
         self._inbox: queue.Queue = queue.Queue()
 
     def start(self):
+        # A fresh queue per connection: the reader of a connection that was closed still puts its
+        # end-of-stream marker on its own queue, and must not end the new connection with it.
+        self._inbox = queue.Queue()
         self.proc = subprocess.Popen(
-            [sys.executable, str(SHIM), self.server],
+            self.command,
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             text=True, encoding="utf-8", bufsize=1,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
-        threading.Thread(target=self._reader, args=(self.proc,), daemon=True).start()
+        threading.Thread(target=self._reader, args=(self.proc, self._inbox), daemon=True).start()
         self._request("initialize", {
             "protocolVersion": "2024-11-05", "capabilities": {},
             "clientInfo": {"name": "tg-solver", "version": "0.1"},
@@ -39,15 +43,16 @@ class McpClient:
             self.proc.terminate()
         self.proc = None
 
-    def _reader(self, proc):
+    @staticmethod
+    def _reader(proc, inbox):
         for line in proc.stdout:
             line = line.strip()
             if line:
                 try:
-                    self._inbox.put(json.loads(line))
+                    inbox.put(json.loads(line))
                 except json.JSONDecodeError:
                     pass
-        self._inbox.put(None)
+        inbox.put(None)
 
     def _send(self, obj):
         try:
