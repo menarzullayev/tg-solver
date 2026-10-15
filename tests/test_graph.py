@@ -226,6 +226,35 @@ class CurveTest(unittest.TestCase):
                 figure.render(curves_spec(curve("polar", r="1"), functions=[fn]), out)
 
 
+class OpenMarkTest(unittest.TestCase):
+    def test_open_mark_is_drawn_hollow_and_others_filled(self):
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        spec = graph_spec(marks=[{"x": 0, "y": 2, "label": "(0; 2)", "open": True},
+                                 {"x": 1, "y": 0, "label": "(1; 0)", "open": False}])
+        captured = {}
+        real_savefig = plt.Figure.savefig
+
+        def keep(fig, *a, **k):
+            captured["fig"] = fig
+            return real_savefig(fig, *a, **k)
+        with tempfile.TemporaryDirectory() as d:
+            plt.Figure.savefig = keep
+            try:
+                figure.render(spec, Path(d) / "o.png")
+            finally:
+                plt.Figure.savefig = real_savefig
+        dots = {(round(l.get_xdata()[0], 3), round(l.get_ydata()[0], 3)): l.get_markerfacecolor()
+                for l in captured["fig"].axes[0].lines if l.get_marker() == "o" and len(l.get_xdata()) == 1}
+        self.assertEqual(dots[(0, 2)], "white")
+        self.assertNotEqual(dots[(1, 0)], "white")
+
+    def test_open_must_be_a_boolean(self):
+        with self.assertRaises(graph.GraphError):
+            graph.validate(graph_spec(marks=[{"x": 0, "y": 0, "label": "", "open": "ha"}])["graph"])
+
+
 class GraphRenderTest(unittest.TestCase):
     def test_renders_png(self):
         with tempfile.TemporaryDirectory() as d:

@@ -45,8 +45,9 @@ GRAPH_SCHEMA = {
         "y_min": {"type": "number"}, "y_max": {"type": "number"},
         "equal": {"type": "boolean"},
         "marks": {"type": "array", "items": {
-            "type": "object", "required": ["x", "y", "label"],
-            "properties": {"x": {"type": "number"}, "y": {"type": "number"}, "label": {"type": "string"}}}},
+            "type": "object", "required": ["x", "y", "label", "open"],
+            "properties": {"x": {"type": "number"}, "y": {"type": "number"}, "label": {"type": "string"},
+                           "open": {"type": "boolean"}}}},
         "lines": {"type": "array", "items": {
             "type": "object", "required": ["axis", "value", "label"],
             "properties": {"axis": {"type": "string", "enum": ["x", "y"]}, "value": {"type": "number"},
@@ -167,6 +168,8 @@ def validate(g: dict):
         _num(m.get("x"), "mark"), _num(m.get("y"), "mark")
         if len(str(m.get("label", ""))) > 24:
             raise GraphError("mark label too long")
+        if not isinstance(m.get("open", False), bool):
+            raise GraphError("mark `open` must be true or false")
     for ln in g.get("lines") or []:
         if ln.get("axis") not in ("x", "y"):
             raise GraphError("line axis must be x or y")
@@ -297,7 +300,9 @@ def render(spec: dict, P: dict, out_path):
     for s in spec.get("segments") or []:
         draw_segment(ax, P[s["a"]], P[s["b"]], s)
     for m in g.get("marks") or []:
-        ax.plot(m["x"], m["y"], "o", ms=5.5, color=INK, zorder=5)
+        # an open circle: a point the function does not reach (a limit, a hole, an excluded end)
+        ax.plot(m["x"], m["y"], "o", ms=6.5 if m.get("open") else 5.5, color=INK, zorder=5,
+                mfc="white" if m.get("open") else INK, mew=1.6)
         if m.get("label"):
             ax.annotate(m["label"], (m["x"], m["y"]), textcoords="offset points", xytext=(7, 7), fontsize=10.5,
                         color=INK, bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="none", alpha=0.8))
@@ -328,7 +333,8 @@ def render(spec: dict, P: dict, out_path):
     ax.grid(color="#D9D9D9", lw=0.6)
     ax.tick_params(colors=INK, labelsize=9)
     if any(f.get("label") for f in list(g["functions"]) + [c for c, _ in curves]):
-        ax.legend(loc="best", fontsize=10, framealpha=0.9)
+        # under the plot, never over the axes and their numbers
+        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.07), ncol=3, fontsize=10, frameon=False)
     if spec.get("title"):
         ax.set_title(spec["title"], fontsize=11, color=INK, wrap=True, pad=14)
     fig.savefig(out_path, bbox_inches="tight", facecolor="white")

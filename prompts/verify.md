@@ -8,6 +8,8 @@ Do this in order:
 1. Read the task yourself from the original messages and images. Compare with the
    reply's reading of the task: every number, sign and index must match, and it must be
    the problem the person actually posted.
+   The reply's **Shart.** section must state the task completely and exactly as in the
+   images: a missing or changed number, condition or question is a mismatch.
 2. Solve the task yourself from scratch, independently, without looking at the reply's
    intermediate steps.
 3. Compare your final answer with the reply's. Then check every intermediate value
@@ -23,7 +25,10 @@ Do this in order:
 6. If a drawing accompanies the reply (you are told when the last image is that drawing):
    check that it shows the figure of the task, with the right labels on the right points,
    the right incidences (what is inscribed, tangent, perpendicular, a midpoint), and that it
-   is readable (points and edges do not pile up on each other). Set figure_ok to false if it
+   is readable (points and edges do not pile up on each other), and that a point the function
+   does not take (a limit at a point where it is undefined, a hole) is an open circle, not a
+   filled dot. There may be several drawings, one per problem; list in bad_figures the numbers
+   of those that are wrong. Set figure_ok to false if any
    contradicts the task or would confuse a student. figure_ok does not affect the verdict:
    a good solution with a bad drawing is still "correct", it is just posted without it.
 

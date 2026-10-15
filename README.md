@@ -116,7 +116,8 @@ parametric and polar curves in `t`,
 marked points, asymptote lines, shaded areas (under a curve or between two curves); with no
 formula but an x-range it draws bare axes for vectors and points given by coordinates. Formulas are parsed with `ast` against a
 whitelist in `tgsolver/graph.py`; nothing the model writes is ever evaluated as code. `tgsolver/figure.py`
-validates it and draws a PNG that is embedded in the reply: drawing and solution are one rich
+validates it and draws a PNG that is embedded in the reply (one drawing per problem, up to four,
+each where the solver puts its `{{figure N}}` line; limit points and holes are open circles): drawing and solution are one rich
 message (the solver marks the place with a `{{figure}}` line). This uses `send_rich_message`,
 a local addition to the Telegram MCP server (`~/tools/telegram-mcp-chigwell/LOCAL_PATCHES.md`). For solid geometry the view
 is fitted to where the same labelled points sit in the task's own picture, so the drawing
@@ -133,9 +134,8 @@ Needs `pip install -r requirements.txt`.
 The rules live in `prompts/format.md` and are enforced by `tgsolver/lint.py`.
 Supporting material (checks, routine arithmetic) may go into collapsible `<details>` sections;
 the lint keeps them well formed, at most four, and never around a heading or the answer.
-The service itself adds one more section after the short statement: the full task exactly as
-the model read it (`problem_statement`, escaped character for character), so a misread
-number can be spotted against the photo.
+Every reply opens with a `**Shart.**` section that states the task in full, typeset, so a
+misread number can be spotted against the photo (`lint_reply` refuses a reply without it).
 Tables are allowed only as `<table bordered compact>` (Markdown tables are not compact and
 scroll on phones): one row per line, at most 6 columns, 10 rows and 26 characters per row.
 `tests/approved_mobile.md` is a message confirmed to read well on a phone;

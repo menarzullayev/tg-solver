@@ -15,7 +15,9 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from . import control, figure, llm
-from .lint import FIGURE_REF, lint, place_figure, place_statement, split_message
+import re
+
+from .lint import lint, lint_reply, place_figure, place_figures, split_message
 from .mcp_client import McpClient, McpError
 from .store import Store, parse_sender
 
@@ -26,16 +28,18 @@ TRIAGE_SCHEMA = {"type": "object", "required": ["kind", "reason", "reply_to_id",
     "kind": {"type": "string", "enum": ["task", "check", "none"]}, "reason": {"type": "string"},
     "reply_to_id": {"type": "integer"}, "summary": {"type": "string"}}}
 SOLVE_SCHEMA = {"type": "object",
-                "required": ["status", "problem_statement", "final_answer", "message", "confidence", "figure"],
+                "required": ["status", "problem_statement", "final_answer", "message", "confidence", "figures"],
                 "properties": {
-                    "figure": figure.FIGURE_SCHEMA,
+                    "figures": {"type": "array", "items": figure.FIGURE_SCHEMA},
                     "status": {"type": "string", "enum": ["solved", "solution_is_correct", "need_clarification", "cannot_solve"]},
                     "problem_statement": {"type": "string"}, "final_answer": {"type": "string"},
                     "message": {"type": "string"}, "confidence": {"type": "number"}}}
-VERIFY_SCHEMA = {"type": "object", "required": ["verdict", "independent_answer", "issues", "figure_ok"], "properties": {
-    "figure_ok": {"type": "boolean"},
+VERIFY_SCHEMA = {"type": "object", "required": ["verdict", "independent_answer", "issues", "figure_ok", "bad_figures"],
+                 "properties": {
+    "figure_ok": {"type": "boolean"}, "bad_figures": {"type": "array", "items": {"type": "integer"}},
     "verdict": {"type": "string", "enum": ["correct", "incorrect", "unsure"]},
     "independent_answer": {"type": "string"}, "issues": {"type": "string"}}}
+MAX_FIGURES = 4
 COMMAND = ".solve"            # the owner replies with this to an old message to have it solved
 COMMAND_NEIGHBOUR_SECONDS = 180
 MAX_NOTE_CHARS = 500
@@ -75,20 +79,20 @@ class Service:
         self.me = cfg.get("drafts_chat", "me")
         (self.data / "figures").mkdir(exist_ok=True)
 
-    def draw(self, spec, chat, target, paths):
-        """Render the model's figure spec; return the PNG path, or None if there is nothing usable."""
-        if not spec.get("needed"):
-            return None
-        out = self.data / "figures" / f"{chat}_{target}.png"
-        try:
-            n = spec.get("source_image") or 0
-            size = figure.image_size(paths[n - 1]) if 1 <= n <= len(paths) else None
-            how = figure.render(spec, out, size)
-            log.info("%s/%s figure drawn (%s view)", chat, target, how)
-            return out
-        except Exception as e:  # a bad drawing must never block the answer
-            log.warning("%s/%s figure skipped: %s", chat, target, e)
-            return None
+    def draw(self, specs, chat, target, paths):
+        """Render the model's figure specs: {number: (png path, title)} for the ones that drew."""
+        out = {}
+        for n, spec in enumerate([s for s in specs or [] if s.get("needed")][:MAX_FIGURES], 1):
+            path = self.data / "figures" / f"{chat}_{target}_{n}.png"
+            try:
+                src = spec.get("source_image") or 0
+                size = figure.image_size(paths[src - 1]) if 1 <= src <= len(paths) else None
+                how = figure.render(spec, path, size)
+                log.info("%s/%s figure %s drawn (%s view)", chat, target, n, how)
+                out[n] = (path, spec.get("title", ""))
+            except Exception as e:  # a bad drawing must never block the answer
+                log.warning("%s/%s figure %s skipped: %s", chat, target, n, e)
+        return out
 
     # ---------- Telegram ----------
     def fetch(self, chat, limit):
@@ -116,34 +120,43 @@ class Service:
                            "the shared Telegram server runs elevated, restart it") from None
         return path
 
-    def send(self, chat, text, reply_to=None, photo=None):
-        """Send rich text, with the drawing embedded where the text refers to it.
+    def send(self, chat, text, reply_to=None, photo=None, photos=None):
+        """Send rich text, with each drawing embedded where the text refers to it.
 
+        photos: {figure number: png}; `photo` is figure 1. In each part the figures it shows are
+        renumbered p1, p2 ... in the order they appear, as the server numbers the uploads.
         The server reports failures as plain text, not as errors, so anything that is not an
         explicit {"sent": true} counts as a failure.
         """
+        photos = dict(photos or {})
+        if photo:
+            photos.setdefault(1, photo)
         ids = []
         for part in split_message(text):
-            args = {"chat_id": chat, "text": part,
-                    "photos": [str(photo)] if photo and FIGURE_REF in part else []}
+            shown = [n for n in dict.fromkeys(int(x) for x in re.findall(r"tg://photo\?id=f(\d+)", part)) if n in photos]
+            for k, n in enumerate(shown, 1):
+                part = part.replace(f"tg://photo?id=f{n})", f"tg://photo?id=p{k})")
+            part = re.sub(r"!\[[^\]]*\]\(tg://photo\?id=f\d+\)\n*", "", part)   # a picture we do not have
+            args = {"chat_id": chat, "text": part, "photos": [str(photos[n]) for n in shown]}
             if reply_to:
                 args["reply_to"] = reply_to
             res = self.tg.call("send_rich_message", args)
             if not (isinstance(res, dict) and res.get("sent") is True):
                 raise McpError(f"not sent: {str(res)[:300]}")
-            if args["photos"] and res.get("photos") != 1:
-                log.warning("%s: drawing was uploaded but Telegram embedded %s photos", chat, res.get("photos"))
+            if args["photos"] and res.get("photos") != len(args["photos"]):
+                log.warning("%s: %s drawings uploaded but Telegram embedded %s", chat, len(args["photos"]), res.get("photos"))
             log.info("%s: sent message %s, blocks=%s", chat, res.get("message_id"), res.get("blocks"))
             ids.append(res.get("message_id"))
         return ids
 
-    def draft(self, chat, msg_id, reason, text, photo=None, batch_ids=()):
+    def draft(self, chat, msg_id, reason, text, photo=None, batch_ids=(), photos=None):
         link = f"https://t.me/{chat}/{msg_id}" if not str(chat).lstrip("-").isdigit() else f"{chat}/{msg_id}"
         sent = self.send(self.me,
                          f"**Qoralama** (guruhga yuborilmadi)\n\nSabab: {reason}\n\nAsl xabar: {link}\n\n"
-                         f"Guruhga yuborish: shu xabarga `.send` deb reply qiling.\n\n{text}", photo=photo)
+                         f"Guruhga yuborish: shu xabarga `.send` deb reply qiling.\n\n{text}", photo=photo, photos=photos)
         # kept so that `.send` can post exactly this answer later
-        self.store.record_sent(self.me, sent, "draft", chat, msg_id, batch_ids or [msg_id], text, photo)
+        self.store.record_sent(self.me, sent, "draft", chat, msg_id, batch_ids or [msg_id], text,
+                               figures_text(photos, photo))
 
     # ---------- polling ----------
     def poll(self):
@@ -262,9 +275,9 @@ class Service:
             self.process(self.store.rows(chat, ids), forced=True,
                          owner_note=self.correction(d["text"], arg), target_id=target)
             return "Izoh bo'yicha qayta yechildi; natija tekshiruvdan o'tsa guruhga ketdi, aks holda yangi qoralama keldi."
-        photo = d["figure"] if d["figure"] and Path(d["figure"]).exists() else None
-        sent = self.send(chat, place_figure(d["text"], False) if not photo else d["text"], reply_to=target, photo=photo)
-        self.store.record_sent(chat, sent, "reply", chat, target, ids, d["text"], photo)
+        photos = {n: p for n, p in figures_of(d["figure"]).items() if Path(p).exists()}
+        sent = self.send(chat, d["text"], reply_to=target, photos=photos)
+        self.store.record_sent(chat, sent, "reply", chat, target, ids, d["text"], figures_text(photos))
         self.store.finish(chat, 0, ids, "replied", "sent from a draft on command", d["text"])
         return f"Guruhga yuborildi: https://t.me/{chat}/{target}"
 
@@ -394,7 +407,7 @@ class Service:
                          SOLVE_SCHEMA, paths, timeouts["solve"])
         message = solved["message"]
         trace["solved"] = {k: v for k, v in solved.items() if k != "message"}
-        fig = self.draw(solved["figure"], chat, target, paths) if solved["status"] == "solved" else None
+        figs = self.draw(solved["figures"], chat, target, paths) if solved["status"] == "solved" else {}
         if solved["status"] == "solution_is_correct":
             return done("checked_ok", solved["final_answer"])
         if solved["status"] != "solved":
@@ -402,27 +415,32 @@ class Service:
                        batch_ids=ids)
             return done("draft_" + solved["status"], answer=message)
 
-        problems = lint(message)
+        problems = lint_reply(message)
         if problems:
             fixed = llm.run(models["solve"],
                             "Reformat a Telegram message so it fits a phone screen. Change layout only; "
-                            "never change any number, sign, wording of the result, or the maths.\n\n" + self.fmt,
-                            "Problems found:\n- " + "\n- ".join(problems) + f"\n\n<message>\n{message}\n</message>",
+                            "never change any number, sign, wording of the result, or the maths. If the "
+                            "statement is missing or incomplete, write the **Shart.** section from the task "
+                            "given below.\n\n" + self.fmt,
+                            "Problems found:\n- " + "\n- ".join(problems) + f"\n\n<task>\n{solved['problem_statement']}"
+                            f"\n</task>\n\n<message>\n{message}\n</message>",
                             REPAIR_SCHEMA, (), timeouts["solve"])
             message = fixed["message"]
-            problems = lint(message)
+            problems = lint_reply(message)
 
         verdict = llm.run(models["verify"], prompt("verify"),
                           f"{chat_text}{note}\n\nMode: {triage['kind']}\n<solution>\nTask as read: {solved['problem_statement']}\n"
                           f"Final answer: {solved['final_answer']}\n\n{message}\n</solution>\n\n"
-                          + ("The LAST image is the drawing that will be posted with the reply."
-                             if fig else "No drawing accompanies this reply; set figure_ok to true."),
-                          VERIFY_SCHEMA, paths + ([fig] if fig else []), timeouts["verify"])
-        if fig and not verdict["figure_ok"]:
-            log.info("%s/%s figure rejected by the checker", chat, target)
-            fig = None
+                          + (f"The LAST {len(figs)} image(s) are the drawings that will be posted with the reply, "
+                             f"in order: drawing 1{''.join(f', {n}' for n in list(figs)[1:])}." if figs
+                             else "No drawing accompanies this reply; set figure_ok to true and bad_figures to []."),
+                          VERIFY_SCHEMA, paths + [p for p, _ in figs.values()], timeouts["verify"])
+        if figs and not verdict["figure_ok"]:
+            bad = [n for n in verdict.get("bad_figures") or [] if n in figs] or list(figs)
+            log.info("%s/%s drawings rejected by the checker: %s", chat, target, bad)
+            figs = {n: f for n, f in figs.items() if n not in bad}
 
-        trace.update(verdict=verdict, lint=problems, figure=str(fig) if fig else None)
+        trace.update(verdict=verdict, lint=problems, figures={n: str(p) for n, (p, _) in figs.items()})
         reason = ""
         if verdict["verdict"] != "correct":
             reason = f"tekshiruv: {verdict['verdict']}. {verdict['issues']} (tekshiruvchi javobi: {verdict['independent_answer']})"
@@ -435,17 +453,13 @@ class Service:
         elif not self.rt.is_live(chat):
             reason = "qoralama rejimi (tekshiruvdan o'tdi)"
 
-        with_statement = place_statement(message, solved["problem_statement"])
-        if lint(with_statement) == problems:        # never let the added block break the layout
-            message = with_statement
-        else:
-            log.warning("%s/%s full statement left out: %s", chat, target, lint(with_statement)[:2])
-        message = place_figure(message, bool(fig), solved["figure"].get("title", ""))
+        message = place_figures(message, {n: title for n, (_, title) in figs.items()})
+        photos = {n: p for n, (p, _) in figs.items()}
         if reason:
-            self.draft(chat, target, reason, message, fig, batch_ids=ids)
+            self.draft(chat, target, reason, message, batch_ids=ids, photos=photos)
             return done("draft", reason, message)
-        sent = self.send(chat, message, reply_to=target, photo=fig)
-        self.store.record_sent(chat, sent, "reply", chat, target, ids, message, fig)
+        sent = self.send(chat, message, reply_to=target, photos=photos)
+        self.store.record_sent(chat, sent, "reply", chat, target, ids, message, figures_text(photos))
         return done("replied", f"confidence={solved['confidence']}", message)
 
     def replay(self, chat, ids):
@@ -460,6 +474,26 @@ class Service:
         if len(rows) != len(ids):
             sys.exit(f"only {len(rows)} of {len(ids)} messages found in the last 200")
         self.process(rows, to_saved=True)
+
+
+def figures_text(photos=None, photo=None):
+    """{1: path, 2: path} as stored with a posted message: '1=path;2=path'."""
+    photos = dict(photos or {})
+    if photo:
+        photos.setdefault(1, photo)
+    return ";".join(f"{n}={p}" for n, p in sorted(photos.items())) or None
+
+
+def figures_of(text):
+    """The inverse of figures_text; also reads the single path stored before there were several."""
+    out = {}
+    for item in (text or "").split(";"):
+        n, sep, path = item.partition("=")
+        if sep and n.isdigit():
+            out[int(n)] = path
+        elif item:
+            out[1] = item
+    return out
 
 
 def single_instance(data: Path):

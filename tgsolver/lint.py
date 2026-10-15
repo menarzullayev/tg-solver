@@ -9,8 +9,7 @@ MAX_FORMULA_CHARS = 30      # visible characters in a formula without a matrix
 MAX_MATRIX_COLS = 4
 MAX_AROUND_MATRIX = 14      # visible characters next to a matrix in the same block
 MAX_CODE_LINE = 38
-MAX_DETAILS = 5              # four of the solver's own, plus the full statement the service adds
-STATEMENT_TITLE = "To'liq shart (model o'qigani)"
+MAX_DETAILS = 4
 MAX_TABLES, MAX_TABLE_COLS, MAX_TABLE_ROWS = 3, 6, 10
 MAX_TABLE_ROW_CHARS = 26    # visible characters in one row, all cells together
 TABLE_OPEN = ("<table bordered compact>", "<table compact>")
@@ -19,7 +18,9 @@ TABLE_CELL = re.compile(r"<t[hd]>([^<>]*)</t[hd]>")
 MAX_SUMMARY_CHARS = 32
 TELEGRAM_LIMIT = 20000     # rich messages: a 19 909-character one was accepted on 2026-10-10
 FIGURE_MARK = "{{figure}}"
-FIGURE_REF = "tg://photo?id=p1"   # how rich Markdown refers to the first uploaded photo
+FIGURE_REF = "tg://photo?id=f1"   # figure 1; send() renumbers to the p1, p2 ... the server expects
+FIGURE_MARK_RE = re.compile(r"\{\{figure(?:\s+(\d))?\}\}")
+STATEMENT_RE = re.compile(r"\*\*Shart\b")
 
 BLOCK = re.compile(r"\$\$(.+?)\$\$", re.S)
 INLINE = re.compile(r"(?<!\$)\$(?!\$)([^$\n]+?)\$(?!\$)")
@@ -168,47 +169,44 @@ def blocks_of(text: str) -> list:
     return out
 
 
-def escape_plain(text: str) -> str:
-    """Plain text made safe to sit inside a rich message, character for character.
-
-    Measured on 2026-10-11: unescaped, `2*3*4` arrives as `234`; with a backslash before each of
-    these characters the text arrives unchanged. `<` must NOT be escaped (the backslash would
-    show), so a `<` that could open a tag gets a space after it instead.
-    """
-    text = re.sub(r"([\\*_\[\]`$#|~])", r"\\\1", text)
-    text = re.sub(r"<(?=[A-Za-z/!])", "< ", text)
-    return "\n\n".join(" ".join(p.split()) for p in re.split(r"\n\s*\n|\n", text) if p.strip())
+def figure_ref(n: int) -> str:
+    return f"tg://photo?id=f{n}"
 
 
-def place_statement(text: str, statement: str) -> str:
-    """Add the task exactly as the model read it, folded away, right after the short statement.
+def place_figures(text: str, figures: dict) -> str:
+    """Turn each {{figure N}} line into the picture N (figures: number -> caption); drop marks of
+    pictures that are missing. A picture without a mark goes after the statement."""
+    out, placed = [], set()
+    for block in blocks_of(text):
+        m = FIGURE_MARK_RE.fullmatch(block.strip())
+        if not m:
+            out.append(block)
+            continue
+        n = int(m.group(1) or 1)
+        if n in figures and n not in placed:
+            out.append(f"![{_caption(figures[n])}]({figure_ref(n)})")
+            placed.add(n)
+    for k, n in enumerate(sorted(set(figures) - placed)):
+        out.insert(min(2 + k, len(out)), f"![{_caption(figures[n])}]({figure_ref(n)})")
+    return "\n\n".join(out)
 
-    The reader can open it and compare with the photo: a misread number shows up there.
-    """
-    statement = escape_plain(statement or "")
-    if not statement:
-        return text
-    blocks = blocks_of(text)
-    at = next((i for i, b in enumerate(blocks) if i >= 1 and (b.strip() == FIGURE_MARK or b.lstrip().startswith("## "))),
-              min(2, len(blocks)))
-    blocks.insert(at, f"<details>\n<summary>{STATEMENT_TITLE}</summary>\n\n{statement}\n\n</details>")
-    return "\n\n".join(blocks)
+
+def _caption(text):
+    # only brackets and line breaks could end the ![caption](url) syntax early; parentheses are fine
+    return " ".join(re.sub(r"[\[\]]", " ", text or "").split())
 
 
 def place_figure(text: str, has_figure: bool, caption: str = "") -> str:
-    """Turn the {{figure}} line into an embedded picture, or drop it when there is no picture.
+    """One picture: the {{figure}} line becomes it, or is dropped when there is no picture."""
+    return place_figures(text, {1: caption} if has_figure else {})
 
-    Without a mark the picture goes after the second block (title, then problem statement).
-    """
-    blocks = blocks_of(text)
-    marked = [i for i, b in enumerate(blocks) if b.strip() == FIGURE_MARK]
-    blocks = [b for b in blocks if b.strip() != FIGURE_MARK]
-    if not has_figure:
-        return "\n\n".join(blocks)
-    caption = re.sub(r"[\[\]()\n]", " ", caption).strip()
-    at = marked[0] if marked else min(2, len(blocks))
-    blocks.insert(at, f"![{caption}]({FIGURE_REF})")
-    return "\n\n".join(blocks)
+
+def lint_reply(text: str) -> list:
+    """lint() plus what every reply must have: the task stated in full near the top."""
+    problems = lint(text)
+    if not any(STATEMENT_RE.match(b.strip()) for b in blocks_of(text)[:4]):
+        problems.append("no **Shart.** section near the top: state the complete task, every given value")
+    return problems
 
 
 def split_message(text: str, limit: int = TELEGRAM_LIMIT) -> list:

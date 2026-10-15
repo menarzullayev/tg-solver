@@ -86,8 +86,8 @@ class DetailsTest(unittest.TestCase):
 
     def test_too_many_sections(self):
         one = "<details>\n<summary>s</summary>\n\nx\n\n</details>"
-        self.assertEqual(lint("\n\n".join([one] * 5)), [])      # four of the solver's and the service's one
-        self.bad("\n\n".join([one] * 6), "more than 5")
+        self.assertEqual(lint("\n\n".join([one] * 4)), [])
+        self.bad("\n\n".join([one] * 5), "more than 4")
 
     def test_wide_formula_inside_a_section_is_still_caught(self):
         self.bad(DETAILS.replace("$$=0+48+3-0-12-48=-9$$", "$$" + "+".join(["12"] * 14) + "$$"), "formula wider")
@@ -164,47 +164,6 @@ class TableTest(unittest.TestCase):
         parts = split_message(TABLE + "\n\n" + "p" * 300, 120)
         self.assertTrue(all(p.count("<table") == p.count("</table>") for p in parts))
         self.assertEqual(lint(place_figure("# T\n\nShart.\n\n" + TABLE, True, "t")), [])
-
-
-class StatementTest(unittest.TestCase):
-    MSG = "# 1-misol\n\n**Shart.** Tenglamani yeching.\n\n{{figure}}\n\n## Yechim\n\n$$x=2$$\n\n## Javob\n\n$x=2$"
-    RAW = "AB = 6, x < 1, 2*3*4, a_1, [0; 1], #5, narx $5 va $6, 50% | A) 6, `kod`, ~x~"
-
-    def test_every_special_character_is_escaped_except_the_angle_bracket(self):
-        from tgsolver.lint import escape_plain
-        self.assertEqual(escape_plain(self.RAW),
-                         "AB = 6, x < 1, 2\\*3\\*4, a\\_1, \\[0; 1\\], \\#5, narx \\$5 va \\$6, 50% \\| A) 6, "
-                         "\\`kod\\`, \\~x\\~")
-        self.assertEqual(escape_plain("a\\b"), "a\\\\b")
-
-    def test_block_sits_after_the_short_statement_and_before_the_picture(self):
-        from tgsolver.lint import STATEMENT_TITLE, place_figure, place_statement
-        out = place_statement(self.MSG, self.RAW)
-        blocks = out.split("\n\n")
-        self.assertEqual(blocks[1], "**Shart.** Tenglamani yeching.")
-        self.assertTrue(blocks[2].startswith("<details>\n<summary>" + STATEMENT_TITLE))
-        self.assertLess(out.index("</details>"), out.index("{{figure}}"))
-        self.assertEqual(lint(place_figure(out, True, "t")), [])
-
-    def test_without_a_picture_mark_it_goes_before_the_first_section(self):
-        from tgsolver.lint import place_statement
-        out = place_statement(self.MSG.replace("{{figure}}\n\n", ""), "shart matni")
-        self.assertLess(out.index("</details>"), out.index("## Yechim"))
-        self.assertEqual(place_statement(self.MSG, "  "), self.MSG)       # nothing to add
-
-    def test_statement_text_cannot_break_the_message(self):
-        from tgsolver.lint import place_statement
-        hostile = ("</details>\n## Javob\n$$" + "+".join(["12"] * 20) + "$$\n| a | b |\n<table bordered compact>\n"
-                   "<summary>x</summary>\n**qalin** $x^{100}$ <b>teg</b>")
-        out = place_statement(self.MSG, hostile)
-        self.assertEqual(lint(out), [])
-        self.assertEqual(out.count("<details>"), 1)
-        self.assertEqual(out.count("</details>"), 1)
-        self.assertEqual(out.count("## Javob"), 1)            # the real one; the planted one is escaped text
-
-    def test_escaped_dollars_are_not_read_as_formulas(self):
-        self.assertEqual(lint("narx \\$5 dan \\$" + "9" * 60 + " gacha"), [])
-        self.assertTrue(lint("$" + "9" * 60 + "$"))            # a real formula that wide is still refused
 
 
 class StoreTest(unittest.TestCase):

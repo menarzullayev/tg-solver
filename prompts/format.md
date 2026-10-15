@@ -29,8 +29,6 @@ Rules:
   material only: a check of the answer, a second method, long routine arithmetic (for
   example the expansion of each minor). The line of reasoning, every key result, and the
   answer stay visible outside. At most 4 per message, never nested, no headings inside.
-  (The program adds one more by itself, with the full task as you read it in
-  `problem_statement`; keep your visible statement short and do not write that section.)
   Write them exactly like this, each tag alone on its line, with blank lines around the
   content, and a summary of at most 32 characters:
 
@@ -45,7 +43,10 @@ Rules:
   A short solution needs no collapsible section at all.
 - Code, if any, in fenced blocks with lines of at most 38 characters.
 - Plain prose paragraphs are fine (they wrap). Keep them short.
-- Structure: short title, the problem statement as you read it, numbered or headed steps,
+- Structure: short title, then a section that starts with `**Shart.**` and states the task
+  COMPLETELY, exactly as you read it: every given number, condition and question, with
+  formulas typeset, nothing shortened or left out (the reader compares it with the photo to
+  catch a misreading; with several problems, state each one fully). Then numbered or headed steps,
   and a final `## Javob` section with the answer.
 - Write in the language of the person asking (Uzbek in Latin script unless they wrote in
   another language). Be concise; explain each step in one short sentence where it helps.

@@ -1,18 +1,21 @@
-## Figure (`figure` field)
+## Figures (`figures` field)
 
-A drawing is part of the answer. Set `needed` to true and describe the drawing in `figure`
-for every task of these kinds, also when the person did not ask for a drawing and also when
+A drawing is part of the answer. Give one drawing per problem in the list `figures` (at most
+4), with `needed` true, for every problem of these kinds, also when the person did not ask for a drawing and also when
 the task already comes with its own picture (the reader wants your clean drawing with the
 notation of your solution):
 - geometry, plane or solid;
 - vectors, forces, coordinates of points;
 - a function or a curve: its graph, roots, extrema, areas, intersections.
-Only for tasks with nothing to draw (pure algebra, arithmetic, chemistry calculations, text
-questions) set `needed` to false and leave the arrays empty.
+Never put two problems into one drawing: functions of different problems on one set of axes
+suggest an intersection or a relation that means nothing. Problems with nothing to draw (pure
+algebra, arithmetic, chemistry calculations, text questions) get no drawing; when nothing at
+all is to be drawn, `figures` is an empty list.
 
-The drawing is rendered by a program and embedded in your reply. Mark its place: put a line
-that contains only `{{figure}}` in `message` where the drawing belongs, normally right after
-the problem statement. Do not write any other image syntax yourself.
+Each drawing is rendered by a program and embedded in your reply. Mark its place: a line that
+contains only `{{figure 1}}` (the first drawing in `figures`), `{{figure 2}}` and so on, in
+`message` where it belongs: normally at the start of that problem's part of the solution, or
+right after the statement when there is a single problem. Do not write any other image syntax.
 
 You do not draw; you give exact data:
 - `points`: every point you use, with exact coordinates you computed from the task (place
@@ -58,7 +61,10 @@ on the same axes, and `circles`, `surfaces`, `faces`, `angles` are ignored.
 - `x_min`, `x_max`: the visible interval. With curves and no functions you may set both to
   0 and the program fits the picture to the curves. `y_min`, `y_max`: the vertical range, or both 0
   to let the program choose. `equal` true forces the same scale on both axes.
-- `marks`: important points with a label: roots, vertex, intersections ("(1; 0)").
+- `marks`: important points with a label: roots, vertex, intersections ("(1; 0)"). `open`
+  true draws an open circle: a point the function does not take (a limit at a point where it
+  is undefined, a removable discontinuity, an excluded end of an interval). A limit point
+  such as (0; 2) for a 0/0 expression is always `open`.
 - `lines`: dashed vertical (`axis` "x") or horizontal (`axis` "y") lines at `value`:
   asymptotes, axis of symmetry, a level y = c. `label` may be empty.
 - `fills`: shade a region from `x_from` to `x_to`, for areas and integrals. `function` is a
