@@ -25,6 +25,11 @@ Rules:
 
   (Tags start at the beginning of the line, with a blank line before and after the table.)
   At most 3 tables per message. A table may sit inside a collapsible section.
+- A matrix or determinant with 5 or more columns does not fit a phone as a formula. Write it
+  as a compact table, one table row per matrix row, with its name in a line just before it
+  (for example "$\Delta=$" or "$A=$"), and only small entries. Matrices with up to 4 columns
+  stay formulas. Reduce a large determinant (zeros by row operations, then expansion) so
+  that from the 4×4 step on everything is a formula again.
 - Collapsible sections keep a long solution short on screen. Use them for supporting
   material only: a check of the answer, a second method, long routine arithmetic (for
   example the expansion of each minor). The line of reasoning, every key result, and the

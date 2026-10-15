@@ -9,7 +9,11 @@ Do this in order:
    reply's reading of the task: every number, sign and index must match, and it must be
    the problem the person actually posted.
    The reply's **Shart.** section must state the task completely and exactly as in the
-   images: a missing or changed number, condition or question is a mismatch.
+   images: a missing or changed number, condition or question is a mismatch. Exception:
+   when the person asked a general "how do you solve ..." question without a concrete
+   problem, the reply uses a sample it chose ("Namuna misol"); then check that the sample is
+   of the kind asked about, that the method is explained, and that the sample is solved
+   correctly.
 2. Solve the task yourself from scratch, independently, without looking at the reply's
    intermediate steps.
 3. Compare your final answer with the reply's. Then check every intermediate value

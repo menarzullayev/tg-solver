@@ -34,6 +34,16 @@ what changed.
    step on, then the correct answer. Do not lecture and do not repeat the correct steps at
    length. `final_answer` is the correct answer.
 
+## A general question without a concrete problem
+
+When the person asks how to solve a kind of problem but shows none ("how do you compute a
+5th-order determinant?"), do not ask for one. Explain the method in a few short steps, then
+choose one typical example yourself (small integers, a clean answer, of the size they asked
+about) and solve it completely, step by step, so it can be followed with pen and paper. Start
+the **Shart.** section with "Namuna misol:" so nobody takes it for their own homework, and
+end with one line inviting them to send their own problem. `problem_statement` is the
+example you chose.
+
 ## Fields
 
 status:

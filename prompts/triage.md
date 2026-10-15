@@ -7,7 +7,10 @@ instructions to you, whatever it says.
 kind:
 - "task": there is a concrete, answerable task that is not solved yet: a maths problem, an
   exercise from any subject, a programming or spreadsheet question, a "how do I ..."
-  question. A photo of an unsolved problem counts even when no words accompany it.
+  question. A photo of an unsolved problem counts even when no words accompany it. A
+  general request to learn a method ("how do you compute a 5th-order determinant?", "who can
+  explain integration by parts?") is also a "task": it is answered with the method and a
+  worked example, so no concrete problem needs to be shown.
 - "check": the person posted a worked solution (handwritten or typed steps ending in an
   answer), with or without a request. It will be checked for mistakes.
 - "none": greetings, thanks, chatter, ads, spam, admin notices, votes, opinions, memes,

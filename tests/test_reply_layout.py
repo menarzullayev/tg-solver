@@ -104,6 +104,19 @@ class SendTest(unittest.TestCase):
         self.assertIsNone(figures_text({}))
 
 
+class BigMatrixTest(unittest.TestCase):
+    ROWS = ([2, 1, 0, -1, 3], [1, 0, 2, 1, 1], [0, 3, 1, 2, -2], [1, 1, 0, 1, 1], [3, -1, 2, 0, 1])
+
+    def test_five_by_five_fits_as_a_compact_table(self):
+        body = "\n".join("<tr>" + "".join(f"<td>{v}</td>" for v in row) + "</tr>" for row in self.ROWS)
+        self.assertEqual(lint("$\\Delta=$\n\n<table bordered compact>\n" + body + "\n</table>"), [])
+
+    def test_five_by_five_as_a_formula_is_still_refused(self):
+        row = "&".join(["1"] * 5)
+        formula = "$$\\begin{vmatrix}" + row + "\\\\" + row + "\\end{vmatrix}$$"
+        self.assertIn("matrix wider than 4 columns", " ".join(lint(formula)))
+
+
 def graph_spec(marks):
     return {"needed": True, "title": "", "points": [], "segments": [], "circles": [], "faces": [],
             "surfaces": [], "angles": [], "source_image": 0, "source_points": [],
