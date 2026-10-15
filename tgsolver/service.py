@@ -77,6 +77,8 @@ class Service:
         self.fmt = prompt("format") + "\n" + prompt("figure")
         self.rt = control.Runtime(self.data / "runtime.json", cfg)
         self.me = cfg.get("drafts_chat", "me")
+        # accounts that may give commands: the one the service runs as, and the owner's others
+        self.owners = {cfg.get("my_user_id"), *cfg.get("owner_ids", [])}
         (self.data / "figures").mkdir(exist_ok=True)
 
     def draw(self, specs, chat, target, paths):
@@ -177,7 +179,7 @@ class Service:
                     # only the owner's own account can give a command, and each kind only in its place
                     sid, _ = parse_sender(m.get("sender", ""))
                     parsed = control.parse_command(m.get("text"))
-                    is_cmd = sid == my_id and parsed is not None and parsed[0] in scope
+                    is_cmd = sid in self.owners and parsed is not None and parsed[0] in scope
                     if self.store.add(chat, m, my_id, status="cmd" if is_cmd else "me" if mine else None):
                         log.info("new %s/%s from %s%s", chat, m["id"], m.get("sender"), " (command)" if is_cmd else "")
 
@@ -314,7 +316,7 @@ class Service:
         the owner's own command before touching it. A failed delete never blocks the solving.
         """
         key = (cmd["chat"], cmd["id"])
-        mine = cmd["sender_id"] == self.cfg["my_user_id"] and cmd["status"] == "cmd"
+        mine = cmd["sender_id"] in self.owners and cmd["status"] == "cmd"
         parsed = control.parse_command(cmd["text"])
         if not self.cfg.get("delete_command", True) or key in self.deleted or not mine or cmd["chat"] == self.me \
                 or parsed is None or parsed[0] not in control.GROUP_COMMANDS:

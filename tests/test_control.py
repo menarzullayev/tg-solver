@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from tgsolver import control
 from tgsolver.service import Service
 
-ME, ASKER, OTHER = 9, 5, 6
+ME, ASKER, OTHER, ME2 = 9, 5, 6, 10
 
 
 class FakeTg:
@@ -60,7 +60,7 @@ class ControlTest(unittest.TestCase):
         self.dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.dir.cleanup)
         self.cfg = {"data_dir": self.dir.name, "mcp_server": "x", "drafts_chat": "me", "my_user_id": ME,
-                    "chats": ["grp"], "live": True, "min_confidence": 0.5, "settle_seconds": 0,
+                    "owner_ids": [ME2], "chats": ["grp"], "live": True, "min_confidence": 0.5, "settle_seconds": 0,
                     "max_attempts": 3, "max_age_minutes": 180}
         self.svc = self.service()
         self.n = 100
@@ -119,6 +119,17 @@ class ControlTest(unittest.TestCase):
         self.say(".pause", chat="grp", sender=ME)          # the owner, but in the wrong place
         self.assertFalse(self.svc.rt.paused)
         self.assertEqual(self.tg.deleted(), [])            # and it is not deleted either
+
+    def test_the_owners_second_account_can_command_in_the_group(self):
+        rid = self.reply_from_service()
+        _, cmd = self.say(".fix shart xato o'qilgan", chat="grp", sender=ME2, reply_to=rid)
+        (ids, kw), = self.processed
+        self.assertIn("shart xato o'qilgan", kw["owner_note"])
+        self.assertIn(("grp", cmd), self.tg.deleted())
+        self.processed.clear()
+        self.say(".fix boshqa", chat="grp", sender=OTHER, reply_to=rid)   # a stranger still cannot:
+        self.assertFalse(any(kw.get("forced") for _, kw in self.processed))  # just an ordinary message
+        self.assertIn("O'zingizni", self.say(f".block {ME2}")[0])         # nor can an owner be blocked
 
     def test_unknown_command_gets_no_answer(self):
         self.assertIsNone(self.say(".stat")[0])

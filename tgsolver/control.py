@@ -180,7 +180,7 @@ def handle_me(svc, cmd, name, arg):
             return f"{arg} topilmadi: u kuzatilayotgan guruhlarda hali yozmagan. ID raqamini ham yozish mumkin."
         sid, label = who
         if name == "block":
-            if sid == svc.cfg["my_user_id"]:
+            if sid in svc.owners:
                 return "O'zingizni bloklab bo'lmaydi."
             rt.blocked[str(sid)] = label
         else:

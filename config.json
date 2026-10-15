@@ -1,6 +1,7 @@
 {
   "mcp_server": "telegram-chigwell-menarzullayev",
   "my_user_id": 1808327630,
+  "owner_ids": [1396503733],
   "chats": ["oliy_matematika_tv"],
   "live": true,
   "drafts_chat": "me",
