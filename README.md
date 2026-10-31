@@ -124,6 +124,11 @@ is fitted to where the same labelled points sit in the task's own picture, so th
 looks like the book's; otherwise a view is picked in which no points or edges overlap. The
 verifier sees the drawing and can reject it; the answer is then posted without it.
 
+Construction flows (sections × processes with rhythms, `tgsolver/flow.py`): the model gives
+only the section order, the rhythms and the crew sizes; the program computes the schedule
+with continuous crews and draws the calendar chart of every process with the workers-per-day
+chart under it (`N max`, man-days).
+
 An answer is posted to the group only if the verifier agrees, the format fits a phone, and
 the solver's own confidence is at least `min_confidence`. Otherwise it becomes a draft.
 

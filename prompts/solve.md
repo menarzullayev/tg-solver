@@ -44,6 +44,23 @@ the **Shart.** section with "Namuna misol:" so nobody takes it for their own hom
 end with one line inviting them to send their own problem. `problem_statement` is the
 example you chose.
 
+## Construction flows (qamrovlar va jarayonlar)
+
+A table of sections (qamrovlar I, II, ...) × processes (jarayonlar 1, 2, ...) with rhythms in
+days, often with an "N (ishchi)" row of crew sizes, is a non-rhythmic flow. Unless the task
+or the context shows another method:
+- T with continuous crews: K(j,j+1) = max over i of (sum of process j over the first i
+  sections − sum of process j+1 over the first i−1 sections); T = ΣK + sum of the last
+  process. Give the shifts K and the start day of each process.
+- Ordering the sections ("oqimni maqbullashtirish", three conditions): Σt° = sum of the
+  processes left of the middle (for 7 processes: 1–3), Σtᵏ = sum of those right of the middle
+  (5–7; for an even n split into halves), and tⁿ − t¹. Condition 1: Σt° increasing;
+  condition 2: Σtᵏ decreasing; condition 3: tⁿ − t¹ decreasing. On ties take the order with
+  the smaller T and say so. Compute T for each order and pick the shortest.
+- Workers chart: a crew is on site from the start of its process to its end; sum N per day,
+  give the steps in a compact table and the maximum.
+Always add the flow drawing (see Figures) for the order you recommend.
+
 ## Fields
 
 status:

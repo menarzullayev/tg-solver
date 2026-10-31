@@ -6,7 +6,8 @@ the task already comes with its own picture (the reader wants your clean drawing
 notation of your solution):
 - geometry, plane or solid;
 - vectors, forces, coordinates of points;
-- a function or a curve: its graph, roots, extrema, areas, intersections.
+- a function or a curve: its graph, roots, extrema, areas, intersections;
+- a construction flow (oqim, qamrovlar va jarayonlar, ritmlar): its calendar chart.
 Never put two problems into one drawing: functions of different problems on one set of axes
 suggest an intersection or a relation that means nothing. Problems with nothing to draw (pure
 algebra, arithmetic, chemistry calculations, text questions) get no drawing; when nothing at
@@ -75,6 +76,19 @@ Vectors and points on a coordinate plane without any function (vector sums, coor
 a triangle given by vertex coordinates): leave `functions` empty but give `x_min` < `x_max`
 (and a y-range, or both 0 for automatic). The axes are then drawn and `points` and
 `segments` (with `arrow` for vectors) are placed on them.
+Construction flows (noritmik/ritmik oqim: sections "qamrovlar" × processes "jarayonlar"
+with rhythms, the flow duration T, a workers chart): fill `flow` and nothing else. The
+program computes the schedule itself with continuous crews and draws the calendar chart of
+every process by sections, and under it the number of workers per day.
+- `sections`: section names in the order the flow runs (for an optimised flow, the chosen
+  order), e.g. ["III", "V", "I"].
+- `durations`: one row per section in that same order; row i lists the rhythms (days) of
+  processes 1..n on that section.
+- `workers`: the crew size of each process 1..n (the "N (ishchi)" row), or an empty array
+  when crew sizes are not given (then only the calendar chart is drawn).
+Draw the flow that the answer recommends (the best order); one drawing per flow.
+When there is no flow, set `sections`, `durations` and `workers` to empty arrays.
+
 When there is no graph, set `functions` and `curves` to empty arrays, the four range numbers to 0,
 `equal` to false, and the other arrays empty.
 

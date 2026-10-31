@@ -9,7 +9,7 @@ import math
 
 import numpy as np
 
-from . import graph
+from . import flow, graph
 
 MAX_POINTS, MAX_SEGMENTS, MAX_CIRCLES, MAX_FACES, MAX_SURFACES = 40, 80, 10, 12, 6
 MAX_ANGLES = 12
@@ -18,7 +18,7 @@ INK, RED, BLUE = "#1F3864", "#C00000", "#2E75B6"
 FIGURE_SCHEMA = {
     "type": "object",
     "required": ["needed", "title", "points", "segments", "circles", "faces", "surfaces", "angles", "graph",
-                 "source_image", "source_points"],
+                 "flow", "source_image", "source_points"],
     "properties": {
         "needed": {"type": "boolean"},
         "title": {"type": "string"},
@@ -44,6 +44,7 @@ FIGURE_SCHEMA = {
             "properties": {"at": {"type": "string"}, "from": {"type": "string"}, "to": {"type": "string"},
                            "label": {"type": "string"}, "right": {"type": "boolean"}}}},
         "graph": graph.GRAPH_SCHEMA,
+        "flow": flow.FLOW_SCHEMA,
         "source_image": {"type": "integer"},
         "source_points": {"type": "array", "items": {
             "type": "object", "required": ["name", "u", "v"],
@@ -64,6 +65,12 @@ def _num(v, what):
 
 def validate(spec: dict) -> dict:
     """Return {name: xyz array}; raise FigureError when the spec cannot be drawn safely."""
+    if flow.is_flow(spec):
+        try:
+            flow.validate(spec["flow"])
+        except flow.FlowError as e:
+            raise FigureError(str(e)) from None
+        return {}
     pts = spec.get("points") or []
     if not (0 if is_graph(spec) else 2) <= len(pts) <= MAX_POINTS:
         raise FigureError(f"need 2..{MAX_POINTS} points, got {len(pts)}")
@@ -240,6 +247,8 @@ def render(spec: dict, out_path, image_size=None) -> str:
     import matplotlib.pyplot as plt
 
     P = validate(spec)
+    if flow.is_flow(spec):
+        return flow.render(spec, out_path)
     if is_graph(spec):
         try:
             return graph.render(spec, P, out_path)
