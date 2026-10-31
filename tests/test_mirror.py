@@ -86,7 +86,8 @@ class MirrorTest(unittest.TestCase):
 
     def test_text_own_messages_and_link_previews_are_skipped(self):
         self.tg.msgs += [msg(3, HER, "Ehey"), msg(4, OWNER, media="photo"), msg(5, HER, "https://x.uz"),
-                         msg(6, HER, media="poll"), msg(7, HER, media="geo")]   # nothing to download
+                         msg(6, HER, media="poll"), msg(7, HER, media="geo"),   # nothing to download
+                         msg(8, HER, media="sticker 🥱")]                        # arrives as a bare .tgs file
         self.m.tick()
         self.assertEqual(self.tg.sends(), [])
 

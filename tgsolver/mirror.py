@@ -25,7 +25,8 @@ CREATE TABLE IF NOT EXISTS mirror (
   server TEXT, chat TEXT, id INTEGER, ts REAL, media TEXT, text TEXT, status TEXT,
   tries INTEGER DEFAULT 0, detail TEXT, PRIMARY KEY (server, chat, id));
 """
-DOWNLOADABLE = re.compile(r"^(photo|voice|video_note|video|audio|gif|sticker|document)\b")
+# stickers are left out: a copy arrives as a bare .tgs/.webp file, not a sticker (decision 2026-11-01)
+DOWNLOADABLE = re.compile(r"^(photo|voice|video_note|video|audio|gif|document)\b")
 KIND_LABEL = {"photo": "rasm", "voice": "ovozli xabar", "video_note": "dumaloq video", "video": "video",
               "audio": "audio", "gif": "GIF", "sticker": "stiker", "document": "fayl"}
 MAX_TRIES = 3
