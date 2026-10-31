@@ -86,10 +86,16 @@ class Service:
         out = {}
         for n, spec in enumerate([s for s in specs or [] if s.get("needed")][:MAX_FIGURES], 1):
             path = self.data / "figures" / f"{chat}_{target}_{n}.png"
+            path.with_suffix(".dxf").unlink(missing_ok=True)      # never send a file left from an earlier run
             try:
                 src = spec.get("source_image") or 0
                 size = figure.image_size(paths[src - 1]) if 1 <= src <= len(paths) else None
                 how = figure.render(spec, path, size)
+                if how == "plan":
+                    try:                                           # the AutoCAD file is a bonus, never a blocker
+                        figure.plan.write_dxf(spec, path.with_suffix(".dxf"))
+                    except Exception as e:
+                        log.warning("%s/%s figure %s: no DXF: %s", chat, target, n, e)
                 log.info("%s/%s figure %s drawn (%s view)", chat, target, n, how)
                 out[n] = (path, spec.get("title", ""))
             except Exception as e:  # a bad drawing must never block the answer
@@ -151,6 +157,16 @@ class Service:
             ids.append(res.get("message_id"))
         return ids
 
+    def send_files(self, chat, photos):
+        """After an answer: the DXF of every site plan in it, as files AutoCAD opens."""
+        for n, png in sorted((photos or {}).items()):
+            dxf = Path(png).with_suffix(".dxf")
+            if dxf.exists():
+                res = self.tg.call("send_file", {"chat_id": chat, "file_path": str(dxf),
+                                                 "caption": "AutoCAD uchun DXF: yo'llar alohida qatlamlarda "
+                                                            "(YOL_OQI, YOL, TROTUAR), 1 birlik = 1 m"})
+                log.info("%s: sent DXF %s: %s", chat, dxf.name, str(res)[:120])
+
     def draft(self, chat, msg_id, reason, text, photo=None, batch_ids=(), photos=None):
         link = f"https://t.me/{chat}/{msg_id}" if not str(chat).lstrip("-").isdigit() else f"{chat}/{msg_id}"
         sent = self.send(self.me,
@@ -159,6 +175,7 @@ class Service:
         # kept so that `.send` can post exactly this answer later
         self.store.record_sent(self.me, sent, "draft", chat, msg_id, batch_ids or [msg_id], text,
                                figures_text(photos, photo))
+        self.send_files(self.me, photos)
 
     # ---------- polling ----------
     def poll(self):
@@ -462,6 +479,7 @@ class Service:
             return done("draft", reason, message)
         sent = self.send(chat, message, reply_to=target, photos=photos)
         self.store.record_sent(chat, sent, "reply", chat, target, ids, message, figures_text(photos))
+        self.send_files(chat, photos)
         return done("replied", f"confidence={solved['confidence']}", message)
 
     def replay(self, chat, ids):

@@ -61,6 +61,17 @@ or the context shows another method:
   give the steps in a compact table and the maximum.
 Always add the flow drawing (see Figures) for the order you recommend.
 
+## Drawing and design tasks (AutoCAD, bosh reja)
+
+A task to add something to a drawing (internal roads on a site plan, paths, parking) has no
+single right answer: propose a sound, norm-based solution. Explain briefly where each road
+goes and why, give the sizes (main road 6 m, fire lane 3.5–6 m at 5–8 m from the walls,
+sidewalks 1.5–2.25 m, turning radius 6–8 m) in a compact table, and the short AutoCAD steps
+(layer, PLINE centre line, OFFSET, FILLET, TRIM, HATCH). Always add the plan drawing (see
+Figures): the answer then also carries a DXF file with the proposed roads. Say in one line
+that the DXF is drawn in metres from the screenshot, so the student should align it with
+their drawing (MOVE, SCALE) before finishing. You cannot edit their .dwg file.
+
 ## Fields
 
 status:

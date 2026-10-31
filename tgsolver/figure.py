@@ -9,7 +9,7 @@ import math
 
 import numpy as np
 
-from . import flow, graph
+from . import flow, graph, plan
 
 MAX_POINTS, MAX_SEGMENTS, MAX_CIRCLES, MAX_FACES, MAX_SURFACES = 40, 80, 10, 12, 6
 MAX_ANGLES = 12
@@ -18,7 +18,7 @@ INK, RED, BLUE = "#1F3864", "#C00000", "#2E75B6"
 FIGURE_SCHEMA = {
     "type": "object",
     "required": ["needed", "title", "points", "segments", "circles", "faces", "surfaces", "angles", "graph",
-                 "flow", "source_image", "source_points"],
+                 "flow", "plan", "source_image", "source_points"],
     "properties": {
         "needed": {"type": "boolean"},
         "title": {"type": "string"},
@@ -45,6 +45,7 @@ FIGURE_SCHEMA = {
                            "label": {"type": "string"}, "right": {"type": "boolean"}}}},
         "graph": graph.GRAPH_SCHEMA,
         "flow": flow.FLOW_SCHEMA,
+        "plan": plan.PLAN_SCHEMA,
         "source_image": {"type": "integer"},
         "source_points": {"type": "array", "items": {
             "type": "object", "required": ["name", "u", "v"],
@@ -65,6 +66,12 @@ def _num(v, what):
 
 def validate(spec: dict) -> dict:
     """Return {name: xyz array}; raise FigureError when the spec cannot be drawn safely."""
+    if plan.is_plan(spec):
+        try:
+            plan.validate(spec["plan"])
+        except plan.PlanError as e:
+            raise FigureError(str(e)) from None
+        return {}
     if flow.is_flow(spec):
         try:
             flow.validate(spec["flow"])
@@ -247,6 +254,8 @@ def render(spec: dict, out_path, image_size=None) -> str:
     import matplotlib.pyplot as plt
 
     P = validate(spec)
+    if plan.is_plan(spec):
+        return plan.render(spec, out_path)
     if flow.is_flow(spec):
         return flow.render(spec, out_path)
     if is_graph(spec):

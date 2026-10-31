@@ -7,7 +7,8 @@ notation of your solution):
 - geometry, plane or solid;
 - vectors, forces, coordinates of points;
 - a function or a curve: its graph, roots, extrema, areas, intersections;
-- a construction flow (oqim, qamrovlar va jarayonlar, ritmlar): its calendar chart.
+- a construction flow (oqim, qamrovlar va jarayonlar, ritmlar): its calendar chart;
+- a site plan or AutoCAD drawing task (bosh reja, gen plan, roads, paths, landscaping): the plan.
 Never put two problems into one drawing: functions of different problems on one set of axes
 suggest an intersection or a relation that means nothing. Problems with nothing to draw (pure
 algebra, arithmetic, chemistry calculations, text questions) get no drawing; when nothing at
@@ -88,6 +89,24 @@ every process by sections, and under it the number of workers per day.
   when crew sizes are not given (then only the calendar chart is drawn).
 Draw the flow that the answer recommends (the best order); one drawing per flow.
 When there is no flow, set `sections`, `durations` and `workers` to empty arrays.
+
+Site plans (bosh reja / gen plan / AutoCAD screenshot where roads, paths or zones must be
+added): fill `plan` and nothing else. The program draws a clean scaled scheme and also writes
+a layered DXF file that is sent with the answer, so the student can open it in AutoCAD.
+All coordinates are in metres, x to the right, y up (the top of the picture is the largest y).
+Estimate real sizes from the picture (a car park bay is 2.5 × 5 m, a building block 12–18 m
+deep, a main road 6 m) and keep the proportions and positions of the original.
+- `boundary`: the site boundary polygon, or an empty array.
+- `items`: what is already on the plan. `kind` is building, green, parking, plaza, water,
+  sport or other; `label` a short name ("Rektorat", "Bog'") or empty. A polygon goes in
+  `points` with `r` 0; a circle (round plaza, fountain, flower bed) has `cx`, `cy`, `r` > 0 and
+  empty `points`. Simplify a complex building to its outline polygon.
+- `roads`: what you propose. `kind` road (cars), fire (fire lane round a building) or path
+  (pedestrians); `width` in metres; `points` the centre line from end to end (at least two
+  points; bends as extra points); `label` short or empty. Roads must not cross buildings
+  and must connect: the street entrance, the building entrances and the car park.
+The scheme must match what your text describes, road by road.
+When there is no plan, set `boundary`, `items` and `roads` to empty arrays.
 
 When there is no graph, set `functions` and `curves` to empty arrays, the four range numbers to 0,
 `equal` to false, and the other arrays empty.
