@@ -103,7 +103,7 @@ These settings live in `~/.tg-solver/runtime.json`; `config.json` only seeds the
 
 ## Media mirror
 
-Every photo, file, voice or video a watched user sends in a private chat is downloaded and sent
+Every photo, file, voice or video (not stickers) a watched user sends in a private chat is downloaded and sent
 again (not forwarded) to the Saved Messages of the account that received it, with a caption such
 as `📎 Sevinch · 01.11 21:40 · shaxsiy chat · fayl: plan.dwg` and the user's own text. Each
 `mirror` entry is `{"server", "chat", "user_id", "label"}`; one entry per account. It runs in its
