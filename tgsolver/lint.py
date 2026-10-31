@@ -109,8 +109,10 @@ def lint_tables(text: str) -> list:
                             "and cells may not contain < or > (write intervals such as (−∞; 1))")
             continue
         cells = TABLE_CELL.findall(s)
-        if any("$$" in c or c.count("$") % 2 for c in cells):
-            problems.append(f"line {n}: in a table cell use inline $...$ only, opened and closed in the cell")
+        if any(re.search(r"(?<!\\)\$", c) for c in cells):
+            # Telegram shows $...$ inside a table cell as raw text (phone screenshot, 2026-10-31).
+            problems.append(f"line {n}: no formulas in table cells: Telegram shows $...$ there as raw text; "
+                            "write plain Unicode such as −62, √14, arccos(2/√7), x²")
         if sum(cell_width(c) for c in cells) > MAX_TABLE_ROW_CHARS:
             problems.append(f"line {n}: table row wider than {MAX_TABLE_ROW_CHARS} characters")
         rows.append(cells)

@@ -14,13 +14,14 @@ Rules:
   of a function, a sign chart, given data, a comparison of cases. Never use a table to lay
   out the steps of a solution, and never use Markdown `| a | b |` tables (they are wide).
   One row per line, every row the same number of cells, at most 6 columns and 10 rows, all
-  cells of a row together at most 26 visible characters. A cell holds short plain text or
-  an inline formula `$...$` (never `$$...$$`). Do not put the characters < or > inside a cell,
+  cells of a row together at most 26 visible characters. A cell holds short plain text
+  only: never a formula, not even `$...$` (Telegram shows it raw inside a table). Write
+  values in Unicode: −62, √14, arccos(2/√7), x², π/3, {20; 4; 28}. Do not put the characters < or > inside a cell,
   not even in a formula: write an interval such as (−∞; 1) instead of x < 1. `<th>` for header cells, `<td>` for the rest:
 
   <table bordered compact>
-  <tr><th>$x$</th><td>$-1$</td><td>$0$</td><td>$1$</td><td>$2$</td></tr>
-  <tr><th>$y$</th><td>$4$</td><td>$1$</td><td>$0$</td><td>$1$</td></tr>
+  <tr><th>x</th><td>−1</td><td>0</td><td>1</td><td>2</td></tr>
+  <tr><th>y</th><td>4</td><td>1</td><td>0</td><td>1</td></tr>
   </table>
 
   (Tags start at the beginning of the line, with a blank line before and after the table.)
