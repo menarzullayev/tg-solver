@@ -5,6 +5,11 @@
   "chats": ["oliy_matematika_tv"],
   "live": true,
   "drafts_chat": "me",
+  "mirror": [
+    {"server": "telegram-chigwell-narzullayevs", "chat": 8333682330, "user_id": 8333682330, "label": "Sevinch"},
+    {"server": "telegram-chigwell-menarzullayev", "chat": 8333682330, "user_id": 8333682330, "label": "Sevinch"}
+  ],
+  "mirror_seconds": 20,
   "data_dir": "~/.tg-solver",
   "poll_seconds": 15,
   "settle_seconds": 45,

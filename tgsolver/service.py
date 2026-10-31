@@ -14,7 +14,7 @@ from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from . import control, figure, llm
+from . import control, figure, llm, mirror
 import re
 
 from .lint import lint, lint_reply, place_figure, place_figures, split_message
@@ -547,6 +547,8 @@ def main():
         return svc.replay(args.replay[0], [int(i) for i in args.replay[1:]])
     lock = single_instance(svc.data)  # noqa: F841 - held for the life of the process
     log.info("started: chats=%s live=%s", cfg["chats"], cfg["live"])
+    if not args.once:
+        mirror.start(cfg, svc.data, svc.data / "state.db")   # its own thread and connections
     while True:
         try:
             svc.cycle()

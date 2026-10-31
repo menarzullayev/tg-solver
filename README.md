@@ -99,6 +99,16 @@ These settings live in `~/.tg-solver/runtime.json`; `config.json` only seeds the
 | `mcp_server`, `my_user_id` | Telegram account used (must have Premium for rich formatting) |
 | `settle_seconds` | Quiet time after a sender's last message before the batch is processed |
 | `models`, `timeouts` | Model alias and time limit per stage |
+| `mirror`, `mirror_seconds` | Private chats whose media is copied to Saved Messages (see below) |
+
+## Media mirror
+
+Every photo, file, voice or video a watched user sends in a private chat is downloaded and sent
+again (not forwarded) to the Saved Messages of the account that received it, with a caption such
+as `📎 Sevinch · 01.11 21:40 · shaxsiy chat · fayl: plan.dwg` and the user's own text. Each
+`mirror` entry is `{"server", "chat", "user_id", "label"}`; one entry per account. It runs in its
+own thread, so a long solve never delays a copy. History from before the start is not copied; a
+failed copy is retried up to 3 times. Copies stay in `~/.tg-solver/mirror/<server>/<chat>_<id>/`.
 
 ## Data (`~/.tg-solver`)
 
