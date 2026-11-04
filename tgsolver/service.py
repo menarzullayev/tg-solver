@@ -187,10 +187,10 @@ class Service:
             return []
 
     def send_answer(self, chat, text, reply_to=None, photos=None, prefix="", key=None):
-        """A rich answer with its handwritten pages at the top of the same message (decision of
-        2026-11-04: pages inside the rich text, first). A rich message holds at most MAX_RICH_PHOTOS
-        pictures, drawings included: pages that do not fit go out as an album replying to it. If the
-        message with pages fails, the answer is sent again without them, so it is never lost."""
+        """A rich answer opening with its handwritten pages as a carousel (decisions of 2026-11-04 and
+        2026-11-05). A rich message holds at most MAX_RICH_PHOTOS pictures, drawings included: pages
+        that do not fit follow in a reply. If the message with pages fails, the answer is sent again
+        without them, so it is never lost."""
         photos = dict(photos or {})
         pages = self.handwritten_pages(chat, text, photos, key or reply_to)
         inline = pages[:max(0, MAX_RICH_PHOTOS - len(photos))]
@@ -198,8 +198,7 @@ class Service:
         sent = None
         if inline:
             base = max(photos, default=0)
-            marks = "\n\n".join(f"![Daftar ko'rinishida, {i}-bet](tg://photo?id=f{base + i})"
-                                for i in range(1, len(inline) + 1))
+            marks = slideshow(base + 1, len(inline))
             try:
                 sent = self.send(chat, f"{prefix}{marks}\n\n{text}", reply_to=reply_to,
                                  photos={**photos, **{base + i: p for i, p in enumerate(inline, 1)}})
@@ -214,11 +213,18 @@ class Service:
         return sent
 
     def send_pages(self, chat, pages, reply_to=None):
-        """Handwritten pages as albums (at most 10 pictures each) replying to `reply_to`."""
+        """Handwritten pages replying to `reply_to`: a carousel per 10 pictures, an album if that fails."""
         sent = 0
-        for k in range(0, len(pages), 10):                 # Telegram puts at most 10 pictures in an album
+        for k in range(0, len(pages), 10):
             chunk = pages[k:k + 10]
-            args = {"chat_id": chat, "caption": f"Daftar ko'rinishida ({len(pages)} bet)" if k == 0 else ""}
+            try:
+                self.send(chat, f"{slideshow(1, len(chunk))}\n\nDaftar ko'rinishi, davomi", reply_to=reply_to,
+                          photos={i: p for i, p in enumerate(chunk, 1)})
+                sent += len(chunk)
+                continue
+            except McpError as e:
+                log.warning("%s/%s: carousel failed, sending an album: %s", chat, reply_to, e)
+            args = {"chat_id": chat, "caption": "Daftar ko'rinishi, davomi"}
             if reply_to:
                 args["topic_id"] = reply_to                # the server sends it as a reply to this message
             try:
@@ -587,6 +593,12 @@ class Service:
         if len(rows) != len(ids):
             sys.exit(f"only {len(rows)} of {len(ids)} messages found in the last 200")
         self.process(rows, to_saved=True)
+
+
+def slideshow(first, count):
+    """Pictures first, first+1, ... as a swipeable block; a single picture needs no carousel."""
+    pictures = "\n".join(f"![](tg://photo?id=f{first + i})" for i in range(count))
+    return pictures if count == 1 else f"<tg-slideshow>\n{pictures}\n</tg-slideshow>"
 
 
 def figures_text(photos=None, photo=None):

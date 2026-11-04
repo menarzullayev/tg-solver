@@ -64,9 +64,17 @@ class SendAnswerTest(Base):
         (rich,) = self.svc.tg.of("send_rich_message")
         self.assertEqual(rich["reply_to"], 77)
         self.assertEqual(len(rich["photos"]), 1)
-        self.assertTrue(rich["text"].startswith("![Daftar ko'rinishida, 1-bet](tg://photo?id=p1)"))
+        self.assertTrue(rich["text"].startswith("![](tg://photo?id=p1)"))   # one page needs no carousel
         self.assertIn("# 1-misol", rich["text"])
         self.assertEqual(self.svc.tg.of("send_album") + self.svc.tg.of("send_file"), [])   # no separate album
+
+    def test_several_pages_open_the_message_as_a_carousel(self):
+        self.svc.send_answer("grp", LONG[:1500], reply_to=7)
+        (rich,) = self.svc.tg.of("send_rich_message")
+        self.assertGreater(len(rich["photos"]), 1)
+        self.assertTrue(rich["text"].startswith("<tg-slideshow>\n![](tg://photo?id=p1)\n"))
+        self.assertIn("</tg-slideshow>", rich["text"])
+        self.assertLess(rich["text"].index("</tg-slideshow>"), rich["text"].index("# Uzun"))
 
     def test_drawings_keep_their_place_and_pages_get_the_next_numbers(self):
         text = "# T\n\n**Shart.** x.\n\n![chizma](tg://photo?id=f1)\n\n## Javob\n\n$1$"
@@ -75,22 +83,23 @@ class SendAnswerTest(Base):
         self.assertEqual(rich["photos"][-1], self.drawing(1))      # the drawing comes after the page
         self.assertEqual(len(rich["photos"]), 2)
 
-    def test_pages_beyond_the_photo_limit_go_out_as_an_album_replying_to_the_answer(self):
+    def test_pages_beyond_the_photo_limit_follow_as_a_carousel_replying_to_the_answer(self):
         figs = {n: self.drawing(n) for n in range(1, 5)}
         text = LONG + "\n\n" + "\n\n".join(f"![c{n}](tg://photo?id=f{n})" for n in figs)
         self.svc.send_answer("grp", text, reply_to=1, photos=figs)
         rich = self.svc.tg.of("send_rich_message")
-        self.assertLessEqual(sum(len(r["photos"]) for r in rich), MAX_RICH_PHOTOS)
-        later = self.svc.tg.of("send_album") + self.svc.tg.of("send_file")
-        self.assertTrue(later)
-        self.assertEqual({a["topic_id"] for a in later}, {501})    # a reply to the rich answer itself
+        self.assertTrue(all(len(r["photos"]) <= MAX_RICH_PHOTOS for r in rich))
+        self.assertEqual(len(rich[0]["photos"]), MAX_RICH_PHOTOS)
+        self.assertGreater(len(rich), 1)
+        self.assertEqual({r["reply_to"] for r in rich[1:]}, {501})  # a reply to the rich answer itself
+        self.assertTrue(rich[1]["text"].startswith(("<tg-slideshow>", "![](")))
+        self.assertEqual(self.svc.tg.of("send_album") + self.svc.tg.of("send_file"), [])
 
     def test_if_the_message_with_pages_fails_the_answer_still_goes_out(self):
         self.svc.tg = FakeTg(fail_rich_with_photos=True)
         sent = self.svc.send_answer("grp", SHORT, reply_to=9)
         rich = self.svc.tg.of("send_rich_message")
-        self.assertEqual(len(rich), 2)
-        self.assertEqual(rich[1]["photos"], [])
+        self.assertEqual(rich[1]["photos"], [])                    # the answer alone, without pages
         self.assertTrue(rich[1]["text"].startswith("# 1-misol"))
         self.assertTrue(sent)
         self.assertEqual(len(self.svc.tg.of("send_file")), 1)      # the page follows as a file
@@ -109,7 +118,7 @@ class SendAnswerTest(Base):
         self.svc.draft("grp", 42, "sinov", SHORT, batch_ids=[42])
         (rich,) = self.svc.tg.of("send_rich_message")
         self.assertTrue(rich["text"].startswith("**Qoralama**"))
-        self.assertLess(rich["text"].index("Daftar ko'rinishida"), rich["text"].index("# 1-misol"))
+        self.assertLess(rich["text"].index("tg://photo"), rich["text"].index("# 1-misol"))
         row = self.svc.store.db.execute("SELECT text, figure FROM sent WHERE kind='draft'").fetchone()
         self.assertEqual((row["text"], row["figure"]), (SHORT, None))   # `.send` draws the pages again
 
@@ -124,15 +133,21 @@ class BrokenDrawingTest(Base):
 
 class SendPagesTest(Base):
     def test_a_failure_reported_as_text_is_not_counted_as_sent(self):
-        self.svc.tg = FakeTg(text_answer="An error occurred (code: SEND-ERR-1).")
+        self.svc.tg = FakeTg(fail_rich_with_photos=True, text_answer="An error occurred (code: SEND-ERR-1).")
         page = self.drawing(1)
         self.assertEqual(self.svc.send_pages("grp", [page], reply_to=1), 0)
 
-    def test_albums_hold_at_most_ten(self):
+    def test_carousels_hold_at_most_ten(self):
         pages = [self.drawing(n) for n in range(23)]
         self.assertEqual(self.svc.send_pages("grp", pages, reply_to=1), 23)
-        sizes = [len(a.get("file_paths", [1])) for _, a in self.svc.tg.calls]
-        self.assertEqual(sizes, [10, 10, 3])
+        self.assertEqual([len(r["photos"]) for r in self.svc.tg.of("send_rich_message")], [10, 10, 3])
+        self.assertEqual(self.svc.tg.of("send_album"), [])
+
+    def test_a_failed_carousel_falls_back_to_an_album(self):
+        self.svc.tg = FakeTg(fail_rich_with_photos=True)
+        pages = [self.drawing(n) for n in range(12)]
+        self.assertEqual(self.svc.send_pages("grp", pages, reply_to=1), 12)
+        self.assertEqual([len(a["file_paths"]) for a in self.svc.tg.of("send_album")], [10, 2])
 
 
 if __name__ == "__main__":
