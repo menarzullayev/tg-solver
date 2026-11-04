@@ -15,13 +15,17 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib import font_manager
 
-# Patrick Hand (SIL OFL, assets/fonts) for prose and formulas alike: chosen on 2026-11-04 out of
-# ten fonts drawn on the same page. Ink Free was dropped because its t reads as + (tg -> +g).
-FONT = MATH_FONT = Path(__file__).resolve().parent.parent / "assets" / "fonts" / "PatrickHand-Regular.ttf"
+# Patrick Hand (SIL OFL, assets/fonts) for prose, chosen on 2026-11-04 out of ten fonts on the same
+# page. Its t reads as + in a formula (tg -> +g), so formulas use Segoe Print (chosen on 2026-11-05),
+# a Windows font that is not bundled: without it the formulas fall back to Patrick Hand.
+FONT = Path(__file__).resolve().parent.parent / "assets" / "fonts" / "PatrickHand-Regular.ttf"
+MATH_FONT = Path(r"C:\Windows\Fonts\segoepr.ttf")
+PUNCTUATION = {".", ",", ":", ";", ")", "!", "?"}
+INLINE_MATH_SCALE = 0.88    # Segoe Print runs wider than Patrick Hand at the same size
 INK, RED, GRID, MARGIN = "#1d3f8f", "#c62828", "#a9c8e8", "#e57373"
 CELL, W, H = 5.0, 210.0, 297.0               # mm
 LEFT, RIGHT, TOP, BOTTOM = 12.0, 180.0, 10.0, 285.0
-TEXT, MATH, HEAD1, HEAD2 = 20, 21, 26, 23       # pt; Patrick Hand is narrow, so larger than usual
+TEXT, MATH, HEAD1, HEAD2 = 20, 18, 26, 23       # pt; Patrick Hand is narrow, so larger than usual
 DPI = 150
 SPACE = 1.6                                     # mm between words and boxes on a line
 MM = 25.4 / DPI                                 # mm per pixel
@@ -34,10 +38,11 @@ def _setup():
     global _ready
     if _ready:
         return
-    for f in {FONT, MATH_FONT}:
+    maths_file = MATH_FONT if Path(MATH_FONT).exists() else FONT
+    for f in {FONT, maths_file}:
         font_manager.fontManager.addfont(str(f))
     hand = font_manager.FontProperties(fname=str(FONT)).get_name()
-    maths = font_manager.FontProperties(fname=str(MATH_FONT)).get_name()
+    maths = font_manager.FontProperties(fname=str(maths_file)).get_name()
     plt.rcParams.update({"mathtext.fontset": "custom", "mathtext.rm": maths, "mathtext.it": maths,
                          "mathtext.bf": maths, "mathtext.sf": maths, "mathtext.fallback": "stixsans",
                          "font.family": [hand, "Segoe UI Symbol", "DejaVu Sans"]})
@@ -174,7 +179,7 @@ def inline_boxes(page, text, size, colour=INK):
     text = re.sub(r"\*\*|__|`", "", text)
     for m in INLINE.finditer(text):
         out += [Text(page, w, size, colour) for w in text[pos:m.start()].split()]
-        out += math_boxes(page, m.group(1), size, colour)
+        out += math_boxes(page, m.group(1), size * INLINE_MATH_SCALE, colour)
         pos = m.end()
     out += [Text(page, w, size, colour) for w in text[pos:].split()]
     return out
@@ -249,11 +254,12 @@ class Writer:
         width = RIGHT - LEFT - indent
         rows, cur, w = [], [], 0.0
         for b in boxes:
-            if cur and w + space + b.w > width:
+            stuck = getattr(b, "s", "") in PUNCTUATION   # a lone : or . stays with the word before it
+            if cur and not stuck and w + space + b.w > width:
                 rows.append(cur)
                 cur, w = [], 0.0
             cur.append(b)
-            w += (space if len(cur) > 1 else 0) + b.w
+            w += (space if len(cur) > 1 and not stuck else 0) + b.w
         rows.append(cur)
         for r in rows:
             h = max(b.h for b in r)
@@ -261,7 +267,9 @@ class Writer:
             self.room(n * CELL)
             cy = self.y + n * CELL / 2 + (0.8 if n == min_rows else 0)
             x = LEFT + indent + self.rnd.uniform(-0.5, 0.5)
-            for b in r:
+            for k, b in enumerate(r):
+                if k and getattr(b, "s", "") in PUNCTUATION:
+                    x -= space
                 b.draw(self.page, x, cy, self.rnd)
                 x += b.w + space
             self.y += n * CELL

@@ -70,5 +70,20 @@ class RenderTest(unittest.TestCase):
             self.assertEqual(len(hw.FALLBACKS), before)
 
 
+class PunctuationTest(unittest.TestCase):
+    def test_a_lone_colon_never_starts_a_line(self):
+        hw._setup()
+        with tempfile.TemporaryDirectory() as d:
+            w = hw.Writer(Path(d) / "r")
+            drawn = []
+            boxes = [hw.Text(w.page, "uzunso'z" * 6, hw.TEXT) for _ in range(2)] + [hw.Text(w.page, ":", hw.TEXT)]
+            for b in boxes:
+                b.draw = lambda page, x, cy, rnd, b=b: drawn.append((b.s, cy))
+            w.line(boxes)
+            self.assertEqual(drawn[-1][1], drawn[-2][1])       # the same line as the word before it
+            self.assertNotEqual(drawn[0][1], drawn[1][1])      # the long words did wrap
+            hw.plt.close(w.page.fig)
+
+
 if __name__ == "__main__":
     unittest.main()
