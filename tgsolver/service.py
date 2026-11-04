@@ -44,6 +44,7 @@ VERIFY_SCHEMA = {"type": "object", "required": ["verdict", "independent_answer",
     "verdict": {"type": "string", "enum": ["correct", "incorrect", "unsure"]},
     "independent_answer": {"type": "string"}, "issues": {"type": "string"}}}
 MAX_FIGURES = 4
+MAX_RICH_PHOTOS = 10         # pictures one rich message can hold (server limit)
 COMMAND = ".solve"            # the owner replies with this to an old message to have it solved
 COMMAND_NEIGHBOUR_SECONDS = 180
 MAX_NOTE_CHARS = 500
@@ -171,19 +172,48 @@ class Service:
                                                             "(YOL_OQI, YOL, TROTUAR), 1 birlik = 1 m"})
                 log.info("%s: sent DXF %s: %s", chat, dxf.name, str(res)[:120])
 
-    def send_handwritten(self, chat, text, photos=None, reply_to=None):
-        """After an answer: the same solution as handwritten notebook pages, as an album under the
-        request (decision of 2026-11-04: rich text and pictures together). It never blocks the answer."""
+    def handwritten_pages(self, chat, text, photos=None, key=None):
+        """The answer as handwritten notebook pages (PNG paths); [] when switched off or on any error."""
         if not self.cfg.get("handwrite"):
-            return 0
+            return []
         try:
-            stem = self.data / "handwrite" / f"{str(chat).lstrip('@-')}_{reply_to or 0}_{int(time.time())}"
+            stem = self.data / "handwrite" / f"{str(chat).lstrip('@-')}_{key or 0}_{int(time.time())}"
             stem.parent.mkdir(exist_ok=True)
-            pages = handwrite.render(text, stem, date=datetime.now().strftime("%d.%m.%Y"),
-                                     figures=photos or {}, seed=int(reply_to or 0) % 97)
+            return handwrite.render(text, stem, date=datetime.now().strftime("%d.%m.%Y"),
+                                    figures=photos or {}, seed=int(key or 0) % 97)
         except Exception as e:
-            log.warning("%s/%s: no handwritten pages: %s", chat, reply_to, e)
-            return 0
+            log.warning("%s/%s: no handwritten pages: %s", chat, key, e)
+            return []
+
+    def send_answer(self, chat, text, reply_to=None, photos=None, prefix="", key=None):
+        """A rich answer with its handwritten pages at the top of the same message (decision of
+        2026-11-04: pages inside the rich text, first). A rich message holds at most MAX_RICH_PHOTOS
+        pictures, drawings included: pages that do not fit go out as an album replying to it. If the
+        message with pages fails, the answer is sent again without them, so it is never lost."""
+        photos = dict(photos or {})
+        pages = self.handwritten_pages(chat, text, photos, key or reply_to)
+        inline = pages[:max(0, MAX_RICH_PHOTOS - len(photos))]
+        rest = pages[len(inline):]
+        sent = None
+        if inline:
+            base = max(photos, default=0)
+            marks = "\n\n".join(f"![Daftar ko'rinishida, {i}-bet](tg://photo?id=f{base + i})"
+                                for i in range(1, len(inline) + 1))
+            try:
+                sent = self.send(chat, f"{prefix}{marks}\n\n{text}", reply_to=reply_to,
+                                 photos={**photos, **{base + i: p for i, p in enumerate(inline, 1)}})
+            except McpError as e:
+                log.warning("%s/%s: answer with handwritten pages failed, sending it without them: %s",
+                            chat, reply_to, e)
+                rest = pages
+        if sent is None:
+            sent = self.send(chat, f"{prefix}{text}", reply_to=reply_to, photos=photos)
+        if rest:
+            self.send_pages(chat, rest, reply_to=sent[0] if sent and sent[0] else reply_to)
+        return sent
+
+    def send_pages(self, chat, pages, reply_to=None):
+        """Handwritten pages as albums (at most 10 pictures each) replying to `reply_to`."""
         sent = 0
         for k in range(0, len(pages), 10):                 # Telegram puts at most 10 pictures in an album
             chunk = pages[k:k + 10]
@@ -207,14 +237,16 @@ class Service:
 
     def draft(self, chat, msg_id, reason, text, photo=None, batch_ids=(), photos=None):
         link = f"https://t.me/{chat}/{msg_id}" if not str(chat).lstrip("-").isdigit() else f"{chat}/{msg_id}"
-        sent = self.send(self.me,
-                         f"**Qoralama** (guruhga yuborilmadi)\n\nSabab: {reason}\n\nAsl xabar: {link}\n\n"
-                         f"Guruhga yuborish: shu xabarga `.send` deb reply qiling.\n\n{text}", photo=photo, photos=photos)
-        # kept so that `.send` can post exactly this answer later
+        photos = dict(photos or {})
+        if photo:
+            photos.setdefault(1, photo)
+        sent = self.send_answer(self.me, text, photos=photos, key=msg_id,
+                                prefix=f"**Qoralama** (guruhga yuborilmadi)\n\nSabab: {reason}\n\nAsl xabar: {link}\n\n"
+                                       f"Guruhga yuborish: shu xabarga `.send` deb reply qiling.\n\n")
+        # kept so that `.send` can post exactly this answer later (the pages are drawn again then)
         self.store.record_sent(self.me, sent, "draft", chat, msg_id, batch_ids or [msg_id], text,
-                               figures_text(photos, photo))
+                               figures_text(photos))
         self.send_files(self.me, photos)
-        self.send_handwritten(self.me, text, photos, reply_to=sent[0] if sent else None)
 
     # ---------- polling ----------
     def poll(self):
@@ -334,9 +366,8 @@ class Service:
                          owner_note=self.correction(d["text"], arg), target_id=target)
             return "Izoh bo'yicha qayta yechildi; natija tekshiruvdan o'tsa guruhga ketdi, aks holda yangi qoralama keldi."
         photos = {n: p for n, p in figures_of(d["figure"]).items() if Path(p).exists()}
-        sent = self.send(chat, d["text"], reply_to=target, photos=photos)
+        sent = self.send_answer(chat, d["text"], reply_to=target, photos=photos)
         self.store.record_sent(chat, sent, "reply", chat, target, ids, d["text"], figures_text(photos))
-        self.send_handwritten(chat, d["text"], photos, reply_to=target)
         self.store.finish(chat, 0, ids, "replied", "sent from a draft on command", d["text"])
         return f"Guruhga yuborildi: https://t.me/{chat}/{target}"
 
@@ -531,10 +562,9 @@ class Service:
         if reason:
             self.draft(chat, target, reason, message, batch_ids=ids, photos=photos)
             return done("draft", reason, message)
-        sent = self.send(chat, message, reply_to=target, photos=photos)
+        sent = self.send_answer(chat, message, reply_to=target, photos=photos)
         self.store.record_sent(chat, sent, "reply", chat, target, ids, message, figures_text(photos))
         self.send_files(chat, photos)
-        self.send_handwritten(chat, message, photos, reply_to=target)
         return done("replied", f"confidence={solved['confidence']}", message)
 
     def replay(self, chat, ids):

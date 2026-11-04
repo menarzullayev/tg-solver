@@ -99,18 +99,19 @@ These settings live in `~/.tg-solver/runtime.json`; `config.json` only seeds the
 | `mcp_server`, `my_user_id` | Telegram account used (must have Premium for rich formatting) |
 | `settle_seconds` | Quiet time after a sender's last message before the batch is processed |
 | `models`, `timeouts` | Model alias and time limit per stage |
-| `handwrite` | Also post each answer as handwritten notebook pages |
+| `handwrite` | Put handwritten notebook pages at the top of each answer |
 | `mirror`, `mirror_seconds` | Private chats whose media is copied to Saved Messages (see below) |
 
 ## Handwritten pages
 
 With `"handwrite": true` every answer is also drawn as pages of a squared school notebook
-(`tgsolver/handwrite.py`) and posted as an album under the request, after the rich text
-(decision of 2026-11-04: text and pictures together). The font is Patrick Hand
+(`tgsolver/handwrite.py`), and the pages open the rich message itself, before the text
+(decision of 2026-11-04). A rich message holds at most 10 pictures, drawings included; pages
+that do not fit follow as an album replying to the answer, and if the message with pages
+fails, the answer is sent again without them. The font is Patrick Hand
 (`assets/fonts`, SIL Open Font License), chosen out of ten drawn on the same page. Formulas
 are drawn by matplotlib's mathtext; matrices are laid out cell by cell, and TeX that mathtext
-does not know is rewritten first. Albums hold at most 10 pages, so a longer answer is split.
-Drafts in Saved Messages get the pages too. A drawing or sending error never blocks the answer.
+does not know is rewritten first. Drafts in Saved Messages get the pages too. A drawing or sending error never blocks the answer.
 
 ## Media mirror
 

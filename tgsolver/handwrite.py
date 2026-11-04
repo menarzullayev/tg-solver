@@ -311,7 +311,11 @@ class Writer:
         path = self.figures.get(n)
         if not path or not Path(path).exists():
             return
-        img = plt.imread(str(path))
+        try:
+            img = plt.imread(str(path))
+        except Exception:                   # a broken drawing is left out, the pages still get written
+            FALLBACKS.append(f"image {path}")
+            return
         h_px, w_px = img.shape[:2]
         w = min(RIGHT - LEFT - 2 * CELL, 140.0)
         h = w * h_px / w_px
