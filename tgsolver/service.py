@@ -45,6 +45,7 @@ VERIFY_SCHEMA = {"type": "object", "required": ["verdict", "independent_answer",
     "independent_answer": {"type": "string"}, "issues": {"type": "string"}}}
 MAX_FIGURES = 4
 MAX_RICH_PHOTOS = 10         # pictures one rich message can hold (server limit)
+BOT_SENDER = re.compile(r"\(@\w*bot\)", re.I)   # Telegram requires a bot's username to end in "bot"
 COMMAND = ".solve"            # the owner replies with this to an old message to have it solved
 COMMAND_NEIGHBOUR_SECONDS = 180
 MAX_NOTE_CHARS = 500
@@ -268,7 +269,10 @@ class Service:
                     sid, _ = parse_sender(m.get("sender", ""))
                     parsed = control.parse_command(m.get("text"))
                     is_cmd = sid in self.owners and parsed is not None and parsed[0] in scope
-                    if self.store.add(chat, m, my_id, status="cmd" if is_cmd else "me" if mine else None):
+                    # a bot's post is kept as context but never reaches the model: group bots greet
+                    # everyone who joins and post advertising, which only burned triage calls
+                    status = "cmd" if is_cmd else "me" if mine else "done" if BOT_SENDER.search(m.get("sender", "")) else None
+                    if self.store.add(chat, m, my_id, status=status):
                         log.info("new %s/%s from %s%s", chat, m["id"], m.get("sender"), " (command)" if is_cmd else "")
 
     def cycle(self):
