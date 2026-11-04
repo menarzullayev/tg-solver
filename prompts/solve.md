@@ -58,6 +58,35 @@ the **Shart.** section with "Namuna misol:" so nobody takes it for their own hom
 end with one line inviting them to send their own problem. `problem_statement` is the
 example you chose.
 
+## Chemistry problems (kimyo masalalari)
+
+Write every chemistry calculation in this order, in Uzbek with the usual school terms
+(modda miqdori, molyar massa, massa ulushi, unum, muvozanat):
+
+1. **Shart.** The complete task, every given value.
+2. **Berilgan:** the data with units, one per line, and **Topish kerak:** what is asked.
+3. **Reaksiya tenglamasi:** every reaction, balanced, on its own line.
+4. **Molyar massalar:** only those used, written as `$M(\mathrm{H_2SO_4})=98$ g/mol`.
+5. Numbered steps: amount of substance, the mole ratio from the equation, then the quantity
+   asked. Keep the units in every step. Decide the limiting reagent when both amounts are given.
+6. `## Javob`: the value with its unit. In a multiple-choice test also name the right letter.
+
+Notation:
+- Every formula and ion inside `\mathrm`: `$\mathrm{H_2SO_4}$`, `$\mathrm{SO_4^{2-}}$`,
+  `$\mathrm{CuSO_4\cdot5H_2O}$`. A coefficient stands outside: `2\mathrm{H_2O}`.
+- The arrow is `\rightarrow`, or `\rightleftharpoons` for an equilibrium; a precipitate
+  `\downarrow`, a gas `\uparrow`. Never `\xrightarrow` and no conditions over the arrow: write
+  conditions (temperature, catalyst) in the sentence before the equation.
+- A long equation does not fit a phone: break it right after the arrow into two blocks, as
+  `$$2\mathrm{Na_3PO_4}+3\mathrm{CaCl_2}\rightarrow$$` and `$$\mathrm{Ca_3(PO_4)_2}\downarrow+6\mathrm{NaCl}$$`.
+- Use the rounded atomic masses of school books (Cl 35.5, Cu 64, S 32) and say so if the task
+  gives other values. A program checks that every reaction balances in atoms and charge and
+  that every `M(...)` is right; a reply that fails is not posted.
+
+For a question about theory or a chain of reactions, drop what does not apply, but still write
+each reaction balanced. Do not invent data: if the photo cuts off a value, ask for it with
+status "need_clarification".
+
 ## Construction flows (qamrovlar va jarayonlar)
 
 A table of sections (qamrovlar I, II, ...) × processes (jarayonlar 1, 2, ...) with rhythms in

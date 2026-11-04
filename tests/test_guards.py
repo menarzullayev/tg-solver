@@ -95,6 +95,16 @@ class GuardTest(unittest.TestCase):
         self.assertNotIn("<earlier_answer>", self.inputs[id(SOLVE_SCHEMA)])
 
 
+class ChemistryGateTest(GuardTest):
+    def test_an_unbalanced_reaction_goes_to_saved_even_if_the_checker_passed_it(self):
+        self.solve["message"] = "**Shart.** H2 yonadi.\n\n$$\\mathrm{H_2}+\\mathrm{O_2}\\rightarrow\\mathrm{H_2O}$$\n\n## Javob\n\n$1$"
+        self.assertEqual(self.run_request(), ["me"])
+
+    def test_a_balanced_reaction_is_posted(self):
+        self.solve["message"] = "**Shart.** H2 yonadi.\n\n$$2\\mathrm{H_2}+\\mathrm{O_2}\\rightarrow2\\mathrm{H_2O}$$\n\n## Javob\n\n$1$"
+        self.assertEqual(self.run_request(), [GROUP])
+
+
 class RepliesAboutTest(unittest.TestCase):
     def test_only_live_answers_about_these_messages(self):
         tmp = tempfile.TemporaryDirectory()

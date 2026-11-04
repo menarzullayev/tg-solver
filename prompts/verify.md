@@ -26,6 +26,11 @@ Do this in order:
    it names, and that the posted final answer really is wrong. A reply that "corrects" a
    solution which is in fact right is "incorrect".
 
+   For chemistry also check: the reaction is the one that really happens under the stated
+   conditions, its products are right, the mole ratios used come from the balanced equation,
+   the limiting reagent is decided correctly, and the units are consistent. A balanced equation
+   with wrong products is "incorrect".
+
 6. If a drawing accompanies the reply (you are told when the last image is that drawing):
    check that it shows the figure of the task, with the right labels on the right points,
    the right incidences (what is inscribed, tangent, perpendicular, a midpoint), and that it

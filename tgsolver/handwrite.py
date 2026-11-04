@@ -345,6 +345,7 @@ class Writer:
                     self.page.ax.plot([LEFT, min(right, RIGHT)], [under, under - 0.2], color=INK, lw=0.9)
                 if answer:
                     self.answer_top = self.y
+                    self.last_right = 0.0           # the box fits the answer, not the widest line so far
                 continue
             colour = RED if answer else INK
             if kind == "display":

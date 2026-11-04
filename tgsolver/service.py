@@ -14,7 +14,7 @@ from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from . import control, figure, handwrite, llm, mirror
+from . import chem, control, figure, handwrite, llm, mirror
 import re
 
 from .lint import lint, lint_reply, place_figure, place_figures, split_message
@@ -540,11 +540,15 @@ class Service:
             log.info("%s/%s drawings rejected by the checker: %s", chat, target, bad)
             figs = {n: f for n, f in figs.items() if n not in bad}
 
-        trace.update(verdict=verdict, lint=problems, figures={n: str(p) for n, (p, _) in figs.items()})
+        chem_problems = chem.check(message)         # arithmetic: atoms, charge and molar masses
+        trace.update(verdict=verdict, lint=problems, chem=chem_problems,
+                     figures={n: str(p) for n, (p, _) in figs.items()})
         reason = ""
         # code-level gates: the checker once called a reply "correct" although it openly solved
         # 2y−1 where the photo showed 2y⁻¹ (2026-11-04), so these flags block on their own
-        if solved.get("reading_changed"):
+        if chem_problems:
+            reason = "kimyo tekshiruvi: " + "; ".join(chem_problems[:3])
+        elif solved.get("reading_changed"):
             reason = "shart o'zgartirildi: model rasmdagi yozuvni boshqacha o'qib yechdi"
         elif not verdict.get("statement_matches", True):
             reason = f"shart rasmga mos emas: {verdict['issues']}"
