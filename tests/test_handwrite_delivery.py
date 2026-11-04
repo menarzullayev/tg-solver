@@ -69,7 +69,8 @@ class SendAnswerTest(Base):
         self.assertEqual(self.svc.tg.of("send_album") + self.svc.tg.of("send_file"), [])   # no separate album
 
     def test_several_pages_open_the_message_as_a_carousel(self):
-        self.svc.send_answer("grp", LONG[:1500], reply_to=7)
+        text = "# Uzun\n\n" + "\n\n".join(f"$$x_{{{i}}}=\\dfrac{{{i}}}{{2}}$$" for i in range(40))
+        self.svc.send_answer("grp", text, reply_to=7)
         (rich,) = self.svc.tg.of("send_rich_message")
         self.assertGreater(len(rich["photos"]), 1)
         self.assertTrue(rich["text"].startswith("<tg-slideshow>\n![](tg://photo?id=p1)\n"))
