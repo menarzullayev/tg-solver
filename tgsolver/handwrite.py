@@ -1,0 +1,354 @@
+"""A reply as pages of a squared school notebook, in a handwriting font.
+
+Input is the same Markdown + LaTeX a rich reply uses (headings, paragraphs with $inline$
+maths, $$display$$ blocks, <details>, <table bordered compact>, lists, ![figure](tg://photo)).
+Matplotlib's mathtext draws the formulas; it has no matrices, so pmatrix/vmatrix are laid
+out here cell by cell, and the TeX it does not know is rewritten first (normalize).
+"""
+import math
+import random
+import re
+from pathlib import Path
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from matplotlib import font_manager
+
+FONT = Path(r"C:\Windows\Fonts\Inkfree.ttf")       # prose: looks most like handwriting
+MATH_FONT = Path(r"C:\Windows\Fonts\segoepr.ttf")  # formulas: Ink Free's t reads as + (tg -> +g)
+INK, RED, GRID, MARGIN = "#1d3f8f", "#c62828", "#a9c8e8", "#e57373"
+CELL, W, H = 5.0, 210.0, 297.0               # mm
+LEFT, RIGHT, TOP, BOTTOM = 12.0, 180.0, 10.0, 285.0
+TEXT, MATH, HEAD1, HEAD2 = 14, 15, 18, 16       # pt
+DPI = 150
+SPACE = 1.6                                     # mm between words and boxes on a line
+MM = 25.4 / DPI                                 # mm per pixel
+
+_ready = False
+FALLBACKS = []          # formulas drawn as plain text because mathtext could not parse them
+
+
+def _setup():
+    global _ready
+    if _ready:
+        return
+    for f in (FONT, MATH_FONT):
+        font_manager.fontManager.addfont(str(f))
+    hand = font_manager.FontProperties(fname=str(FONT)).get_name()
+    maths = font_manager.FontProperties(fname=str(MATH_FONT)).get_name()
+    plt.rcParams.update({"mathtext.fontset": "custom", "mathtext.rm": maths, "mathtext.it": maths,
+                         "mathtext.bf": maths, "mathtext.sf": maths, "mathtext.fallback": "stixsans",
+                         "font.family": [hand, "Segoe UI Symbol", "DejaVu Sans"]})
+    _ready = True
+
+
+# ---------- TeX that mathtext does not know ----------
+REWRITE = [
+    (r"\\[dt]?frac", r"\\dfrac"),(r"\\displaystyle|\\textstyle", ""), (r"\\(?:big|Big|bigg|Bigg)[lr]?", ""),
+    (r"\\operatorname\{([^{}]*)\}", r"\\mathrm{\1}"), (r"\\text\{([^{}]*)\}", lambda m: r"\mathrm{" + m.group(1).replace(" ", r"\ ") + "}"),
+    (r"\\ge(?![a-z])", r"\\geq"), (r"\\le(?![a-z])", r"\\leq"), (r"\\ne(?![a-z])", r"\\neq"),
+    (r"\\dots(?![a-z])", r"\\ldots"), (r"\\checkmark", "✓"), (r"\\blacksquare", "■"),
+    (r"\\tg(?![a-z])", r"\\mathrm{tg}"), (r"\\ctg(?![a-z])", r"\\mathrm{ctg}"), (r"\\arctg(?![a-z])", r"\\mathrm{arctg}"),
+    (r"\\left\.|\\right\.", ""), (r"\\,|\\;|\\!|\\:", r"\\ "),
+]
+ONE = r"(\\[a-zA-Z]+|\{[^{}]*\}|[0-9a-zA-Z])"     # one argument: a command, a group or a single character
+
+
+def normalize(tex: str) -> str:
+    for pat, rep in REWRITE:
+        tex = re.sub(pat, rep, tex)
+    tex = re.sub(r"\\sqrt(?![\[{a-zA-Z])\s*" + ONE, r"\\sqrt{\1}", tex)
+    tex = re.sub(r"\\dfrac\s*" + ONE + r"\s*" + ONE, lambda m: r"\dfrac" + "".join(
+        g if g.startswith("{") else "{" + g + "}" for g in m.groups()), tex)
+    # spacing at either end is lost on strip() and would leave a lone "\" that escapes the closing $
+    return re.sub(r"^(?:\s|\\ )+|(?:\s|\\ )+$", "", tex)
+
+
+MATRIX = re.compile(r"\\begin\{(pmatrix|vmatrix|bmatrix|matrix|cases)\}(.*?)\\end\{\1\}", re.S)
+
+
+# ---------- boxes: measured pieces placed on a line ----------
+class Page:
+    def __init__(self, date=""):
+        self.fig = plt.figure(figsize=(W / 25.4, H / 25.4), dpi=DPI)
+        self.ax = self.fig.add_axes([0, 0, 1, 1])
+        self.ax.set_xlim(0, W); self.ax.set_ylim(H, 0); self.ax.axis("off")
+        self.fig.patch.set_facecolor("#fdfcf6")
+        for x in range(0, int(W) + 1, int(CELL)):
+            self.ax.axvline(x, color=GRID, lw=0.45, zorder=0)
+        for y in range(0, int(H) + 1, int(CELL)):
+            self.ax.axhline(y, color=GRID, lw=0.45, zorder=0)
+        self.ax.axvline(RIGHT + 3, color=MARGIN, lw=1.1, zorder=1)
+        if date:
+            self.ax.text(RIGHT - 1, TOP - 2, date, fontsize=12, color=INK, ha="right", va="baseline")
+        self.renderer = self.fig.canvas.get_renderer()
+
+    def measure(self, s, size):
+        t = self.ax.text(0, 0, s, fontsize=size)
+        bb = t.get_window_extent(self.renderer)
+        t.remove()
+        return bb.width * MM, bb.height * MM
+
+
+class Text:
+    def __init__(self, page, s, size, colour=INK):
+        self.s, self.size, self.colour = s, size, colour
+        try:
+            self.w, self.h = page.measure(s, size)
+        except Exception:                            # a formula mathtext still cannot parse: show it plainly
+            FALLBACKS.append(s)
+            self.s = s.replace("$", "")
+            self.w, self.h = page.measure(self.s, size)
+
+    def draw(self, page, x, cy, rnd):
+        page.ax.text(x, cy, self.s, fontsize=self.size, color=self.colour, ha="left", va="center",
+                     rotation=rnd.uniform(-0.4, 0.4), rotation_mode="anchor", zorder=3)
+
+
+class Matrix:
+    def __init__(self, page, kind, body, size, colour=INK):
+        self.kind, self.size, self.colour = kind, size, colour
+        rows = [r for r in re.split(r"\\\\", body) if r.strip()]
+        self.cells = [[Text(page, f"${normalize(c)}$" if c.strip() else " ", size, colour) for c in r.split("&")]
+                      for r in rows]
+        n = max(len(r) for r in self.cells)
+        self.colw = [max((r[j].w for r in self.cells if j < len(r)), default=0) for j in range(n)]
+        self.rowh = max(max(c.h for c in r) for r in self.cells) + 1.6
+        self.pad, self.gap = 2.2, 3.0
+        self.w = sum(self.colw) + self.gap * (n - 1) + 2 * self.pad
+        self.h = self.rowh * len(self.cells) + 1.0
+
+    def draw(self, page, x, cy, rnd):
+        top, bot = cy - self.h / 2, cy + self.h / 2
+        ax, kw = page.ax, dict(color=self.colour, lw=1.0, zorder=3)
+        if self.kind == "vmatrix":
+            ax.plot([x + 0.4, x + 0.4], [top, bot], **kw)
+            ax.plot([x + self.w - 0.4, x + self.w - 0.4], [top, bot], **kw)
+        elif self.kind in ("pmatrix", "bmatrix"):
+            ys = [top + (bot - top) * i / 20 for i in range(21)]
+            bow = lambda y: 1.4 * (1 - ((2 * (y - top) / (bot - top)) - 1) ** 2)
+            if self.kind == "pmatrix":
+                ax.plot([x + 1.6 - bow(y) for y in ys], ys, **kw)
+                ax.plot([x + self.w - 1.6 + bow(y) for y in ys], ys, **kw)
+            else:
+                for edge, d in ((x + 0.4, 1.2), (x + self.w - 0.4, -1.2)):
+                    ax.plot([edge + d, edge, edge, edge + d], [top, top, bot, bot], **kw)
+        elif self.kind == "cases":
+            ax.text(x, cy, "{", fontsize=self.size * len(self.cells) * 0.9, color=self.colour, va="center")
+        for i, row in enumerate(self.cells):
+            yy = top + 0.5 + self.rowh * (i + 0.5)
+            xx = x + self.pad
+            for j, c in enumerate(row):
+                off = (self.colw[j] - c.w) / 2 if self.kind != "cases" else 0
+                c.draw(page, xx + off, yy, rnd)
+                xx += self.colw[j] + self.gap
+
+
+def math_boxes(page, tex, size, colour=INK):
+    """A formula as boxes: matrices drawn by hand, everything between them by mathtext."""
+    out, pos = [], 0
+    for m in MATRIX.finditer(tex):
+        seg = normalize(tex[pos:m.start()])
+        if seg:
+            out.append(Text(page, f"${seg}$", size, colour))
+        out.append(Matrix(page, m.group(1), m.group(2), size, colour))
+        pos = m.end()
+    seg = normalize(tex[pos:])
+    if seg:
+        out.append(Text(page, f"${seg}$", size, colour))
+    return out
+
+
+INLINE = re.compile(r"(?<!\$)\$(?!\$)([^$\n]+?)\$(?!\$)")
+
+
+def inline_boxes(page, text, size, colour=INK):
+    """Words and inline formulas of a paragraph, each a box to be wrapped."""
+    out = []
+    pos = 0
+    text = re.sub(r"\*\*|__|`", "", text)
+    for m in INLINE.finditer(text):
+        out += [Text(page, w, size, colour) for w in text[pos:m.start()].split()]
+        out += math_boxes(page, m.group(1), size, colour)
+        pos = m.end()
+    out += [Text(page, w, size, colour) for w in text[pos:].split()]
+    return out
+
+
+# ---------- the document ----------
+def blocks(markdown):
+    """(kind, payload) blocks from the reply's Markdown."""
+    text = re.sub(r"</?details>|\{\{figure(?:\s+\d)?\}\}", "", markdown)
+    text = re.sub(r"<summary>(.*?)</summary>", r"### \1", text)
+    out = []
+    for raw in re.split(r"\n\s*\n", text):
+        b = raw.strip()
+        if not b:
+            continue
+        if b.startswith("<table"):
+            rows = [[re.sub(r"<[^>]+>", "", c).strip() for c in re.findall(r"<t[hd]>(.*?)</t[hd]>", r)]
+                    for r in re.findall(r"<tr>(.*?)</tr>", b)]
+            out.append(("table", rows))
+            continue
+        img = re.fullmatch(r"!\[([^\]]*)\]\(tg://photo\?id=[fp](\d+)\)", b)
+        if img:
+            out.append(("image", int(img.group(2))))
+            continue
+        for line in b.splitlines() if not b.startswith("$$") else [b]:
+            line = line.rstrip()
+            if not line or re.fullmatch(r"\s*(?:-{3,}|\*{3,}|_{3,})\s*", line):   # empty, or a --- rule
+                continue
+            h = re.match(r"(#{1,3})\s+(.*)", line)
+            d = re.fullmatch(r"\$\$(.+?)\$\$", line.strip(), re.S)
+            if h:
+                out.append(("head%d" % len(h.group(1)), h.group(2).strip()))
+            elif d:
+                out.append(("display", d.group(1)))
+            else:
+                line = re.sub(r"^\s*[-*]\s+", "• ", line)
+                out.append(("para", line))
+    return out
+
+
+class Writer:
+    def __init__(self, out_stem, date="", figures=None, seed=1):
+        _setup()
+        self.out_stem, self.date, self.figures = Path(out_stem), date, figures or {}
+        self.rnd = random.Random(seed)
+        self.pages, self.page, self.y = [], None, 0.0
+        self.answer_top = None
+        self.new_page()
+
+    def new_page(self):
+        if self.page:
+            self.finish_page()
+        self.page = Page(self.date if not self.pages else "")
+        self.y = TOP + CELL
+
+    def finish_page(self):
+        self.close_answer()
+        path = self.out_stem.with_name(f"{self.out_stem.name}_{len(self.pages) + 1}.png")
+        self.page.fig.savefig(path, dpi=DPI, facecolor=self.page.fig.get_facecolor())
+        plt.close(self.page.fig)
+        self.pages.append(path)
+
+    def room(self, h):
+        if self.y + h > BOTTOM:
+            self.new_page()
+
+    def line(self, boxes, indent=0.0, min_rows=2):
+        """Place boxes on as many lines as needed, each line a whole number of grid rows."""
+        if not boxes:
+            return
+        space = SPACE
+        width = RIGHT - LEFT - indent
+        rows, cur, w = [], [], 0.0
+        for b in boxes:
+            if cur and w + space + b.w > width:
+                rows.append(cur)
+                cur, w = [], 0.0
+            cur.append(b)
+            w += (space if len(cur) > 1 else 0) + b.w
+        rows.append(cur)
+        for r in rows:
+            h = max(b.h for b in r)
+            n = max(min_rows, math.ceil((h + 2.0) / CELL))
+            self.room(n * CELL)
+            cy = self.y + n * CELL / 2 + (0.8 if n == min_rows else 0)
+            x = LEFT + indent + self.rnd.uniform(-0.5, 0.5)
+            for b in r:
+                b.draw(self.page, x, cy, self.rnd)
+                x += b.w + space
+            self.y += n * CELL
+            self.last_right = max(getattr(self, "last_right", 0), x)
+
+    def close_answer(self):
+        if self.answer_top is not None and self.page:
+            right = min(RIGHT, getattr(self, "last_right", RIGHT))
+            self.page.ax.add_patch(plt.Rectangle((LEFT - 2, self.answer_top), right - LEFT + 3,
+                                                 self.y - self.answer_top, fill=False, ec=RED, lw=1.2, zorder=3))
+        self.answer_top = None
+
+    def display(self, tex, colour):
+        size = MATH
+        while True:
+            boxes = math_boxes(self.page, tex, size, colour)
+            total = sum(b.w for b in boxes) + SPACE * (len(boxes) - 1)
+            if total <= RIGHT - LEFT - CELL or size <= 10:
+                break
+            size -= 1
+        self.line(boxes, indent=CELL)
+
+    def table(self, rows, colour):
+        cells = [[Text(self.page, c, TEXT - 1, colour) for c in r] for r in rows]
+        n = max(len(r) for r in cells)
+        colw = [max(r[j].w for r in cells if j < len(r)) + 4 for j in range(n)]
+        rowh = max(2, math.ceil((max(c.h for r in cells for c in r) + 2) / CELL)) * CELL
+        self.room(rowh * len(cells) + CELL)
+        x0, y0 = LEFT + CELL, self.y + CELL / 2
+        ax = self.page.ax
+        for i, r in enumerate(cells):
+            x = x0
+            for j, c in enumerate(r):
+                c.draw(self.page, x + 2, y0 + rowh * (i + 0.5), self.rnd)
+                x += colw[j]
+        total = sum(colw)
+        for i in range(len(cells) + 1):
+            ax.plot([x0, x0 + total], [y0 + rowh * i] * 2, color=colour, lw=0.9, zorder=3)
+        x = x0
+        for j in range(n + 1):
+            ax.plot([x, x], [y0, y0 + rowh * len(cells)], color=colour, lw=0.9, zorder=3)
+            x += colw[j] if j < n else 0
+        self.y = y0 + rowh * len(cells) + CELL / 2
+
+    def image(self, n):
+        path = self.figures.get(n)
+        if not path or not Path(path).exists():
+            return
+        img = plt.imread(str(path))
+        h_px, w_px = img.shape[:2]
+        w = min(RIGHT - LEFT - 2 * CELL, 140.0)
+        h = w * h_px / w_px
+        if h > 120:
+            h, w = 120.0, 120.0 * w_px / h_px
+        self.room(h + CELL)
+        x0 = LEFT + CELL
+        self.page.ax.imshow(img, extent=(x0, x0 + w, self.y + h, self.y), zorder=2)
+        self.y += math.ceil((h + 2) / CELL) * CELL
+
+    def write(self, markdown):
+        answer = False
+        for kind, payload in blocks(markdown):
+            if kind.startswith("head"):
+                self.close_answer()
+                answer = payload.lower().startswith("javob")
+                size = {"head1": HEAD1, "head2": HEAD2}.get(kind, TEXT + 1)
+                if self.y > TOP + 2 * CELL:
+                    self.y += CELL if kind != "head3" else 0
+                boxes = inline_boxes(self.page, payload, size)
+                self.room(3 * CELL)
+                top = self.y
+                self.line(boxes)
+                if kind != "head3":
+                    right = LEFT + sum(b.w for b in boxes) + SPACE * (len(boxes) - 1)
+                    self.page.ax.plot([LEFT, min(right, RIGHT)], [self.y - 0.6, self.y - 0.8], color=INK, lw=0.9)
+                if answer:
+                    self.answer_top = self.y
+                continue
+            colour = RED if answer else INK
+            if kind == "display":
+                self.display(payload, colour)
+            elif kind == "para":
+                self.line(inline_boxes(self.page, payload, TEXT, colour))
+            elif kind == "table":
+                self.table(payload, colour)
+            elif kind == "image":
+                self.image(payload)
+        self.finish_page()
+        return self.pages
+
+
+def render(markdown, out_stem, date="", figures=None, seed=1):
+    """Write the reply as notebook pages; return the PNG paths, one per page."""
+    return Writer(out_stem, date, figures, seed).write(markdown)
