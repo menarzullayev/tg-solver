@@ -14,7 +14,7 @@ from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from . import control, figure, llm, mirror
+from . import control, figure, handwrite, llm, mirror
 import re
 
 from .lint import lint, lint_reply, place_figure, place_figures, split_message
@@ -171,6 +171,40 @@ class Service:
                                                             "(YOL_OQI, YOL, TROTUAR), 1 birlik = 1 m"})
                 log.info("%s: sent DXF %s: %s", chat, dxf.name, str(res)[:120])
 
+    def send_handwritten(self, chat, text, photos=None, reply_to=None):
+        """After an answer: the same solution as handwritten notebook pages, as an album under the
+        request (decision of 2026-11-04: rich text and pictures together). It never blocks the answer."""
+        if not self.cfg.get("handwrite"):
+            return 0
+        try:
+            stem = self.data / "handwrite" / f"{str(chat).lstrip('@-')}_{reply_to or 0}_{int(time.time())}"
+            stem.parent.mkdir(exist_ok=True)
+            pages = handwrite.render(text, stem, date=datetime.now().strftime("%d.%m.%Y"),
+                                     figures=photos or {}, seed=int(reply_to or 0) % 97)
+        except Exception as e:
+            log.warning("%s/%s: no handwritten pages: %s", chat, reply_to, e)
+            return 0
+        sent = 0
+        for k in range(0, len(pages), 10):                 # Telegram puts at most 10 pictures in an album
+            chunk = pages[k:k + 10]
+            args = {"chat_id": chat, "caption": f"Daftar ko'rinishida ({len(pages)} bet)" if k == 0 else ""}
+            if reply_to:
+                args["topic_id"] = reply_to                # the server sends it as a reply to this message
+            try:
+                if len(chunk) == 1:
+                    res = self.tg.call("send_file", {**args, "file_path": str(chunk[0])}, timeout=300)
+                else:
+                    res = self.tg.call("send_album", {**args, "file_paths": [str(p) for p in chunk]}, timeout=300)
+            except McpError as e:
+                log.warning("%s/%s: handwritten pages not sent: %s", chat, reply_to, e)
+                break
+            if not str(res).startswith(("File sent", "Album sent")):   # failures come back as plain text
+                log.warning("%s/%s: handwritten pages not sent: %s", chat, reply_to, str(res)[:200])
+                break
+            sent += len(chunk)
+        log.info("%s/%s: sent %s of %s handwritten pages", chat, reply_to, sent, len(pages))
+        return sent
+
     def draft(self, chat, msg_id, reason, text, photo=None, batch_ids=(), photos=None):
         link = f"https://t.me/{chat}/{msg_id}" if not str(chat).lstrip("-").isdigit() else f"{chat}/{msg_id}"
         sent = self.send(self.me,
@@ -180,6 +214,7 @@ class Service:
         self.store.record_sent(self.me, sent, "draft", chat, msg_id, batch_ids or [msg_id], text,
                                figures_text(photos, photo))
         self.send_files(self.me, photos)
+        self.send_handwritten(self.me, text, photos, reply_to=sent[0] if sent else None)
 
     # ---------- polling ----------
     def poll(self):
@@ -301,6 +336,7 @@ class Service:
         photos = {n: p for n, p in figures_of(d["figure"]).items() if Path(p).exists()}
         sent = self.send(chat, d["text"], reply_to=target, photos=photos)
         self.store.record_sent(chat, sent, "reply", chat, target, ids, d["text"], figures_text(photos))
+        self.send_handwritten(chat, d["text"], photos, reply_to=target)
         self.store.finish(chat, 0, ids, "replied", "sent from a draft on command", d["text"])
         return f"Guruhga yuborildi: https://t.me/{chat}/{target}"
 
@@ -498,6 +534,7 @@ class Service:
         sent = self.send(chat, message, reply_to=target, photos=photos)
         self.store.record_sent(chat, sent, "reply", chat, target, ids, message, figures_text(photos))
         self.send_files(chat, photos)
+        self.send_handwritten(chat, message, photos, reply_to=target)
         return done("replied", f"confidence={solved['confidence']}", message)
 
     def replay(self, chat, ids):

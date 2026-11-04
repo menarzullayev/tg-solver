@@ -15,12 +15,13 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib import font_manager
 
-FONT = Path(r"C:\Windows\Fonts\Inkfree.ttf")       # prose: looks most like handwriting
-MATH_FONT = Path(r"C:\Windows\Fonts\segoepr.ttf")  # formulas: Ink Free's t reads as + (tg -> +g)
+# Patrick Hand (SIL OFL, assets/fonts) for prose and formulas alike: chosen on 2026-11-04 out of
+# ten fonts drawn on the same page. Ink Free was dropped because its t reads as + (tg -> +g).
+FONT = MATH_FONT = Path(__file__).resolve().parent.parent / "assets" / "fonts" / "PatrickHand-Regular.ttf"
 INK, RED, GRID, MARGIN = "#1d3f8f", "#c62828", "#a9c8e8", "#e57373"
 CELL, W, H = 5.0, 210.0, 297.0               # mm
 LEFT, RIGHT, TOP, BOTTOM = 12.0, 180.0, 10.0, 285.0
-TEXT, MATH, HEAD1, HEAD2 = 14, 15, 18, 16       # pt
+TEXT, MATH, HEAD1, HEAD2 = 20, 21, 26, 23       # pt; Patrick Hand is narrow, so larger than usual
 DPI = 150
 SPACE = 1.6                                     # mm between words and boxes on a line
 MM = 25.4 / DPI                                 # mm per pixel
@@ -33,7 +34,7 @@ def _setup():
     global _ready
     if _ready:
         return
-    for f in (FONT, MATH_FONT):
+    for f in {FONT, MATH_FONT}:
         font_manager.fontManager.addfont(str(f))
     hand = font_manager.FontProperties(fname=str(FONT)).get_name()
     maths = font_manager.FontProperties(fname=str(MATH_FONT)).get_name()
@@ -81,7 +82,7 @@ class Page:
             self.ax.axhline(y, color=GRID, lw=0.45, zorder=0)
         self.ax.axvline(RIGHT + 3, color=MARGIN, lw=1.1, zorder=1)
         if date:
-            self.ax.text(RIGHT - 1, TOP - 2, date, fontsize=12, color=INK, ha="right", va="baseline")
+            self.ax.text(RIGHT - 1, TOP - 2, date, fontsize=16, color=INK, ha="right", va="baseline")
         self.renderer = self.fig.canvas.get_renderer()
 
     def measure(self, s, size):
@@ -100,6 +101,9 @@ class Text:
             FALLBACKS.append(s)
             self.s = s.replace("$", "")
             self.w, self.h = page.measure(self.s, size)
+        if "$" not in self.s:
+            # plain words: one height for the font, so a word with g or y does not make its line taller
+            self.h = page.measure("Ag", size)[1]
 
     def draw(self, page, x, cy, rnd):
         page.ax.text(x, cy, self.s, fontsize=self.size, color=self.colour, ha="left", va="center",
@@ -262,6 +266,7 @@ class Writer:
                 x += b.w + space
             self.y += n * CELL
             self.last_right = max(getattr(self, "last_right", 0), x)
+            self.last_bottom = cy + h / 2              # where the ink of this line ends
 
     def close_answer(self):
         if self.answer_top is not None and self.page:
@@ -332,7 +337,8 @@ class Writer:
                 self.line(boxes)
                 if kind != "head3":
                     right = LEFT + sum(b.w for b in boxes) + SPACE * (len(boxes) - 1)
-                    self.page.ax.plot([LEFT, min(right, RIGHT)], [self.y - 0.6, self.y - 0.8], color=INK, lw=0.9)
+                    under = min(self.last_bottom + 0.4, self.y - 0.4)     # just under the letters
+                    self.page.ax.plot([LEFT, min(right, RIGHT)], [under, under - 0.2], color=INK, lw=0.9)
                 if answer:
                     self.answer_top = self.y
                 continue
@@ -341,6 +347,8 @@ class Writer:
                 self.display(payload, colour)
             elif kind == "para":
                 self.line(inline_boxes(self.page, payload, TEXT, colour))
+                if not payload.startswith("• "):
+                    self.y += CELL                     # one empty row after a paragraph, not inside a list
             elif kind == "table":
                 self.table(payload, colour)
             elif kind == "image":

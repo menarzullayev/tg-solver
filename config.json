@@ -10,6 +10,7 @@
     {"server": "telegram-chigwell-menarzullayev", "chat": 8333682330, "user_id": 8333682330, "label": "Sevinch"}
   ],
   "mirror_seconds": 20,
+  "handwrite": true,
   "data_dir": "~/.tg-solver",
   "poll_seconds": 15,
   "settle_seconds": 45,
