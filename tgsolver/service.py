@@ -28,14 +28,18 @@ TRIAGE_SCHEMA = {"type": "object", "required": ["kind", "reason", "reply_to_id",
     "kind": {"type": "string", "enum": ["task", "check", "none"]}, "reason": {"type": "string"},
     "reply_to_id": {"type": "integer"}, "summary": {"type": "string"}}}
 SOLVE_SCHEMA = {"type": "object",
-                "required": ["status", "problem_statement", "final_answer", "message", "confidence", "figures"],
+                "required": ["status", "problem_statement", "final_answer", "message", "confidence", "figures",
+                             "reading_changed"],
                 "properties": {
+                    "reading_changed": {"type": "boolean"},
                     "figures": {"type": "array", "items": figure.FIGURE_SCHEMA},
                     "status": {"type": "string", "enum": ["solved", "solution_is_correct", "need_clarification", "cannot_solve"]},
                     "problem_statement": {"type": "string"}, "final_answer": {"type": "string"},
                     "message": {"type": "string"}, "confidence": {"type": "number"}}}
-VERIFY_SCHEMA = {"type": "object", "required": ["verdict", "independent_answer", "issues", "figure_ok", "bad_figures"],
+VERIFY_SCHEMA = {"type": "object", "required": ["verdict", "independent_answer", "issues", "figure_ok", "bad_figures",
+                                            "statement_matches", "contradicts_earlier"],
                  "properties": {
+    "statement_matches": {"type": "boolean"}, "contradicts_earlier": {"type": "boolean"},
     "figure_ok": {"type": "boolean"}, "bad_figures": {"type": "array", "items": {"type": "integer"}},
     "verdict": {"type": "string", "enum": ["correct", "incorrect", "unsure"]},
     "independent_answer": {"type": "string"}, "issues": {"type": "string"}}}
@@ -406,6 +410,12 @@ class Service:
         images = [(r["id"], self.download(chat, r["id"])) for r in photo_rows[-cfg["max_images"]:]]
         paths = [p for _, p in images]
         chat_text = self.chat_text(context, batch, images)
+        # answers already posted about the same photos or messages: a new reply must not contradict them
+        earlier = self.store.replies_about(chat, [i for i, _ in images] + ids)
+        earlier_text = ("\n\nAnswers the group owner's account already posted about this same material:"
+                        + "".join(f"\n<earlier_answer>\n{t[:6000]}\n</earlier_answer>" for t in earlier[-3:])
+                        if earlier else "")
+        trace["earlier_answers"] = len(earlier)
         models, timeouts = cfg["models"], cfg["timeouts"]
 
         triage = llm.run(models["triage"], prompt("triage"),
@@ -422,7 +432,7 @@ class Service:
 
         solved = llm.run(models["solve"], prompt("solve").replace("{format}", self.fmt),
                          f"{chat_text}\n\nMode: {triage['kind']} (applies to the NEW messages). "
-                         f"Rough hint from triage, possibly wrong: {triage['summary']}{note}",
+                         f"Rough hint from triage, possibly wrong: {triage['summary']}{note}{earlier_text}",
                          SOLVE_SCHEMA, paths, timeouts["solve"])
         message = solved["message"]
         trace["solved"] = {k: v for k, v in solved.items() if k != "message"}
@@ -448,7 +458,7 @@ class Service:
             problems = lint_reply(message)
 
         verdict = llm.run(models["verify"], prompt("verify"),
-                          f"{chat_text}{note}\n\nMode: {triage['kind']}\n<solution>\nTask as read: {solved['problem_statement']}\n"
+                          f"{chat_text}{note}{earlier_text}\n\nMode: {triage['kind']}\n<solution>\nTask as read: {solved['problem_statement']}\n"
                           f"Final answer: {solved['final_answer']}\n\n{message}\n</solution>\n\n"
                           + (f"The LAST {len(figs)} image(s) are the drawings that will be posted with the reply, "
                              f"in order: drawing 1{''.join(f', {n}' for n in list(figs)[1:])}." if figs
@@ -461,7 +471,15 @@ class Service:
 
         trace.update(verdict=verdict, lint=problems, figures={n: str(p) for n, (p, _) in figs.items()})
         reason = ""
-        if verdict["verdict"] != "correct":
+        # code-level gates: the checker once called a reply "correct" although it openly solved
+        # 2y−1 where the photo showed 2y⁻¹ (2026-11-04), so these flags block on their own
+        if solved.get("reading_changed"):
+            reason = "shart o'zgartirildi: model rasmdagi yozuvni boshqacha o'qib yechdi"
+        elif not verdict.get("statement_matches", True):
+            reason = f"shart rasmga mos emas: {verdict['issues']}"
+        elif earlier and not forced and verdict.get("contradicts_earlier"):
+            reason = f"guruhdagi oldingi javobga zid: {verdict['issues']}"
+        elif verdict["verdict"] != "correct":
             reason = f"tekshiruv: {verdict['verdict']}. {verdict['issues']} (tekshiruvchi javobi: {verdict['independent_answer']})"
         elif solved["confidence"] < self.rt.min_confidence:
             reason = f"ishonch past: {solved['confidence']} (chegara {self.rt.min_confidence})"

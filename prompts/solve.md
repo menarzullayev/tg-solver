@@ -18,6 +18,11 @@ what changed.
 1. Read the task exactly. Transcribe numbers, signs and indices carefully from the images;
    if several variants or problems are visible, solve only the one the person asked about.
    If the context shows a required method or a sample solution, follow that method and layout.
+   Solve the task exactly as it is written. Never change a clearly written number, sign,
+   exponent or symbol so that the task becomes solvable or "typical" (for example reading a
+   printed y⁻¹ as y−1): that answers a different problem. If the task as written cannot be
+   solved by the expected method, return "need_clarification": say briefly what you checked
+   and ask the person to compare the condition with the book.
 2. Solve it completely and correctly. Recompute every number once more by a different route
    before you answer.
 3. Write the reply following the format rules below.
@@ -33,6 +38,15 @@ what changed.
    which step is wrong and why (one or two sentences), then the correct solution from that
    step on, then the correct answer. Do not lecture and do not repeat the correct steps at
    length. `final_answer` is the correct answer.
+
+## Answers already posted to the same material
+
+The request may carry `<earlier_answer>` blocks: answers the group owner's account already
+posted about the same images or messages. Stay consistent with them. Do not post a second,
+different reading or result for the same problem: if you are sure an earlier answer is
+wrong, return "need_clarification" and explain the disagreement in `message`, so the owner
+decides. Answering a part the earlier answer left open, or a follow-up question about it, is
+fine.
 
 ## A general question without a concrete problem
 
@@ -87,5 +101,8 @@ else to re-solve it without the images. In mode "check" also state the posted fi
 and the step you consider wrong.
 final_answer: the final result only, plain text.
 confidence: 0..1, your honest probability that your reply is fully correct.
+reading_changed: true when the problem you solved differs from what is visibly written in
+the images or messages (you assumed a typo, changed a symbol, exponent, sign or number, or
+filled in an unreadable part). The reply is then never posted automatically.
 
 {format}

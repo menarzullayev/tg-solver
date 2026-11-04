@@ -42,5 +42,14 @@ verdict:
 - "incorrect": any mismatch. List each one in `issues`.
 - "unsure": you cannot read the task reliably or cannot verify it.
 
+statement_matches: false when the reply solves a problem that differs from what is visibly
+  written in the images or messages: a changed or "corrected" symbol, exponent, sign or
+  number, even when the reply says openly that it assumed a typo. A clearly written task
+  must be solved as written.
+contradicts_earlier: true when the request carries `<earlier_answer>` blocks and the reply
+  reads the same task differently or gives a different result than one of them. Answering
+  a part an earlier answer left open, or agreeing with it, is not a contradiction. false
+  when there are no earlier answers.
+
 independent_answer: your own final answer, plain text.
 issues: empty string when correct; otherwise what is wrong and where.

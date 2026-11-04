@@ -1,0 +1,117 @@
+"""Gates that keep a reply out of the group (decision of 2026-11-04).
+
+Case: a photo showed (x+y)dy+(2x+2y⁻¹)dx=0. The first reply said it has no simple integrating
+factor; a follow-up request got a second reply that silently read 2y−1 and solved another
+equation, and the checker called it "correct". Now a changed reading, a statement that does
+not match the photo, or a contradiction with an answer already posted goes to Saved Messages.
+"""
+import json
+import tempfile
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest import mock
+
+from tgsolver import service
+from tgsolver.service import SOLVE_SCHEMA, TRIAGE_SCHEMA, VERIFY_SCHEMA, Service
+
+ROOT = Path(__file__).resolve().parent.parent
+GROUP, ME, HER = "grp", 1808327630, 8615538871
+GOOD = "**Shart.** $2+2$ ni hisoblang.\n\n## Javob\n\n$4$"
+
+
+class FakeTg:
+    def __init__(self):
+        self.calls = []
+
+    def call(self, tool, args, timeout=120):
+        self.calls.append((tool, args))
+        return {"sent": True, "message_id": 900 + len(self.calls), "blocks": []}
+
+    def close(self):
+        pass
+
+    def chats(self):
+        return [a["chat_id"] for t, a in self.calls if t == "send_rich_message"]
+
+
+def now_iso(offset=0):
+    return datetime.fromtimestamp(datetime.now().timestamp() + offset, timezone.utc).isoformat()
+
+
+class GuardTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        cfg = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
+        cfg.update(data_dir=tmp.name, chats=[GROUP], live=True, mirror=[])
+        self.svc = Service(cfg)
+        self.addCleanup(self.svc.store.db.close)
+        self.svc.tg = FakeTg()
+        self.svc.download = lambda chat, mid: Path(tmp.name) / f"{mid}.jpg"
+        self.inputs = {}
+        self.solve = {"status": "solved", "problem_statement": "2+2", "final_answer": "4", "message": GOOD,
+                      "confidence": 0.9, "figures": [], "reading_changed": False}
+        self.verify = {"verdict": "correct", "independent_answer": "4", "issues": "", "figure_ok": True,
+                       "bad_figures": [], "statement_matches": True, "contradicts_earlier": False}
+
+    def fake_run(self, model, system, user, schema, images=(), timeout=0):
+        if schema is TRIAGE_SCHEMA:
+            return {"kind": "task", "reason": "", "reply_to_id": 11, "summary": "2+2"}
+        self.inputs[id(schema)] = user
+        return dict(self.solve if schema is SOLVE_SCHEMA else self.verify)
+
+    def run_request(self):
+        st = self.svc.store
+        st.add(GROUP, {"id": 10, "sender": f"G [id={HER}]", "date": now_iso(-60), "text": "", "media": "photo"}, ME)
+        st.add(GROUP, {"id": 11, "sender": f"G [id={HER}]", "date": now_iso(), "text": "8 misolga yordam"}, ME)
+        batch = st.rows(GROUP, [11])
+        with mock.patch.object(service.llm, "run", self.fake_run):
+            self.svc.process(batch)
+        return self.svc.tg.chats()
+
+    def test_a_checked_answer_still_reaches_the_group(self):
+        self.assertEqual(self.run_request(), [GROUP])
+
+    def test_a_changed_reading_goes_to_saved(self):
+        self.solve["reading_changed"] = True               # "y⁻¹ looks like a typo, read as y−1"
+        self.assertEqual(self.run_request(), ["me"])
+
+    def test_a_statement_that_does_not_match_the_photo_goes_to_saved(self):
+        self.verify["statement_matches"] = False           # even though the checker said "correct"
+        self.assertEqual(self.run_request(), ["me"])
+
+    def test_a_reply_contradicting_an_earlier_answer_goes_to_saved(self):
+        self.svc.store.record_sent(GROUP, [800], "reply", GROUP, 10, [9, 10], "8) μ yo'q, shartni tekshiring")
+        self.verify["contradicts_earlier"] = True
+        self.assertEqual(self.run_request(), ["me"])
+        # the earlier answer was shown to both the solver and the checker
+        for schema in (SOLVE_SCHEMA, VERIFY_SCHEMA):
+            self.assertIn("<earlier_answer>\n8) μ yo'q", self.inputs[id(schema)])
+
+    def test_the_contradiction_flag_alone_means_nothing_without_an_earlier_answer(self):
+        self.verify["contradicts_earlier"] = True
+        self.assertEqual(self.run_request(), [GROUP])
+        self.assertNotIn("<earlier_answer>", self.inputs[id(SOLVE_SCHEMA)])
+
+
+class RepliesAboutTest(unittest.TestCase):
+    def test_only_live_answers_about_these_messages(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)                    # runs after the database is closed
+        st = service.Store(Path(tmp.name) / "t.db")
+        self.addCleanup(st.db.close)
+        if True:
+            st.record_sent("g", [1, 2], "reply", "g", 10, [9, 10], "two-part answer")
+            st.record_sent("g", [3], "reply", "g", 20, [20], "other task")
+            st.record_sent("g", [4], "reply", "g", 30, [10], "deleted answer")
+            st.record_sent("me", [5], "draft", "g", 10, [10], "a draft is not posted")
+            st.record_sent("h", [6], "reply", "h", 10, [10], "another chat")
+            st.mark_deleted("g", 4)
+            self.assertEqual(st.replies_about("g", [10]), ["two-part answer"])   # once, not per part
+            self.assertEqual(st.replies_about("g", [9]), ["two-part answer"])    # any id of the request
+            self.assertEqual(st.replies_about("g", [99]), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

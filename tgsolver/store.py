@@ -82,6 +82,18 @@ class Store:
         return self.db.execute("SELECT * FROM sent WHERE chat=? AND first_id=? AND kind=? AND deleted=0 ORDER BY msg_id",
                                (chat, row["first_id"], kind)).fetchall()
 
+    def replies_about(self, chat, msg_ids):
+        """Texts of the answers still posted in `chat` whose request included any of `msg_ids`.
+        An answer counts as gone when its first part was deleted."""
+        want = {int(i) for i in msg_ids}
+        out = []
+        for r in self.db.execute("SELECT batch_ids, target_id, text FROM sent WHERE chat=? AND kind='reply' "
+                                 "AND deleted=0 AND msg_id=first_id ORDER BY first_id", (chat,)):
+            asked = {int(i) for i in (r["batch_ids"] or "").split(",") if i.strip().isdigit()}
+            if (asked | {r["target_id"]}) & want:
+                out.append(r["text"])
+        return out
+
     def mark_deleted(self, chat, msg_id):
         self.db.execute("UPDATE sent SET deleted=1 WHERE chat=? AND msg_id=?", (chat, msg_id))
         self.db.commit()
