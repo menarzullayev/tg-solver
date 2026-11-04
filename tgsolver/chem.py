@@ -19,7 +19,8 @@ MASS = {
     "Rh": 102.906, "Os": 190.23, "Ir": 192.217,
 }
 ARROW = re.compile(r"\\(?:long)?(?:rightarrow|rightleftharpoons|to)(?![a-zA-Z])|→|⇌|⟶")
-MOLAR_TOLERANCE = 0.6       # books round: Cl 35.5, Cu 64, S 32
+MOLAR_TOLERANCE = 0.6
+BOOK_MASS = {k: round(v) for k, v in MASS.items()} | {"Cl": 35.5}   # school books: Cu 64, S 32, Cl 35.5
 
 
 class Unparsed(ValueError):
@@ -170,9 +171,9 @@ def balance_problem(tex):
     return None
 
 
-def molar_mass(formula):
+def molar_mass(formula, table=MASS):
     atoms, _ = _species(_clean(formula))
-    return sum(MASS[k] * float(v) for k, v in atoms.items())
+    return sum(table[k] * float(v) for k, v in atoms.items())
 
 
 def _formulas(text):
@@ -229,8 +230,9 @@ def check(message):
         got = float(value.group(1).replace("{,}", ".").replace(",", "."))
         try:
             real = molar_mass(formula)
+            book = molar_mass(formula, BOOK_MASS)
         except (Unparsed, ValueError):
             continue
-        if abs(real - got) > MOLAR_TOLERANCE:
+        if min(abs(real - got), abs(book - got)) > MOLAR_TOLERANCE:   # either the exact or the school value
             problems.append(f"M({_clean(formula)})={got:g}, aslida {real:.1f}")
     return problems

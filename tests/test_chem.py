@@ -52,6 +52,9 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(chem.check(r"$$M(\mathrm{H_2SO_4})=98$$"), [])
         self.assertEqual(chem.check(r"$M(\mathrm{Ca(OH)_2})=74$ g/mol"), [])
         self.assertEqual(chem.check(r"$$M(\mathrm{CuCl_2})=135$$"), [])        # rounded book values pass
+        self.assertEqual(chem.check(r"$$M(\mathrm{Cu_2S})=160$$"), [])         # 2*64+32, as school books count
+        self.assertEqual(chem.check(r"$$M(\mathrm{Cu_2S})=159{,}2$$"), [])     # the exact value is right too
+        self.assertEqual(len(chem.check(r"$$M(\mathrm{Cu_2S})=96$$")), 1)
         self.assertEqual(len(chem.check(r"$$M(\mathrm{H_2SO_4})=96$$")), 1)
         self.assertEqual(len(chem.check(r"$$M(\mathrm{Ca(OH)_2})=57$$")), 1)   # the bracket was forgotten
 
