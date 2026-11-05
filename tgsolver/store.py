@@ -2,6 +2,7 @@
 import re
 import sqlite3
 import time
+import time
 from datetime import datetime
 
 SCHEMA = """
@@ -15,6 +16,9 @@ CREATE TABLE IF NOT EXISTS sent (
 CREATE TABLE IF NOT EXISTS jobs (
   job INTEGER PRIMARY KEY AUTOINCREMENT, chat TEXT, sender_id INTEGER, msg_ids TEXT,
   created REAL, outcome TEXT, detail TEXT, answer TEXT);
+CREATE TABLE IF NOT EXISTS usage (
+  ts REAL, chat TEXT, msg_id INTEGER, stage TEXT, model TEXT, input INTEGER, cache_create INTEGER,
+  cache_read INTEGER, output INTEGER, cost REAL);
 """
 
 SENDER_ID = re.compile(r"\[id=(-?\d+)\]\s*$")
@@ -33,6 +37,18 @@ class Store:
         self.db = sqlite3.connect(path)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
+
+    def add_usage(self, chat, msg_id, stage, model, used, now=None):
+        self.db.execute("INSERT INTO usage VALUES (?,?,?,?,?,?,?,?,?,?)",
+                        (now or time.time(), chat, msg_id, stage, model, used["input"], used["cache_create"],
+                         used["cache_read"], used["output"], used["cost"]))
+        self.db.commit()
+
+    def usage_report(self, since=0):
+        """Calls and tokens per stage, the dearest first."""
+        return self.db.execute(
+            "SELECT stage, model, COUNT(*) calls, SUM(input + cache_create + cache_read) tokens_in, SUM(output) tokens_out, "
+            "SUM(cost) cost FROM usage WHERE ts >= ? GROUP BY stage, model ORDER BY cost DESC", (since,)).fetchall()
 
     def last_seen(self, chat):
         row = self.db.execute("SELECT MAX(id) m FROM messages WHERE chat=?", (chat,)).fetchone()

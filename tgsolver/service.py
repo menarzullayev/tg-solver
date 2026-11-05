@@ -27,6 +27,15 @@ log = logging.getLogger("tgsolver")
 TRIAGE_SCHEMA = {"type": "object", "required": ["kind", "reason", "reply_to_id", "summary"], "properties": {
     "kind": {"type": "string", "enum": ["task", "check", "none"]}, "reason": {"type": "string"},
     "reply_to_id": {"type": "integer"}, "summary": {"type": "string"}}}
+# a text message's first look, without the photos its author posted earlier
+FIRST_LOOK_SCHEMA = {**TRIAGE_SCHEMA, "properties": {
+    **TRIAGE_SCHEMA["properties"], "kind": {"type": "string", "enum": ["task", "check", "none", "needs_image"]}}}
+FIRST_LOOK_NOTE = """
+
+This is a first look: photos the same person posted earlier are not shown; they appear as
+"[photo, not shown]". Choose "needs_image" when the NEW messages may refer to such a photo (for
+example "shuni ishlab bering", "2-misol", "bu to'g'rimi", a correction or an added detail) or when
+you cannot decide without seeing it. Otherwise classify as above."""
 SOLVE_SCHEMA = {"type": "object",
                 "required": ["status", "problem_statement", "final_answer", "message", "confidence", "figures",
                              "reading_changed"],
@@ -46,6 +55,21 @@ VERIFY_SCHEMA = {"type": "object", "required": ["verdict", "independent_answer",
 MAX_FIGURES = 4
 MAX_RICH_PHOTOS = 10         # pictures one rich message can hold (server limit)
 BOT_SENDER = re.compile(r"\(@\w*bot\)", re.I)   # Telegram requires a bot's username to end in "bot"
+# Only words that cannot carry a request: a wider keyword filter was measured on 97 real requests
+# and lost 6 of them ("Срочна ёрдам кк"), so anything unknown still goes to triage.
+SMALL_TALK = frozenset("""rahmat raxmat kattakon katta tashakkur spasibo ha xa yoq yo'q yoʻq ok okay oke mayli xop xo'p
+assalomu assalom alaykum aleykum salom hammaga barchaga va valaykum vaalaykum tushundim tushunarli buldi boldi bo'ldi
+boʻldi aka opa ustoz sizi sizga ham juda ko'p kop koʻp
+рахмат катта катакон ха йук ок майли хоп ассалому алайкум салом ака опа устоз жуда куп""".split())
+WORD = re.compile(r"[^\W\d_]+(?:['ʻ’`][^\W\d_]+)?")
+
+
+def is_small_talk(text, media=None):
+    """A greeting or thanks with nothing to solve; digits, a question mark or any media keep it for triage."""
+    text = text or ""
+    if media or "?" in text or re.search(r"\d", text):
+        return False
+    return all(w in SMALL_TALK for w in WORD.findall(text.lower().replace("[empty]", "")))
 COMMAND = ".solve"            # the owner replies with this to an old message to have it solved
 COMMAND_NEIGHBOUR_SECONDS = 180
 MAX_NOTE_CHARS = 500
@@ -281,9 +305,12 @@ class Service:
                     is_cmd = sid in self.owners and parsed is not None and parsed[0] in scope
                     # a bot's post is kept as context but never reaches the model: group bots greet
                     # everyone who joins and post advertising, which only burned triage calls
-                    status = "cmd" if is_cmd else "me" if mine else "done" if BOT_SENDER.search(m.get("sender", "")) else None
+                    chatter = not is_cmd and not mine and is_small_talk(m.get("text"), m.get("media"))
+                    status = ("cmd" if is_cmd else "me" if mine else
+                              "done" if BOT_SENDER.search(m.get("sender", "")) or chatter else None)
                     if self.store.add(chat, m, my_id, status=status):
-                        log.info("new %s/%s from %s%s", chat, m["id"], m.get("sender"), " (command)" if is_cmd else "")
+                        log.info("new %s/%s from %s%s", chat, m["id"], m.get("sender"),
+                                 " (command)" if is_cmd else " (small talk)" if chatter else "")
 
     def cycle(self):
         self.poll()
@@ -460,6 +487,15 @@ class Service:
                 lines.append(f"{tag} id={r['id']} {when} {who}{reply}: {r['text']}{extra}")
         return "<chat>\n" + "\n".join(lines) + "\n</chat>"
 
+    def ask(self, chat, msg_id, stage, model, *args):
+        """llm.run, with what the call spent written down even when it fails."""
+        llm.last_usage = None
+        try:
+            return llm.run(model, *args)
+        finally:
+            if llm.last_usage:
+                self.store.add_usage(chat, msg_id, stage, model, llm.last_usage)
+
     def process(self, batch, to_saved=False, forced=False, owner_note="", target_id=None):
         """forced: the owner asked for this message by command, so age, earlier answers and a
         "not a task" triage do not stop it. Verification and the confidence gate still apply."""
@@ -499,7 +535,17 @@ class Service:
         trace["earlier_answers"] = len(earlier)
         models, timeouts = cfg["models"], cfg["timeouts"]
 
-        triage = llm.run(models["triage"], prompt("triage"),
+        ask = lambda stage, *a: self.ask(chat, ids[-1], stage, *a)
+        triage = None
+        if paths and not forced and not any(r["media"] == "photo" for r in batch):
+            # text alone: most of it is chatter, so the author's earlier photos are sent only if needed
+            first = ask("triage_text", models["triage"], prompt("triage") + FIRST_LOOK_NOTE,
+                        f"{self.chat_text(context, batch, [])}\n\nNEW message ids: {ids}",
+                        FIRST_LOOK_SCHEMA, (), timeouts["triage"])
+            if first["kind"] != "needs_image":
+                triage = first
+        if triage is None:
+            triage = ask("triage", models["triage"], prompt("triage"),
                          f"{chat_text}\n\nNEW message ids: {ids}", TRIAGE_SCHEMA, paths, timeouts["triage"])
         trace["triage"] = triage
         if triage["kind"] == "none":
@@ -511,7 +557,7 @@ class Service:
                 if owner_note else "")
         log.info("%s/%s %s: %s", chat, target, triage["kind"], triage["summary"])
 
-        solved = llm.run(models["solve"], prompt("solve").replace("{format}", self.fmt),
+        solved = ask("solve", models["solve"], prompt("solve").replace("{format}", self.fmt),
                          f"{chat_text}\n\nMode: {triage['kind']} (applies to the NEW messages). "
                          f"Rough hint from triage, possibly wrong: {triage['summary']}{note}{earlier_text}",
                          SOLVE_SCHEMA, paths, timeouts["solve"])
@@ -527,7 +573,7 @@ class Service:
 
         problems = lint_reply(message)
         if problems:
-            fixed = llm.run(models["solve"],
+            fixed = ask("repair", models["solve"],
                             "Reformat a Telegram message so it fits a phone screen. Change layout only; "
                             "never change any number, sign, wording of the result, or the maths. If the "
                             "statement is missing or incomplete, write the **Shart.** section from the task "
@@ -538,7 +584,7 @@ class Service:
             message = fixed["message"]
             problems = lint_reply(message)
 
-        verdict = llm.run(models["verify"], prompt("verify"),
+        verdict = ask("verify", models["verify"], prompt("verify"),
                           f"{chat_text}{note}{earlier_text}\n\nMode: {triage['kind']}\n<solution>\nTask as read: {solved['problem_statement']}\n"
                           f"Final answer: {solved['final_answer']}\n\n{message}\n</solution>\n\n"
                           + (f"The LAST {len(figs)} image(s) are the drawings that will be posted with the reply, "
@@ -643,9 +689,17 @@ def main():
     ap.add_argument("--config", default=str(ROOT / "config.json"))
     ap.add_argument("--once", action="store_true")
     ap.add_argument("--replay", nargs="+", metavar=("CHAT", "ID"))
+    ap.add_argument("--usage", type=int, metavar="DAYS", help="print model calls and tokens of the last DAYS days")
     args = ap.parse_args()
     cfg = json.loads(Path(args.config).read_text(encoding="utf-8"))
     svc = Service(cfg)
+    if args.usage is not None:
+        rows = svc.store.usage_report(time.time() - args.usage * 86400)
+        for r in rows:
+            print(f"{r['stage']:12} {r['model']:7} calls={r['calls']:<5} in={r['tokens_in']:<9} out={r['tokens_out']:<8} "
+                  f"${r['cost']:.3f}")
+        print(f"total ${sum(r['cost'] for r in rows):.3f}")
+        return None
 
     handlers = [RotatingFileHandler(svc.data / "service.log", maxBytes=2_000_000, backupCount=3, encoding="utf-8")]
     if sys.stderr is not None:

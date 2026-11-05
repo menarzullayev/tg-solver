@@ -56,7 +56,7 @@ class GuardTest(unittest.TestCase):
                        "bad_figures": [], "statement_matches": True, "contradicts_earlier": False}
 
     def fake_run(self, model, system, user, schema, images=(), timeout=0):
-        if schema is TRIAGE_SCHEMA:
+        if schema in (TRIAGE_SCHEMA, service.FIRST_LOOK_SCHEMA):
             return {"kind": "task", "reason": "", "reply_to_id": 11, "summary": "2+2"}
         self.inputs[id(schema)] = user
         return dict(self.solve if schema is SOLVE_SCHEMA else self.verify)
