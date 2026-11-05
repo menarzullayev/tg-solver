@@ -120,6 +120,7 @@ class Service:
         self.tg = McpClient(cfg["mcp_server"])
         self.attempts = {}
         self.deleted = set()
+        self.last_send = {}
         self.fmt = prompt("format") + "\n" + prompt("figure")
         self.rt = control.Runtime(self.data / "runtime.json", cfg)
         self.me = cfg.get("drafts_chat", "me")
@@ -194,7 +195,7 @@ class Service:
             args = {"chat_id": chat, "text": part, "photos": [str(photos[n]) for n in shown]}
             if reply_to:
                 args["reply_to"] = reply_to
-            res = self.tg.call("send_rich_message", args)
+            res = self.post(chat, "send_rich_message", args)
             if not (isinstance(res, dict) and res.get("sent") is True):
                 raise McpError(f"not sent: {str(res)[:300]}")
             if args["photos"] and res.get("photos") != len(args["photos"]):
@@ -203,14 +204,25 @@ class Service:
             ids.append(res.get("message_id"))
         return ids
 
+    def post(self, chat, tool, args, **kw):
+        """One message to a chat, no sooner than the chat's config.json "send_gap_seconds" after the
+        last attempt: a failed send may still have reached Telegram, so it starts the gap too."""
+        wait = self.last_send.get(chat, 0) + self.cfg.get("send_gap_seconds", {}).get(str(chat), 0) - time.time()
+        if wait > 0:
+            time.sleep(wait)
+        try:
+            return self.tg.call(tool, args, **kw)
+        finally:
+            self.last_send[chat] = time.time()
+
     def send_files(self, chat, photos):
         """After an answer: the DXF of every site plan in it, as files AutoCAD opens."""
         for n, png in sorted((photos or {}).items()):
             dxf = Path(png).with_suffix(".dxf")
             if dxf.exists():
-                res = self.tg.call("send_file", {"chat_id": chat, "file_path": str(dxf),
-                                                 "caption": "AutoCAD uchun DXF: yo'llar alohida qatlamlarda "
-                                                            "(YOL_OQI, YOL, TROTUAR), 1 birlik = 1 m"})
+                res = self.post(chat, "send_file", {"chat_id": chat, "file_path": str(dxf),
+                                                     "caption": "AutoCAD uchun DXF: yo'llar alohida qatlamlarda "
+                                                                "(YOL_OQI, YOL, TROTUAR), 1 birlik = 1 m"})
                 log.info("%s: sent DXF %s: %s", chat, dxf.name, str(res)[:120])
 
     def handwritten_pages(self, chat, text, photos=None, key=None):
@@ -273,9 +285,9 @@ class Service:
                 args["topic_id"] = reply_to                # the server sends it as a reply to this message
             try:
                 if len(chunk) == 1:
-                    res = self.tg.call("send_file", {**args, "file_path": str(chunk[0])}, timeout=300)
+                    res = self.post(chat, "send_file", {**args, "file_path": str(chunk[0])}, timeout=300)
                 else:
-                    res = self.tg.call("send_album", {**args, "file_paths": [str(p) for p in chunk]}, timeout=300)
+                    res = self.post(chat, "send_album", {**args, "file_paths": [str(p) for p in chunk]}, timeout=300)
             except McpError as e:
                 log.warning("%s/%s: handwritten pages not sent: %s", chat, reply_to, e)
                 break

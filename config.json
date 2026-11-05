@@ -12,6 +12,7 @@
   "mirror_seconds": 20,
   "handwrite": true,
   "languages": {"Alg_Matan": "ru"},
+  "send_gap_seconds": {"kimyodan_masalalar_guruh": 6},
   "data_dir": "~/.tg-solver",
   "poll_seconds": 15,
   "settle_seconds": 45,
