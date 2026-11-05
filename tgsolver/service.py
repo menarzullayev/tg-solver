@@ -60,7 +60,8 @@ BOT_SENDER = re.compile(r"\(@\w*bot\)", re.I)   # Telegram requires a bot's user
 SMALL_TALK = frozenset("""rahmat raxmat kattakon katta tashakkur spasibo ha xa yoq yo'q yoʻq ok okay oke mayli xop xo'p
 assalomu assalom alaykum aleykum salom hammaga barchaga va valaykum vaalaykum tushundim tushunarli buldi boldi bo'ldi
 boʻldi aka opa ustoz sizi sizga ham juda ko'p kop koʻp
-рахмат катта катакон ха йук ок майли хоп ассалому алайкум салом ака опа устоз жуда куп""".split())
+рахмат катта катакон ха йук ок майли хоп ассалому алайкум салом ака опа устоз жуда куп
+спасибо большое да нет привет здравствуйте хорошо понял поняла понятно""".split())
 WORD = re.compile(r"[^\W\d_]+(?:['ʻ’`][^\W\d_]+)?")
 
 
@@ -89,6 +90,21 @@ class NoMedia(McpError):
 
 
 REPAIR_SCHEMA = {"type": "object", "required": ["message"], "properties": {"message": {"type": "string"}}}
+
+
+# Groups write in Uzbek unless config.json "languages" names another language for them.
+WRITE_IN = {"ru": """
+
+## Language of this group (overrides everything above about language)
+
+Write the whole message in Russian with the usual Russian mathematical terms, also when the person
+wrote in another language. Wherever these instructions name Uzbek wording, use Russian: `**Условие.**`
+instead of `**Shart.**`, `## Ответ` instead of `## Javob`, "Пример задачи:" instead of "Namuna misol:".
+Collapsible summaries are in Russian too. The example above shows the layout only."""}
+CHECK_IN = {"ru": """
+
+This group is answered in Russian by design: the reply's **Условие.** section is the **Shart.** section
+named above, and "Пример задачи" is "Namuna misol". Do not count the language as a mistake."""}
 
 
 def prompt(name):
@@ -487,6 +503,9 @@ class Service:
                 lines.append(f"{tag} id={r['id']} {when} {who}{reply}: {r['text']}{extra}")
         return "<chat>\n" + "\n".join(lines) + "\n</chat>"
 
+    def language(self, chat):
+        return self.cfg.get("languages", {}).get(str(chat), "uz")
+
     def ask(self, chat, msg_id, stage, model, *args):
         """llm.run, with what the call spent written down even when it fails."""
         llm.last_usage = None
@@ -536,6 +555,8 @@ class Service:
         models, timeouts = cfg["models"], cfg["timeouts"]
 
         ask = lambda stage, *a: self.ask(chat, ids[-1], stage, *a)
+        language = self.language(chat)
+        fmt = self.fmt + WRITE_IN.get(language, "")
         triage = None
         if paths and not forced and not any(r["media"] == "photo" for r in batch):
             # text alone: most of it is chatter, so the author's earlier photos are sent only if needed
@@ -557,7 +578,7 @@ class Service:
                 if owner_note else "")
         log.info("%s/%s %s: %s", chat, target, triage["kind"], triage["summary"])
 
-        solved = ask("solve", models["solve"], prompt("solve").replace("{format}", self.fmt),
+        solved = ask("solve", models["solve"], prompt("solve").replace("{format}", fmt),
                          f"{chat_text}\n\nMode: {triage['kind']} (applies to the NEW messages). "
                          f"Rough hint from triage, possibly wrong: {triage['summary']}{note}{earlier_text}",
                          SOLVE_SCHEMA, paths, timeouts["solve"])
@@ -571,20 +592,20 @@ class Service:
                        batch_ids=ids)
             return done("draft_" + solved["status"], answer=message)
 
-        problems = lint_reply(message)
+        problems = lint_reply(message, language)
         if problems:
             fixed = ask("repair", models["solve"],
                             "Reformat a Telegram message so it fits a phone screen. Change layout only; "
                             "never change any number, sign, wording of the result, or the maths. If the "
                             "statement is missing or incomplete, write the **Shart.** section from the task "
-                            "given below.\n\n" + self.fmt,
+                            "given below.\n\n" + fmt,
                             "Problems found:\n- " + "\n- ".join(problems) + f"\n\n<task>\n{solved['problem_statement']}"
                             f"\n</task>\n\n<message>\n{message}\n</message>",
                             REPAIR_SCHEMA, (), timeouts["solve"])
             message = fixed["message"]
-            problems = lint_reply(message)
+            problems = lint_reply(message, language)
 
-        verdict = ask("verify", models["verify"], prompt("verify"),
+        verdict = ask("verify", models["verify"], prompt("verify") + CHECK_IN.get(language, ""),
                           f"{chat_text}{note}{earlier_text}\n\nMode: {triage['kind']}\n<solution>\nTask as read: {solved['problem_statement']}\n"
                           f"Final answer: {solved['final_answer']}\n\n{message}\n</solution>\n\n"
                           + (f"The LAST {len(figs)} image(s) are the drawings that will be posted with the reply, "

@@ -45,7 +45,7 @@ def _setup():
     maths = font_manager.FontProperties(fname=str(maths_file)).get_name()
     plt.rcParams.update({"mathtext.fontset": "custom", "mathtext.rm": maths, "mathtext.it": maths,
                          "mathtext.bf": maths, "mathtext.sf": maths, "mathtext.fallback": "stixsans",
-                         "font.family": [hand, "Segoe UI Symbol", "DejaVu Sans"]})
+                         "font.family": [hand, maths, "Segoe UI Symbol", "DejaVu Sans"]})   # Patrick Hand has no Cyrillic
     _ready = True
 
 

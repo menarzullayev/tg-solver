@@ -11,6 +11,7 @@
   ],
   "mirror_seconds": 20,
   "handwrite": true,
+  "languages": {"Alg_Matan": "ru"},
   "data_dir": "~/.tg-solver",
   "poll_seconds": 15,
   "settle_seconds": 45,

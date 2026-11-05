@@ -45,6 +45,12 @@ class SmallTalkTest(unittest.TestCase):
         for text in ("Rahmat kattakon", "Assalomu alaykum hammaga", "ha", ".", "", "[empty]", "рахмат ака", "👍", "Yo'q"):
             self.assertTrue(is_small_talk(text), text)
 
+    def test_russian_thanks(self):
+        for text in ("Спасибо большое", "да", "Понятно"):
+            self.assertTrue(is_small_talk(text), text)
+        for text in ("Помогите с задачей", "Спасибо, а как решить", "да, 3 номер"):
+            self.assertFalse(is_small_talk(text), text)
+
     def test_real_requests_a_wider_filter_lost_are_kept(self):
         for text in ("Срочна ёрдам кк", "Ёрдам берадганлар лч ёзсн", "Iphonde bolmadida saqlab bolmayapti",
                      "Assalomu aleykum Koordinatalar usuli haqida malumot kerak edi",
