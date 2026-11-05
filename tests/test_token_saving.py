@@ -112,6 +112,16 @@ class SmallTalkInPollTest(WithService):
         self.assertEqual(len(self.svc.store.rows(GROUP, [2])), 1)      # still there as context
 
 
+    def test_our_own_reply_with_no_text_stays_ours(self):
+        # a rich message lists as "[empty]"; marked done, it would stop counting as our answer
+        own = {"id": 2, "sender": f"Me [id={ME}]", "text": "[empty]", "date": now_iso(), "reply_to": 1}
+        self.svc.tg.msgs = [{"id": 1, "sender": f"Zebo [id={HER}]", "text": "eski", "date": now_iso()}]
+        self.svc.poll()
+        self.svc.tg.msgs.append(own)
+        self.svc.poll()
+        self.assertEqual(self.svc.store.rows(GROUP, [2])[0]["status"], "me")
+
+
 class FirstLookTest(WithService):
     def test_chatter_after_a_photo_costs_one_call_without_the_photo(self):
         self.add(10, media="photo")

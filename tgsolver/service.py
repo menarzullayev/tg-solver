@@ -305,7 +305,7 @@ class Service:
                     is_cmd = sid in self.owners and parsed is not None and parsed[0] in scope
                     # a bot's post is kept as context but never reaches the model: group bots greet
                     # everyone who joins and post advertising, which only burned triage calls
-                    chatter = not is_cmd and not mine and is_small_talk(m.get("text"), m.get("media"))
+                    chatter = not is_cmd and not mine and sid != my_id and is_small_talk(m.get("text"), m.get("media"))
                     status = ("cmd" if is_cmd else "me" if mine else
                               "done" if BOT_SENDER.search(m.get("sender", "")) or chatter else None)
                     if self.store.add(chat, m, my_id, status=status):
