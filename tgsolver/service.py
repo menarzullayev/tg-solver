@@ -54,6 +54,7 @@ VERIFY_SCHEMA = {"type": "object", "required": ["verdict", "independent_answer",
     "independent_answer": {"type": "string"}, "issues": {"type": "string"}}}
 MAX_FIGURES = 4
 MAX_RICH_PHOTOS = 10         # pictures one rich message can hold (server limit)
+PAGES_CAPTION = "Yechim daftar ko'rinishida"
 BOT_SENDER = re.compile(r"\(@\w*bot\)", re.I)   # Telegram requires a bot's username to end in "bot"
 # Only words that cannot carry a request: a wider keyword filter was measured on 97 real requests
 # and lost 6 of them ("Срочна ёрдам кк"), so anything unknown still goes to triage.
@@ -249,6 +250,8 @@ class Service:
         without them, so it is never lost."""
         photos = dict(photos or {})
         pages = self.handwritten_pages(chat, text, photos, key or reply_to)
+        if str(chat) in map(str, self.cfg.get("pages_only", [])):
+            return self.send_pages_only(chat, pages, reply_to)
         inline = pages[:max(0, MAX_RICH_PHOTOS - len(photos))]
         rest = pages[len(inline):]
         sent = None
@@ -266,6 +269,27 @@ class Service:
             sent = self.send(chat, f"{prefix}{text}", reply_to=reply_to, photos=photos)
         if rest:
             self.send_pages(chat, rest, reply_to=sent[0] if sent and sent[0] else reply_to)
+        return sent
+
+    def send_pages_only(self, chat, pages, reply_to=None):
+        """For groups whose guard bot removes rich messages: the pages as albums and nothing else.
+        The tools do not return album ids, so ours are read back from the chat."""
+        if not pages:
+            raise McpError(f"{chat}: no handwritten pages and rich answers are removed here, nothing sent")
+        listed = lambda: self.tg.call("list_messages", {"chat_id": chat, "limit": 30}).get("results", [])
+        known = {m["id"] for m in listed()}
+        for k in range(0, len(pages), 10):
+            chunk = [str(p) for p in pages[k:k + 10]]
+            args = {"chat_id": chat, "caption": PAGES_CAPTION}
+            if reply_to:
+                args["topic_id"] = reply_to                # the server sends it as a reply to this message
+            res = self.post(chat, "send_file", {**args, "file_path": chunk[0]}, timeout=300) if len(chunk) == 1 \
+                else self.post(chat, "send_album", {**args, "file_paths": chunk}, timeout=300)
+            if not str(res).startswith(("File sent", "Album sent")):   # failures come back as plain text
+                raise McpError(f"{chat}: pages not sent: {str(res)[:200]}")
+        mine = f"[id={self.cfg['my_user_id']}]"
+        sent = sorted(m["id"] for m in listed() if m["id"] not in known and mine in m.get("sender", ""))
+        log.info("%s/%s: sent %s pages as albums, messages %s", chat, reply_to, len(pages), sent)
         return sent
 
     def send_pages(self, chat, pages, reply_to=None):

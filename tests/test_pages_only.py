@@ -1,0 +1,99 @@
+"""Some guard bots remove rich answers at once (decision of 2026-11-05: matematika_chat5, icc_kimyo_guruh).
+There the answer goes out as an album of handwritten pages, with no rich message at all."""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from tgsolver.mcp_client import McpError
+from tgsolver.service import PAGES_CAPTION, Service
+
+ROOT = Path(__file__).resolve().parent.parent
+GUARDED, OTHER, ME = "guarded", "other", 1808327630
+
+
+class FakeTg:
+    def __init__(self, album_reply="Album sent to chat with 2 files."):
+        self.calls, self.next_id, self.posted, self.album_reply = [], 900, [], album_reply
+
+    def call(self, tool, args, timeout=120):
+        self.calls.append((tool, args))
+        if tool == "list_messages":
+            return {"results": [{"id": i, "sender": f"Me [id={ME}]"} for i in self.posted] + [{"id": 5, "sender": "Zebo [id=7]"}]}
+        count = len(args.get("file_paths", [1]))
+        ids = list(range(self.next_id, self.next_id + count))
+        self.next_id += count
+        if tool == "send_rich_message":
+            self.posted += ids
+            return {"sent": True, "message_id": ids[0], "photos": len(args.get("photos", [])), "blocks": []}
+        if self.album_reply.startswith(("Album sent", "File sent")):
+            self.posted += ids
+        return self.album_reply if tool == "send_album" else self.album_reply.replace("Album", "File")
+
+    def close(self):
+        pass
+
+    def sends(self):
+        return [t for t, _ in self.calls if t != "list_messages"]
+
+
+class PagesOnlyTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        cfg = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
+        cfg.update(data_dir=tmp.name, mirror=[], handwrite=True, my_user_id=ME, pages_only=[GUARDED], send_gap_seconds={})
+        self.svc = Service(cfg)
+        self.addCleanup(self.svc.store.db.close)
+        self.svc.tg = FakeTg()
+        self.page = lambda n: [Path(tmp.name) / f"p{i}.png" for i in range(n)]
+        for p in self.page(23):
+            p.write_bytes(b"x")
+
+    def answer(self, chat, pages):
+        with mock.patch.object(self.svc, "handwritten_pages", return_value=self.page(pages)):
+            return self.svc.send_answer(chat, "# Javob\n\n$2+2=4$", reply_to=11, key=11)
+
+    def test_a_guarded_group_gets_an_album_replying_to_the_task(self):
+        sent = self.answer(GUARDED, 2)
+        self.assertEqual(self.svc.tg.sends(), ["send_album"])
+        args = self.svc.tg.calls[1][1]
+        self.assertEqual((args["topic_id"], args["caption"], len(args["file_paths"])), (11, PAGES_CAPTION, 2))
+        self.assertEqual(sent, [900, 901])
+
+    def test_one_page_is_a_file(self):
+        self.answer(GUARDED, 1)
+        self.assertEqual(self.svc.tg.sends(), ["send_file"])
+
+    def test_many_pages_are_split_in_albums_of_ten(self):
+        sent = self.answer(GUARDED, 23)
+        self.assertEqual(self.svc.tg.sends(), ["send_album", "send_album", "send_album"])
+        self.assertEqual(len(sent), 23)
+
+    def test_no_pages_means_nothing_is_sent_rich(self):
+        with self.assertRaises(McpError):
+            self.answer(GUARDED, 0)
+        self.assertEqual(self.svc.tg.sends(), [])
+
+    def test_a_refused_album_is_an_error_not_a_silent_success(self):
+        self.svc.tg = FakeTg("Failed: not allowed")
+        with self.assertRaises(McpError):
+            self.answer(GUARDED, 2)
+
+    def test_other_groups_still_get_the_rich_answer(self):
+        self.answer(OTHER, 2)
+        self.assertEqual(self.svc.tg.sends(), ["send_rich_message"])
+
+    def test_someone_elses_new_message_is_not_counted_as_ours(self):
+        self.assertNotIn(5, self.answer(GUARDED, 2))
+
+
+class RealConfigTest(unittest.TestCase):
+    def test_the_two_guarded_groups_are_listed(self):
+        cfg = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
+        self.assertLessEqual({"matematika_chat5", "icc_kimyo_guruh"}, set(cfg["pages_only"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

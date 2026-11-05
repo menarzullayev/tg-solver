@@ -13,6 +13,7 @@
   "handwrite": true,
   "languages": {"Alg_Matan": "ru"},
   "send_gap_seconds": {"kimyodan_masalalar_guruh": 6},
+  "pages_only": ["matematika_chat5", "icc_kimyo_guruh"],
   "data_dir": "~/.tg-solver",
   "poll_seconds": 15,
   "settle_seconds": 45,
