@@ -180,8 +180,12 @@ class Service:
         try:
             stem = self.data / "handwrite" / f"{str(chat).lstrip('@-')}_{key or 0}_{int(time.time())}"
             stem.parent.mkdir(exist_ok=True)
-            return handwrite.render(text, stem, date=datetime.now().strftime("%d.%m.%Y"),
-                                    figures=photos or {}, seed=int(key or 0) % 97)
+            known = len(handwrite.FALLBACKS)
+            pages = handwrite.render(text, stem, date=datetime.now().strftime("%d.%m.%Y"),
+                                     figures=photos or {}, seed=int(key or 0) % 97)
+            for raw in handwrite.FALLBACKS[known:]:
+                log.warning("%s/%s: handwritten page shows a formula as plain text: %s", chat, key, raw[:120])
+            return pages
         except Exception as e:
             log.warning("%s/%s: no handwritten pages: %s", chat, key, e)
             return []

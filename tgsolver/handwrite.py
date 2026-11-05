@@ -57,13 +57,37 @@ REWRITE = [
     (r"\\dots(?![a-z])", r"\\ldots"), (r"\\checkmark", "✓"), (r"\\blacksquare", "■"),
     (r"\\tg(?![a-z])", r"\\mathrm{tg}"), (r"\\ctg(?![a-z])", r"\\mathrm{ctg}"), (r"\\arctg(?![a-z])", r"\\mathrm{arctg}"),
     (r"\\left\.|\\right\.", ""), (r"\\,|\\;|\\!|\\:", r"\\ "),
+    (r"\\(?:no)?limits(?![a-z])", ""), (r"\\[lr]vert(?![a-z])", "|"), (r"\\[lr]Vert(?![a-z])", r"\\|"),
+    (r"\\pmod\{([^{}]*)\}", r"\\ (\\mathrm{mod}\\ \1)"), (r"\\&", "&"),
 ]
 ONE = r"(\\[a-zA-Z]+|\{[^{}]*\}|[0-9a-zA-Z])"     # one argument: a command, a group or a single character
+
+
+def underline_length(group):
+    """Script-sized underscores that reach across a group, which is drawn at full size."""
+    return max(2, round(1.5 * len(re.sub(r"[\\{}^_]", "", group))))
+
+
+def unwrap(tex, command, before="", after=""):
+    """Replace \\command{...} around a balanced group, which a regex cannot match when the group nests."""
+    head = "\\" + command + "{"
+    while (start := tex.find(head)) >= 0:
+        depth, i = 1, start + len(head)
+        while i < len(tex) and depth:
+            depth += {"{": 1, "}": -1}.get(tex[i], 0)
+            i += 1
+        if depth:                                    # an unclosed group: leave it to the plain-text fallback
+            break
+        group = tex[start + len(head):i - 1]
+        tex = tex[:start] + (before(group) if callable(before) else before) + group + after + tex[i:]
+    return tex
 
 
 def normalize(tex: str) -> str:
     for pat, rep in REWRITE:
         tex = re.sub(pat, rep, tex)
+    tex = unwrap(tex, "boxed", "{", "}")      # the braces keep \sim\boxed{x} from becoming \simx
+    tex = unwrap(tex, "underline", lambda group: r"\underset{" + r"\_" * underline_length(group) + "}{", "}")
     tex = re.sub(r"\\sqrt(?![\[{a-zA-Z])\s*" + ONE, r"\\sqrt{\1}", tex)
     tex = re.sub(r"\\dfrac\s*" + ONE + r"\s*" + ONE, lambda m: r"\dfrac" + "".join(
         g if g.startswith("{") else "{" + g + "}" for g in m.groups()), tex)
@@ -71,7 +95,20 @@ def normalize(tex: str) -> str:
     return re.sub(r"^(?:\s|\\ )+|(?:\s|\\ )+$", "", tex)
 
 
-MATRIX = re.compile(r"\\begin\{(pmatrix|vmatrix|bmatrix|matrix|cases)\}(.*?)\\end\{\1\}", re.S)
+MATRIX = re.compile(r"\\begin\{((?:pmatrix|vmatrix|bmatrix|matrix|cases)(?:\|\d+)?)\}(.*?)\\end\{\1\}", re.S)
+ARRAY = re.compile(r"(?:\\left\s*([(\[|])\s*)?\\begin\{array\}(?:\{([^{}]*)\})?(.*?)\\end\{array\}"
+                   r"(?:\s*\\right\s*[)\]|])?", re.S)
+ARRAY_KIND = {"(": "pmatrix", "[": "bmatrix", "|": "vmatrix", None: "matrix"}
+
+
+def arrays_to_matrices(tex):
+    """\\begin{array}{ccc|c} becomes a matrix kind that remembers its bar: "pmatrix|3" is three columns before it."""
+    def convert(m):
+        spec = (m.group(2) or "").strip().strip("|")
+        bar = len(re.sub(r"[^a-z]", "", spec.split("|")[0])) if "|" in spec else 0
+        kind = ARRAY_KIND[m.group(1)] + (f"|{bar}" if bar else "")
+        return "\\begin{" + kind + "}" + m.group(3).replace("\\hline", "") + "\\end{" + kind + "}"
+    return ARRAY.sub(convert, tex)
 
 
 # ---------- boxes: measured pieces placed on a line ----------
@@ -92,8 +129,10 @@ class Page:
 
     def measure(self, s, size):
         t = self.ax.text(0, 0, s, fontsize=size)
-        bb = t.get_window_extent(self.renderer)
-        t.remove()
+        try:
+            bb = t.get_window_extent(self.renderer)
+        finally:
+            t.remove()      # left on the page, a formula that failed here would fail again when the page is saved
         return bb.width * MM, bb.height * MM
 
 
@@ -117,7 +156,9 @@ class Text:
 
 class Matrix:
     def __init__(self, page, kind, body, size, colour=INK):
-        self.kind, self.size, self.colour = kind, size, colour
+        self.kind, _, bar = kind.partition("|")
+        self.bar = int(bar or 0)
+        self.size, self.colour = size, colour
         rows = [r for r in re.split(r"\\\\", body) if r.strip()]
         self.cells = [[Text(page, f"${normalize(c)}$" if c.strip() else " ", size, colour) for c in r.split("&")]
                       for r in rows]
@@ -145,6 +186,9 @@ class Matrix:
                     ax.plot([edge + d, edge, edge, edge + d], [top, top, bot, bot], **kw)
         elif self.kind == "cases":
             ax.text(x, cy, "{", fontsize=self.size * len(self.cells) * 0.9, color=self.colour, va="center")
+        if 0 < self.bar < len(self.colw):
+            at = x + self.pad + sum(self.colw[:self.bar]) + self.gap * (self.bar - 0.5)
+            ax.plot([at, at], [top, bot], **kw)
         for i, row in enumerate(self.cells):
             yy = top + 0.5 + self.rowh * (i + 0.5)
             xx = x + self.pad
@@ -157,6 +201,7 @@ class Matrix:
 def math_boxes(page, tex, size, colour=INK):
     """A formula as boxes: matrices drawn by hand, everything between them by mathtext."""
     out, pos = [], 0
+    tex = arrays_to_matrices(tex)
     for m in MATRIX.finditer(tex):
         seg = normalize(tex[pos:m.start()])
         if seg:
@@ -294,7 +339,8 @@ class Writer:
         self.line(boxes, indent=CELL)
 
     def table(self, rows, colour):
-        cells = [[Text(self.page, c, TEXT - 1, colour) for c in r] for r in rows]
+        cell = lambda c: INLINE.sub(lambda m: "$" + normalize(m.group(1)) + "$", c)
+        cells = [[Text(self.page, cell(c), TEXT - 1, colour) for c in r] for r in rows]
         n = max(len(r) for r in cells)
         colw = [max(r[j].w for r in cells if j < len(r)) + 4 for j in range(n)]
         rowh = max(2, math.ceil((max(c.h for r in cells for c in r) + 2) / CELL)) * CELL

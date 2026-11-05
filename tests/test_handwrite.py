@@ -70,6 +70,80 @@ class RenderTest(unittest.TestCase):
             self.assertEqual(len(hw.FALLBACKS), before)
 
 
+class UnknownTexTest(unittest.TestCase):
+    """Replies 2746079 and 2746081 went out without pages because of one \\limits and one \\underline."""
+
+    def test_commands_seen_in_real_answers_are_drawn_as_maths(self):
+        for tex in (r"\lim\limits_{x\to\infty}\dfrac{2x^3-1}{x^3-6}", r"\underline{\lim}\limits_{n\to\infty}x_n",
+                    r"\overline{\lim}\limits_{n\to\infty}x_n", r"\lvert\vec a\rvert=\lvert\vec b\rvert",
+                    r"\boxed{\dfrac{1}{2}}", r"a\sim\boxed{x=1}", r"a\equiv b\pmod{3}", r"\sum\nolimits_{i}x_i", r"\mathrm{A\&B}"):
+            with tempfile.TemporaryDirectory() as d:
+                before = len(hw.FALLBACKS)
+                self.assertTrue(hw.render(f"$${tex}$$", Path(d) / "r"), tex)
+                self.assertEqual(hw.FALLBACKS[before:], [], tex)
+
+    def test_a_formula_no_one_can_parse_costs_only_that_formula(self):
+        # the failed measurement used to stay on the page and break saving it, losing every page
+        with tempfile.TemporaryDirectory() as d:
+            before = len(hw.FALLBACKS)
+            pages = hw.render("Boshi $x=1$.\n\n$$\\nosuchcommand{x}+1$$\n\nOxiri.", Path(d) / "r")
+            self.assertEqual(len(pages), 1)
+            self.assertTrue(pages[0].stat().st_size > 20000)
+            self.assertEqual(len(hw.FALLBACKS), before + 1)
+            self.assertIn("nosuchcommand", hw.FALLBACKS[-1])
+
+    def test_a_failed_measurement_leaves_nothing_on_the_page(self):
+        hw._setup()
+        page = hw.Page()
+        self.addCleanup(hw.plt.close, page.fig)
+        drawn = len(page.ax.texts)
+        with self.assertRaises(Exception):
+            page.measure(r"$\nosuchcommand{x}$", 15)
+        self.assertEqual(len(page.ax.texts), drawn)
+
+    def test_an_underline_reaches_across_the_whole_word(self):
+        self.assertEqual(normalize(r"\underline{\lim}").count(r"\_"), 4)   # not one dash under one letter
+
+    def test_formulas_in_table_cells_are_normalized_too(self):
+        md = ("<table>\n<tr><td>$\\arccos\\frac{2}{\\sqrt7}$</td>"
+              "<td>$\\lvert x\\rvert$</td></tr>\n</table>")
+        with tempfile.TemporaryDirectory() as d:
+            before = len(hw.FALLBACKS)
+            self.assertTrue(hw.render(md, Path(d) / "r"))
+            self.assertEqual(hw.FALLBACKS[before:], [])
+
+    def test_unwrap_handles_nested_groups_and_stops_at_an_unclosed_one(self):
+        self.assertEqual(hw.unwrap(r"a\boxed{\dfrac{1}{2}}b", "boxed"), r"a\dfrac{1}{2}b")
+        self.assertEqual(hw.unwrap(r"\boxed{x", "boxed"), r"\boxed{x")
+
+
+class ArrayTest(unittest.TestCase):
+    AUGMENTED = r"\left(\begin{array}{ccc|c}1&-2&-1&-1\\3&1&2&-4\\2&-3&-2&0\end{array}\right)"
+
+    def test_an_augmented_matrix_is_a_matrix_with_its_bar(self):
+        hw._setup()
+        page = hw.Page()
+        self.addCleanup(hw.plt.close, page.fig)
+        before = len(hw.FALLBACKS)
+        boxes = hw.math_boxes(page, r"A=" + self.AUGMENTED + r"\Rightarrow x=1", 15)
+        self.assertEqual([type(b).__name__ for b in boxes], ["Text", "Matrix", "Text"])
+        m = boxes[1]
+        self.assertEqual((m.kind, m.bar, len(m.cells), len(m.cells[0])), ("pmatrix", 3, 3, 4))
+        self.assertEqual(hw.FALLBACKS[before:], [])
+
+    def test_the_brackets_decide_the_kind_and_no_bar_is_no_bar(self):
+        for tex, kind in ((r"\left[\begin{array}{cc}1&2\end{array}\right]", "bmatrix"),
+                          (r"\left|\begin{array}{cc}1&2\end{array}\right|", "vmatrix"),
+                          (r"\begin{array}{cc}1&2\end{array}", "matrix")):
+            self.assertIn("\\begin{" + kind + "}", hw.arrays_to_matrices(tex), tex)
+
+    def test_a_ruled_array_renders(self):
+        with tempfile.TemporaryDirectory() as d:
+            before = len(hw.FALLBACKS)
+            self.assertTrue(hw.render(r"$$\begin{array}{c|c}\hline 1&2\\ \hline 3&4\end{array}$$", Path(d) / "r"))
+            self.assertEqual(hw.FALLBACKS[before:], [])
+
+
 class PunctuationTest(unittest.TestCase):
     def test_a_lone_colon_never_starts_a_line(self):
         hw._setup()
