@@ -44,7 +44,8 @@ SOLVE_SCHEMA = {"type": "object",
                     "figures": {"type": "array", "items": figure.FIGURE_SCHEMA},
                     "status": {"type": "string", "enum": ["solved", "solution_is_correct", "need_clarification", "cannot_solve"]},
                     "problem_statement": {"type": "string"}, "final_answer": {"type": "string"},
-                    "message": {"type": "string"}, "confidence": {"type": "number"}}}
+                    "message": {"type": "string"}, "confidence": {"type": "number"},
+                    "question": {"type": "string"}}}
 VERIFY_SCHEMA = {"type": "object", "required": ["verdict", "independent_answer", "issues", "figure_ok", "bad_figures",
                                             "statement_matches", "contradicts_earlier"],
                  "properties": {
@@ -55,6 +56,7 @@ VERIFY_SCHEMA = {"type": "object", "required": ["verdict", "independent_answer",
 MAX_FIGURES = 4
 MAX_RICH_PHOTOS = 10         # pictures one rich message can hold (server limit)
 PAGES_CAPTION = "Yechim daftar ko'rinishida"
+QUESTION_BAD = re.compile(r"[$\\`*]|https?://|t\.me/|@\w", re.I)   # goes out as plain text, with nothing a guard bot dislikes
 BOT_SENDER = re.compile(r"\(@\w*bot\)", re.I)   # Telegram requires a bot's username to end in "bot"
 # Only words that cannot carry a request: a wider keyword filter was measured on 97 real requests
 # and lost 6 of them ("Срочна ёрдам кк"), so anything unknown still goes to triage.
@@ -106,6 +108,12 @@ CHECK_IN = {"ru": """
 
 This group is answered in Russian by design: the reply's **Условие.** section is the **Shart.** section
 named above, and "Пример задачи" is "Namuna misol". Do not count the language as a mistake."""}
+
+
+def clean_question(text):
+    """The question the model wants to ask the person, or None when it may not go to a group as it is."""
+    text = (text or "").strip()
+    return text if 10 <= len(text) <= 300 and not QUESTION_BAD.search(text) else None
 
 
 def prompt(name):
@@ -523,7 +531,10 @@ class Service:
 
     # ---------- one request ----------
     def chat_text(self, context, batch, images):
-        answered = {r["reply_to"] for r in context if r["status"] == "me" and r["reply_to"]}
+        # our question about a task leaves it open: the person's reply must still be taken up
+        questions = self.store.question_ids(context[0]["chat"]) if context else set()
+        answered = {r["reply_to"] for r in context if r["status"] == "me" and r["reply_to"] and r["id"] not in questions}
+        waiting = {r["reply_to"] for r in context if r["id"] in questions}
         img_no = {mid: n for n, (mid, _) in enumerate(images, 1)}
         lines = []
         for tag, rows in (("context", context), ("NEW", batch)):
@@ -535,9 +546,23 @@ class Service:
                     extra = f" [image {img_no[r['id']]}]" if r["id"] in img_no else f" [{r['media']}, not shown]"
                 if r["id"] in answered:
                     extra += " [ANSWERED by group owner]"
+                elif r["id"] in waiting:
+                    extra += " [not solved yet: the group owner asked for the missing part and is still waiting]"
                 reply = f" (reply to {r['reply_to']})" if r["reply_to"] else ""
                 lines.append(f"{tag} id={r['id']} {when} {who}{reply}: {r['text']}{extra}")
         return "<chat>\n" + "\n".join(lines) + "\n</chat>"
+
+    def ask_person(self, chat, target, ids, question):
+        """Post the question as a plain reply; the tool returns no id, so ours is read back from the chat."""
+        listed = lambda: self.tg.call("list_messages", {"chat_id": chat, "limit": 20}).get("results", [])
+        known = {m["id"] for m in listed()}
+        res = str(self.post(chat, "reply_to_message", {"chat_id": chat, "message_id": target, "text": question}))
+        if "sent" not in res.lower() or "error" in res.lower():
+            raise McpError(f"question not sent: {res[:200]}")
+        mine = f"[id={self.cfg['my_user_id']}]"
+        sent = [m["id"] for m in listed() if m["id"] not in known and mine in m.get("sender", "")]
+        self.store.record_sent(chat, sent, "question", chat, target, ids, question)
+        log.info("%s/%s: asked: %s", chat, target, question)
 
     def language(self, chat):
         return self.cfg.get("languages", {}).get(str(chat), "uz")
@@ -624,6 +649,15 @@ class Service:
         if solved["status"] == "solution_is_correct":
             return done("checked_ok", solved["final_answer"])
         if solved["status"] != "solved":
+            question = clean_question(solved.get("question"))
+            if (solved["status"] == "need_clarification" and question and not to_saved and not forced and not earlier
+                    and self.rt.is_live(chat)
+                    and self.store.questions_since(chat, time.time() - 3600) < cfg.get("max_questions_per_hour", 3)):
+                try:
+                    self.ask_person(chat, target, ids, question)
+                    return done("asked", question, message)
+                except McpError as e:
+                    log.warning("%s/%s: %s", chat, target, e)
             self.draft(chat, target, f"model holati: {solved['status']}", place_figure(message, False),
                        batch_ids=ids)
             return done("draft_" + solved["status"], answer=message)

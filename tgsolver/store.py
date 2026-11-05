@@ -98,6 +98,14 @@ class Store:
         return self.db.execute("SELECT * FROM sent WHERE chat=? AND first_id=? AND kind=? AND deleted=0 ORDER BY msg_id",
                                (chat, row["first_id"], kind)).fetchall()
 
+    def question_ids(self, chat):
+        """Our messages that only asked for a missing part of a task."""
+        return {r[0] for r in self.db.execute("SELECT msg_id FROM sent WHERE chat=? AND kind='question'", (chat,))}
+
+    def questions_since(self, chat, since):
+        return self.db.execute("SELECT count(*) FROM sent WHERE chat=? AND kind='question' AND created>=?",
+                               (chat, since)).fetchone()[0]
+
     def replies_about(self, chat, msg_ids):
         """Texts of the answers still posted in `chat` whose request included any of `msg_ids`.
         An answer counts as gone when its first part was deleted."""
@@ -170,8 +178,9 @@ class Store:
     def answered_by_me(self, chat, ids):
         q = ",".join("?" * len(ids))
         row = self.db.execute(
-            f"SELECT 1 FROM messages WHERE chat=? AND status='me' AND reply_to IN ({q}) LIMIT 1",
-            (chat, *ids)).fetchone()
+            f"SELECT 1 FROM messages WHERE chat=? AND status='me' AND reply_to IN ({q}) AND id NOT IN "
+            "(SELECT msg_id FROM sent WHERE chat=? AND kind='question') LIMIT 1",
+            (chat, *ids, chat)).fetchone()
         return row is not None
 
     def finish(self, chat, sender_id, ids, outcome, detail="", answer=""):

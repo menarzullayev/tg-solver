@@ -121,7 +121,10 @@ status:
 - "solved": you read the material with confidence and your reply is complete and checked.
 - "solution_is_correct": mode "check" only, see above.
 - "need_clarification": the task is unreadable, ambiguous, or incomplete. Put a short,
-  polite question to the person in `message`.
+  polite question to the person in `message`. Also fill `question`: what goes to the group,
+  one or two plain sentences in the language of the group, saying exactly what is missing and
+  asking for it. No formulas, markdown, links or @names, no results and no guesses. Leave
+  `question` empty when you disagree with an earlier answer: the owner decides that.
 - "cannot_solve": not answerable in a chat message (needs files, long projects, etc.), or
   it is something you should not help with. Explain briefly in `message`.
 
