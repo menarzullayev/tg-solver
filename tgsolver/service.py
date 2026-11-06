@@ -649,7 +649,8 @@ class Service:
             return done("checked_ok", solved["final_answer"])
         if solved["status"] != "solved":
             question = clean_question(solved.get("question"))
-            if (solved["status"] == "need_clarification" and question and not to_saved and not forced and not earlier
+            if (triage["kind"] == "task" and solved["status"] == "need_clarification" and question
+                    and not to_saved and not forced and not earlier
                     and self.rt.is_live(chat)
                     and self.store.questions_since(chat, time.time() - 3600) < cfg.get("max_questions_per_hour", 3)):
                 try:

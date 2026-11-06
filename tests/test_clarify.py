@@ -47,10 +47,11 @@ class Base(unittest.TestCase):
         self.svc.tg = FakeTg()
         self.svc.rt.is_live = lambda chat: True
         self.question = QUESTION
+        self.kind = "task"
 
     def fake_run(self, model, system, user, schema, images=(), timeout=0):
         if schema is TRIAGE_SCHEMA:
-            return {"kind": "task", "reason": "", "reply_to_id": 11, "summary": "s"}
+            return {"kind": self.kind, "reason": "", "reply_to_id": 11, "summary": "s"}
         self.assertIs(schema, SOLVE_SCHEMA)
         return {"status": "need_clarification", "problem_statement": "p", "final_answer": "", "message": "uzun izoh",
                 "confidence": 0.1, "figures": [], "reading_changed": False, "question": self.question}
@@ -84,6 +85,13 @@ class AskTest(Base):
         self.svc.store.record_sent(GROUP, [400], "reply", GROUP, 11, [11], "eski javob")
         self.run_task(forced=True)
         self.assertNotIn("reply_to_message", self.svc.tg.tools())
+
+    def test_someone_checking_a_solution_is_not_asked_for_the_condition(self):
+        # 2026-11-06: a member solved another person's task, was asked for its picture, then got an answer of ours
+        self.kind = "check"
+        self.run_task()
+        self.assertNotIn("reply_to_message", self.svc.tg.tools())
+        self.assertIn("send_rich_message", self.svc.tg.tools())
 
     def test_a_group_that_is_not_live_only_gets_a_draft(self):
         self.svc.rt.is_live = lambda chat: False
