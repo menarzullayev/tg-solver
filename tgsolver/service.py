@@ -55,7 +55,6 @@ VERIFY_SCHEMA = {"type": "object", "required": ["verdict", "independent_answer",
     "independent_answer": {"type": "string"}, "issues": {"type": "string"}}}
 MAX_FIGURES = 4
 MAX_RICH_PHOTOS = 10         # pictures one rich message can hold (server limit)
-PAGES_CAPTION = "Yechim daftar ko'rinishida"
 QUESTION_BAD = re.compile(r"[$\\`*]|https?://|t\.me/|@\w", re.I)   # goes out as plain text, with nothing a guard bot dislikes
 BOT_SENDER = re.compile(r"\(@\w*bot\)", re.I)   # Telegram requires a bot's username to end in "bot"
 # Only words that cannot carry a request: a wider keyword filter was measured on 97 real requests
@@ -288,7 +287,7 @@ class Service:
         known = {m["id"] for m in listed()}
         for k in range(0, len(pages), 10):
             chunk = [str(p) for p in pages[k:k + 10]]
-            args = {"chat_id": chat, "caption": PAGES_CAPTION}
+            args = {"chat_id": chat}
             if reply_to:
                 args["topic_id"] = reply_to                # the server sends it as a reply to this message
             res = self.post(chat, "send_file", {**args, "file_path": chunk[0]}, timeout=300) if len(chunk) == 1 \

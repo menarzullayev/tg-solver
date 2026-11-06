@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 from tgsolver.mcp_client import McpError
-from tgsolver.service import PAGES_CAPTION, Service
+from tgsolver.service import Service
 
 ROOT = Path(__file__).resolve().parent.parent
 GUARDED, OTHER, ME = "guarded", "other", 1808327630
@@ -59,12 +59,14 @@ class PagesOnlyTest(unittest.TestCase):
         sent = self.answer(GUARDED, 2)
         self.assertEqual(self.svc.tg.sends(), ["send_album"])
         args = self.svc.tg.calls[1][1]
-        self.assertEqual((args["topic_id"], args["caption"], len(args["file_paths"])), (11, PAGES_CAPTION, 2))
+        self.assertEqual((args["topic_id"], len(args["file_paths"])), (11, 2))
+        self.assertNotIn("caption", args)
         self.assertEqual(sent, [900, 901])
 
     def test_one_page_is_a_file(self):
         self.answer(GUARDED, 1)
         self.assertEqual(self.svc.tg.sends(), ["send_file"])
+        self.assertNotIn("caption", self.svc.tg.calls[1][1])
 
     def test_many_pages_are_split_in_albums_of_ten(self):
         sent = self.answer(GUARDED, 23)
@@ -87,6 +89,14 @@ class PagesOnlyTest(unittest.TestCase):
 
     def test_someone_elses_new_message_is_not_counted_as_ours(self):
         self.assertNotIn(5, self.answer(GUARDED, 2))
+
+
+class BannedWordingTest(unittest.TestCase):
+    def test_the_caption_the_owner_rejected_is_nowhere_in_the_code(self):
+        # the owner's decision of 2026-11-06: never use this wording
+        banned = "Yechim daftar " + "ko'rinishida"
+        for path in [*(ROOT / "tgsolver").glob("*.py"), *(ROOT / "prompts").glob("*.md")]:
+            self.assertNotIn(banned, path.read_text(encoding="utf-8"), path.name)
 
 
 class RealConfigTest(unittest.TestCase):
