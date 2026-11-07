@@ -67,6 +67,10 @@ boʻldi aka opa ustoz sizi sizga ham juda ko'p kop koʻp
 WORD = re.compile(r"[^\W\d_]+(?:['ʻ’`][^\W\d_]+)?")
 
 
+class UnrenderedPages(Exception):
+    """A pages-only answer whose handwritten pages would show raw LaTeX."""
+
+
 def is_small_talk(text, media=None):
     """A greeting or thanks with nothing to solve; digits, a question mark or any media keep it for triage."""
     text = text or ""
@@ -235,6 +239,7 @@ class Service:
 
     def handwritten_pages(self, chat, text, photos=None, key=None):
         """The answer as handwritten notebook pages (PNG paths); [] when switched off or on any error."""
+        self.last_fallbacks = []
         if not self.cfg.get("handwrite"):
             return []
         try:
@@ -243,7 +248,8 @@ class Service:
             known = len(handwrite.FALLBACKS)
             pages = handwrite.render(text, stem, date=datetime.now().strftime("%d.%m.%Y"),
                                      figures=photos or {}, seed=int(key or 0) % 97)
-            for raw in handwrite.FALLBACKS[known:]:
+            self.last_fallbacks = handwrite.FALLBACKS[known:]
+            for raw in self.last_fallbacks:
                 log.warning("%s/%s: handwritten page shows a formula as plain text: %s", chat, key, raw[:120])
             return pages
         except Exception as e:
@@ -258,6 +264,8 @@ class Service:
         photos = dict(photos or {})
         pages = self.handwritten_pages(chat, text, photos, key or reply_to)
         if str(chat) in map(str, self.cfg.get("pages_only", [])):
+            if getattr(self, "last_fallbacks", None):     # the pages are all the reader gets: raw LaTeX must not go out
+                raise UnrenderedPages(f"formula drawn as plain text: {self.last_fallbacks[0][:120]}")
             return self.send_pages_only(chat, pages, reply_to)
         inline = pages[:max(0, MAX_RICH_PHOTOS - len(photos))]
         rest = pages[len(inline):]
@@ -717,7 +725,12 @@ class Service:
         if reason:
             self.draft(chat, target, reason, message, batch_ids=ids, photos=photos)
             return done("draft", reason, message)
-        sent = self.send_answer(chat, message, reply_to=target, photos=photos)
+        try:
+            sent = self.send_answer(chat, message, reply_to=target, photos=photos)
+        except UnrenderedPages as e:
+            reason = f"varaqda formula chizilmadi: {e}"
+            self.draft(chat, target, reason, message, batch_ids=ids, photos=photos)
+            return done("draft", reason, message)
         self.store.record_sent(chat, sent, "reply", chat, target, ids, message, figures_text(photos))
         self.send_files(chat, photos)
         return done("replied", f"confidence={solved['confidence']}", message)

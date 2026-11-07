@@ -161,3 +161,26 @@ class PunctuationTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BraceTest(unittest.TestCase):
+    """Decision of 2026-11-08: underbrace reached a group as raw LaTeX (Milliy_Sertifikat_BMBA/1014236)."""
+
+    def test_underbrace_with_label_becomes_underset(self):
+        from tgsolver.handwrite import normalize
+        self.assertEqual(normalize(r"\underbrace{99\ldots9}_{10\mathrm{\ ta}}"), r"\underset{10\mathrm{\ ta}}{99\ldots9}")
+
+    def test_overbrace_and_bare_underbrace(self):
+        from tgsolver.handwrite import normalize
+        self.assertEqual(normalize(r"\overbrace{a+b}^{n}"), r"\overset{n}{a+b}")
+        self.assertEqual(normalize(r"\underbrace{x}_2"), r"\underset{2}{x}")
+        self.assertEqual(normalize(r"\underbrace{x}"), r"{x}")
+
+    def test_underbrace_draws_without_fallback(self):
+        import tempfile
+        from pathlib import Path
+        from tgsolver import handwrite
+        known = len(handwrite.FALLBACKS)
+        with tempfile.TemporaryDirectory() as d:
+            handwrite.render(r"$$A=9+99+\ldots+\underbrace{99\ldots9}_{10\mathrm{\ ta}}$$", Path(d) / "p")
+        self.assertEqual(handwrite.FALLBACKS[known:], [])

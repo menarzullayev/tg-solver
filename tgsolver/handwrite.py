@@ -83,9 +83,38 @@ def unwrap(tex, command, before="", after=""):
     return tex
 
 
+def braces(tex, command, mark, stack):
+    """\\underbrace{x}_{n} and \\overbrace{x}^{n}, which mathtext lacks, become \\underset{n}{x} / \\overset{n}{x}."""
+    head = "\\" + command + "{"
+    while (start := tex.find(head)) >= 0:
+        depth, i = 1, start + len(head)
+        while i < len(tex) and depth:
+            depth += {"{": 1, "}": -1}.get(tex[i], 0)
+            i += 1
+        if depth:
+            break
+        group, label, end = tex[start + len(head):i - 1], "", i
+        m = re.match(r"\s*" + re.escape(mark) + r"\s*", tex[i:])
+        if m:
+            j = i + m.end()
+            if j < len(tex) and tex[j] == "{":
+                d, k = 1, j + 1
+                while k < len(tex) and d:
+                    d += {"{": 1, "}": -1}.get(tex[k], 0)
+                    k += 1
+                if not d:
+                    label, end = tex[j + 1:k - 1], k
+            elif j < len(tex):
+                label, end = tex[j], j + 1
+        tex = tex[:start] + ("\\" + stack + "{" + label + "}{" + group + "}" if label else "{" + group + "}") + tex[end:]
+    return tex
+
+
 def normalize(tex: str) -> str:
     for pat, rep in REWRITE:
         tex = re.sub(pat, rep, tex)
+    tex = braces(tex, "underbrace", "_", "underset")
+    tex = braces(tex, "overbrace", "^", "overset")
     tex = unwrap(tex, "boxed", "{", "}")      # the braces keep \sim\boxed{x} from becoming \simx
     tex = unwrap(tex, "underline", lambda group: r"\underset{" + r"\_" * underline_length(group) + "}{", "}")
     tex = re.sub(r"\\sqrt(?![\[{a-zA-Z])\s*" + ONE, r"\\sqrt{\1}", tex)

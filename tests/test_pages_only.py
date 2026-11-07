@@ -83,6 +83,26 @@ class PagesOnlyTest(unittest.TestCase):
         with self.assertRaises(McpError):
             self.answer(GUARDED, 2)
 
+    def test_pages_with_raw_latex_are_not_sent(self):
+        """Pages are all the reader gets there; a formula drawn as plain text stops the send (2026-11-08)."""
+        from tgsolver.service import UnrenderedPages
+
+        def render(*a, **k):
+            self.svc.last_fallbacks = [r"\weird{x}"]
+            return self.page(2)
+        with mock.patch.object(self.svc, "handwritten_pages", side_effect=render):
+            with self.assertRaises(UnrenderedPages):
+                self.svc.send_answer(GUARDED, "# Javob", reply_to=11, key=11)
+        self.assertEqual(self.svc.tg.sends(), [])
+
+    def test_raw_latex_in_other_groups_still_goes_with_the_rich_text(self):
+        def render(*a, **k):
+            self.svc.last_fallbacks = [r"\weird{x}"]
+            return self.page(2)
+        with mock.patch.object(self.svc, "handwritten_pages", side_effect=render):
+            self.svc.send_answer(OTHER, "# Javob", reply_to=11, key=11)
+        self.assertEqual(self.svc.tg.sends(), ["send_rich_message"])
+
     def test_other_groups_still_get_the_rich_answer(self):
         self.answer(OTHER, 2)
         self.assertEqual(self.svc.tg.sends(), ["send_rich_message"])
