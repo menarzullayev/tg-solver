@@ -167,3 +167,18 @@ Tables are allowed only as `<table bordered compact>` (Markdown tables are not c
 scroll on phones): one row per line, at most 6 columns, 10 rows and 26 characters per row.
 `tests/approved_mobile.md` is a message confirmed to read well on a phone;
 `tests/rejected_wide.md` is the one that needed horizontal scrolling.
+
+## Measuring the verifier (offline)
+
+`tools/verify_eval.py` measures how often the `verify` stage catches a known error, with and
+without being shown the proposed reply. It reads `~/.tg-solver` read-only, calls `llm.run` only,
+and never touches Telegram or `state.db` (decision: `docs/decisions/DECISION-001-verify-measurement-boundary.md`).
+
+```
+python -m tools.verify_eval plan   --n-inject 36 --n-control 12 --seed 1
+python -m tools.verify_eval run    --condition both [--limit N]
+python -m tools.verify_eval report
+```
+
+Only saved jobs with a short numeric final answer, no drawings and no earlier answers are used;
+proofs and how-to questions are left out. Results land in `~/.tg-solver/eval-verify/`.
