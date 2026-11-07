@@ -280,6 +280,10 @@ def condition_b(case, model, timeout, call=llm.run):
 
 CONDITIONS = {"A": condition_a, "B": condition_b}
 
+# cells that must never be read as a detection rate: B never sees the steps, so a flag on a step case
+# is an unrelated disagreement (pilot 5: 2 of 2 step cases flagged, neither through the injected step)
+NOT_MEASURABLE = {("B", "step"): "not a detection rate: B never sees the steps; counts unrelated disagreement"}
+
 
 # ---------- metrics ----------
 def wilson(k, n, z=1.96):
@@ -381,7 +385,11 @@ def main(argv=None):
     for (cond, kind), s in sorted(summarize(results).items()):
         rate = "-" if s["rate"] is None else f"{s['rate']:.2f}"
         lo, hi = s["ci95"]
-        print(f"{cond:<10}{kind:<12}{s['n']:>4}{s['detected']:>10}{rate:>8}   {lo:.2f}-{hi:.2f}   {s['errors']}")
+        print(f"{cond:<10}{kind:<12}{s['n']:>4}{s['detected']:>10}{rate:>8}   {lo:.2f}-{hi:.2f}   {s['errors']}"
+              + (f"   <- {NOT_MEASURABLE[(cond, kind)]}" if (cond, kind) in NOT_MEASURABLE else ""))
+    usage = [r["usage"] for r in results if r.get("usage")]
+    if usage:
+        print(f"calls: {len(results)} | cost: ${sum(u.get('cost') or 0 for u in usage):.2f}")
     return 0
 
 

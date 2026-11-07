@@ -36,3 +36,25 @@ that needs the harness result first.
   difference between A and B has two causes.
 - B cannot see intermediate steps by construction; it can only catch final-answer and statement
   errors.
+
+## Harness validation pilots (2026-11-08): NOT the experiment
+Five small pilots on the saved jobs were used to validate the harness, and each found a defect
+that was fixed (tests 249 -> 288): missing chat context and images, non-numeric tasks (proofs,
+how-to questions), a task-number prefix, decimal numbering cut as numbering, plan starvation across
+error kinds, and a reading comparator that flagged a summarised statement.
+
+Last pilot (9 cases, 18 calls, 0 errors, $1.32, 5.4 minutes, about $0.07 and 18 s per call):
+
+| Condition | Control (false alarm) | final | statement | step |
+|---|---|---|---|---|
+| A (sees the reply) | 0/3 | 2/2 | 2/2 | 1/2 |
+| B (blind) | 0/3 | 2/2 | 2/2 | not measurable* |
+
+\* B never sees the steps, so a flag on a step case is an unrelated disagreement (it flagged 2 of 2).
+
+n is 2-3 per cell: this validates the tool, it is not evidence about the verifier. The one A miss
+is a single case.
+
+Eligible data: 50 saved jobs (numeric answer, no drawing, no earlier answers). The designed
+60 injected + 30 control is not possible; the data supports 12 per error kind + 12 controls
+(96 calls, about $7, about 30 minutes).

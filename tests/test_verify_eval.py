@@ -337,6 +337,24 @@ class LoadCases(unittest.TestCase):
         self.assertIn("GROUP OWNER (you)", text.split("\n")[2])
 
 
+class Report(unittest.TestCase):
+    def test_b_on_step_errors_is_labelled_not_measurable_in_the_report(self):
+        import io
+        import tempfile
+        from contextlib import redirect_stdout
+        out = Path(tempfile.mkdtemp())
+        (out / "results.jsonl").write_text(
+            '{"case":"c1","condition":"B","injected":"step","detected":true,"usage":{"cost":0.07}}\n'
+            '{"case":"c2","condition":"A","injected":"step","detected":false}\n', encoding="utf-8")
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            ve.main(["report", "--out", str(out)])
+        lines = {l.split()[0] + " " + l.split()[1]: l for l in buf.getvalue().splitlines() if l[:1] in "AB"}
+        self.assertIn("not a detection rate", lines["B step"])
+        self.assertNotIn("not a detection rate", lines["A step"])
+        self.assertIn("cost: $0.07", buf.getvalue())
+
+
 class Boundary(unittest.TestCase):
     def test_the_harness_source_cannot_reach_telegram_or_write_state(self):
         self.assertEqual(ve.assert_no_network(SRC), [])
