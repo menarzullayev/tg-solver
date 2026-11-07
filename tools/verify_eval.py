@@ -313,6 +313,46 @@ def summarize(results):
     return out
 
 
+# ---------- paired analysis (rule fixed in DECISION-002 before the run) ----------
+PAIRED_KINDS = ("final", "statement")        # B cannot see steps, so step is not compared
+H1_MIN_DIFF, H1_MAX_P = 0.15, 0.10
+
+
+def mcnemar_exact(b, c):
+    """Exact two-sided McNemar p on the discordant pairs: b = only B caught, c = only A caught."""
+    n = b + c
+    if n == 0:
+        return 1.0
+    k = min(b, c)
+    return min(1.0, 2 * sum(math.comb(n, i) for i in range(k + 1)) / 2 ** n)
+
+
+def paired(results, kinds=PAIRED_KINDS):
+    """A and B on the same corrupted cases. A pair needs a result without an error from both
+    conditions; the pairs left out are counted, never dropped silently."""
+    by = {}
+    for r in results:
+        if r["injected"] in kinds:
+            by.setdefault((r["case"], r["injected"]), {})[r["condition"]] = r
+    pairs, left_out = [], 0
+    for res in by.values():
+        a, b = res.get("A"), res.get("B")
+        if a is None or b is None or a.get("error") or b.get("error"):
+            left_out += 1
+            continue
+        pairs.append((bool(a["detected"]), bool(b["detected"])))
+    n = len(pairs)
+    only_b = sum(1 for a, b in pairs if b and not a)
+    only_a = sum(1 for a, b in pairs if a and not b)
+    rate_a = sum(a for a, _ in pairs) / n if n else None
+    rate_b = sum(b for _, b in pairs) / n if n else None
+    diff = None if n == 0 else rate_b - rate_a
+    p = mcnemar_exact(only_b, only_a)
+    return {"pairs": n, "left_out": left_out, "rate_A": rate_a, "rate_B": rate_b, "diff_B_minus_A": diff,
+            "only_B_caught": only_b, "only_A_caught": only_a, "mcnemar_p": p,
+            "H1_supported": bool(n and diff >= H1_MIN_DIFF and p < H1_MAX_P)}
+
+
 def assert_no_network(source):
     """The harness must not be able to reach Telegram or write state; returns the offending tokens."""
     body = re.sub(r"FORBIDDEN = \(.*?\)\n", "", source, flags=re.S)       # the list itself is not a use
@@ -390,6 +430,14 @@ def main(argv=None):
     usage = [r["usage"] for r in results if r.get("usage")]
     if usage:
         print(f"calls: {len(results)} | cost: ${sum(u.get('cost') or 0 for u in usage):.2f}")
+    pr = paired(results)
+    if pr["pairs"] or pr["left_out"]:
+        f = lambda x: "-" if x is None else f"{x:.2f}"
+        print(f"\npaired (final + statement): pairs={pr['pairs']} left_out={pr['left_out']} "
+              f"A={f(pr['rate_A'])} B={f(pr['rate_B'])} B-A={f(pr['diff_B_minus_A'])} "
+              f"only_B_caught={pr['only_B_caught']} only_A_caught={pr['only_A_caught']} McNemar p={pr['mcnemar_p']:.3f}")
+        print(f"H1 (A misses more than B; needs B-A >= {H1_MIN_DIFF} and p < {H1_MAX_P}): "
+              f"{'SUPPORTED' if pr['H1_supported'] else 'NOT SUPPORTED (includes inconclusive)'}")
     return 0
 
 

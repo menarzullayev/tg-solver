@@ -337,6 +337,78 @@ class LoadCases(unittest.TestCase):
         self.assertIn("GROUP OWNER (you)", text.split("\n")[2])
 
 
+class Paired(unittest.TestCase):
+    """The analysis rule of DECISION-002, tested before the run so the result cannot move it."""
+
+    def pair(self, case, kind, a, b, a_err=False, b_err=False):
+        ra = {"case": case, "condition": "A", "injected": kind, "detected": a}
+        rb = {"case": case, "condition": "B", "injected": kind, "detected": b}
+        if a_err:
+            ra["error"] = "timeout"
+        if b_err:
+            rb["error"] = "timeout"
+        return [ra, rb]
+
+    def test_mcnemar_exact_known_values(self):
+        self.assertEqual(ve.mcnemar_exact(0, 0), 1.0)
+        self.assertAlmostEqual(ve.mcnemar_exact(5, 0), 0.0625)
+        self.assertAlmostEqual(ve.mcnemar_exact(6, 1), 0.125)
+        self.assertEqual(ve.mcnemar_exact(3, 3), 1.0)
+        self.assertEqual(ve.mcnemar_exact(4, 0), ve.mcnemar_exact(0, 4))      # symmetric
+
+    def test_h1_needs_both_the_difference_and_the_p_value(self):
+        # B catches 5 that A misses, A catches none, 7 caught by both: diff 5/12... p = 0.0625
+        rs = []
+        for i in range(5):
+            rs += self.pair(f"x{i}", "final", False, True)
+        for i in range(7):
+            rs += self.pair(f"y{i}", "statement", True, True)
+        r = ve.paired(rs)
+        self.assertEqual((r["pairs"], r["only_B_caught"], r["only_A_caught"]), (12, 5, 0))
+        self.assertAlmostEqual(r["diff_B_minus_A"], 5 / 12)
+        self.assertTrue(r["H1_supported"])
+
+    def test_a_big_difference_without_enough_pairs_is_not_supported(self):
+        r = ve.paired(self.pair("x", "final", False, True) + self.pair("y", "final", False, True))
+        self.assertEqual(r["diff_B_minus_A"], 1.0)
+        self.assertGreaterEqual(r["mcnemar_p"], 0.10)                          # 2 pairs: p = 0.5
+        self.assertFalse(r["H1_supported"])
+
+    def test_a_small_difference_is_not_supported_even_if_p_is_small(self):
+        rs = []
+        for i in range(30):
+            rs += self.pair(f"h{i}", "final", True, True)
+        for i in range(5):
+            rs += self.pair(f"n{i}", "final", False, True)                     # diff 5/35 = 0.143 < 0.15
+        r = ve.paired(rs)
+        self.assertLess(r["mcnemar_p"], 0.10)
+        self.assertFalse(r["H1_supported"])
+
+    def test_when_a_is_better_h1_is_not_supported(self):
+        rs = []
+        for i in range(8):
+            rs += self.pair(f"a{i}", "final", True, False)
+        r = ve.paired(rs)
+        self.assertLess(r["diff_B_minus_A"], 0)
+        self.assertFalse(r["H1_supported"])
+
+    def test_step_and_controls_are_not_in_the_comparison(self):
+        rs = self.pair("s", "step", False, True) + self.pair("c", None, False, True)
+        r = ve.paired(rs)
+        self.assertEqual((r["pairs"], r["left_out"]), (0, 0))
+        self.assertFalse(r["H1_supported"])
+
+    def test_pairs_with_an_error_are_counted_as_left_out_not_dropped_silently(self):
+        rs = (self.pair("e1", "final", False, True, b_err=True) + self.pair("e2", "statement", True, True, a_err=True)
+              + self.pair("ok", "final", True, True))
+        r = ve.paired(rs)
+        self.assertEqual((r["pairs"], r["left_out"]), (1, 2))
+
+    def test_an_unpaired_case_is_left_out(self):
+        r = ve.paired([{"case": "z", "condition": "A", "injected": "final", "detected": True}])
+        self.assertEqual((r["pairs"], r["left_out"]), (0, 1))
+
+
 class Report(unittest.TestCase):
     def test_b_on_step_errors_is_labelled_not_measurable_in_the_report(self):
         import io
