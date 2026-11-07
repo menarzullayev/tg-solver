@@ -207,9 +207,19 @@ def _reactions(blocks):
     return joined
 
 
+def unknowns(message):
+    """Single letters the reply uses as names of unknown substances ("X va Y", "Y ning molyar massasi"),
+    which must not be read as the elements Y (yttrium), B (boron) and so on."""
+    plain = re.sub(r"\$\$.*?\$\$|\$[^$]*\$", " ", message, flags=re.S)
+    found = set(re.findall(r"(?<![\w\\])([A-Z])(?=\s+(?:va|ni|ning|ga|da|dan|metall|modda|element|deb)\b|\s*[=–—])", plain))
+    found |= set(re.findall(r"\bva\s+([A-Z])\b", plain))
+    return found
+
+
 def check(message):
     """Problems found in a reply; empty when everything readable is right."""
     blocks, inline = _formulas(message)
+    unknown = unknowns(message)
     problems = []
     for tex in _reactions(blocks) + inline:
         if "\\mathrm" not in tex or "\\lim" in tex or not ARROW.search(tex):
@@ -228,6 +238,8 @@ def check(message):
         if not value:
             continue
         got = float(value.group(1).replace("{,}", ".").replace(",", "."))
+        if _clean(formula).strip() in unknown:     # "M(Y)" of an unknown metal Y, not yttrium
+            continue
         try:
             real = molar_mass(formula)
             book = molar_mass(formula, BOOK_MASS)

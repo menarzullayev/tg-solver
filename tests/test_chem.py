@@ -61,3 +61,17 @@ class CheckTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UnknownLetterTest(unittest.TestCase):
+    """Decision of 2026-11-08: "M(Y)=64" for an unknown metal Y was read as yttrium (Kimyo_Sertifikat_Chat/784573)."""
+
+    def test_unknown_metal_letter_is_not_an_element(self):
+        msg = "X va Y metallar. Y ning molyar massasi:\n\n$$M(\mathrm{Y})=\frac{12{,}864}{0{,}201}=64$$"
+        self.assertEqual(chem.check(msg), [])
+
+    def test_a_real_element_is_still_checked(self):
+        self.assertEqual(chem.check("Ittriy: $M(\mathrm{Y})=64$ g/mol"), ["M(Y)=64, aslida 88.9"])
+
+    def test_answer_options_do_not_make_unknowns(self):
+        self.assertEqual(chem.unknowns("Javob: B) 5, C) 6"), set())
