@@ -11,7 +11,7 @@ from tgsolver.service import MAX_RICH_PHOTOS, Service
 
 ROOT = Path(__file__).resolve().parent.parent
 SHORT = "# 1-misol\n\n**Shart.** $2+2$.\n\n## Javob\n\n$4$"
-LONG = "# Uzun\n\n" + "\n\n".join(f"$$x_{{{i}}}=\\dfrac{{{i}}}{{2}}$$" for i in range(150))
+LONG = "# Uzun\n\n" + "\n\n".join(f"$$x_{{{i}}}=\\dfrac{{{i}}}{{2}}$$" for i in range(600))
 
 
 class FakeTg:
@@ -69,7 +69,7 @@ class SendAnswerTest(Base):
         self.assertEqual(self.svc.tg.of("send_album") + self.svc.tg.of("send_file"), [])   # no separate album
 
     def test_several_pages_open_the_message_as_a_carousel(self):
-        text = "# Uzun\n\n" + "\n\n".join(f"$$x_{{{i}}}=\\dfrac{{{i}}}{{2}}$$" for i in range(40))
+        text = "# Uzun\n\n" + "\n\n".join(f"$$x_{{{i}}}=\\dfrac{{{i}}}{{2}}$$" for i in range(160))
         self.svc.send_answer("grp", text, reply_to=7)
         (rich,) = self.svc.tg.of("send_rich_message")
         self.assertGreater(len(rich["photos"]), 1)

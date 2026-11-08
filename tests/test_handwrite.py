@@ -61,13 +61,48 @@ class BlocksTest(unittest.TestCase):
 
 class RenderTest(unittest.TestCase):
     def test_a_long_reply_flows_onto_more_pages(self):
-        md = "# Uzun\n\n" + "\n\n".join(f"$$x_{{{i}}}=\\dfrac{{{i}}}{{2}}$$" for i in range(40)) + "\n\n## Javob\n\n$x=1$"
+        md = "# Uzun\n\n" + "\n\n".join(f"$$x_{{{i}}}=\\dfrac{{{i}}}{{2}}$$" for i in range(160)) + "\n\n## Javob\n\n$x=1$"
         with tempfile.TemporaryDirectory() as d:
             before = len(hw.FALLBACKS)
             pages = hw.render(md, Path(d) / "r", date="04.11.2026")
             self.assertGreater(len(pages), 1)
             self.assertTrue(all(p.exists() and p.stat().st_size > 20000 for p in pages))
             self.assertEqual(len(hw.FALLBACKS), before)
+
+
+class SharedLineTest(unittest.TestCase):
+    """Decision of 2026-11-08: pages were half empty because every short formula took a full line;
+    short consecutive formulas now share a line, and a "=…" line follows the formula it continues."""
+
+    def lines(self, texs):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        w = hw.Writer(Path(tmp.name) / "p")
+        self.addCleanup(lambda: hw.plt.close("all"))
+        got = []
+        w.line = lambda boxes, indent=0.0: got.append(boxes)
+        w.displays(texs, hw.INK)
+        return got
+
+    def test_short_formulas_share_a_line(self):
+        got = self.lines([r"M_{31}=8", r"M_{32}=-15", r"M_{33}=12"])
+        self.assertEqual(len(got), 1)
+        self.assertEqual(sum(isinstance(b, hw.Gap) for b in got[0]), 2)
+
+    def test_a_continuation_follows_closely(self):
+        got = self.lines([r"M_{31}=-3+16-5", r"=8"])
+        self.assertEqual(len(got), 1)
+        self.assertFalse(any(isinstance(b, hw.Gap) for b in got[0]))     # no wide gap before "=8"
+
+    def test_long_formulas_keep_their_own_lines(self):
+        long = r"\int_0^1 x^2\,dx+\int_0^1 x^3\,dx+\int_0^1 x^4\,dx+\int_0^1 x^5\,dx"
+        self.assertEqual(len(self.lines([long, long])), 2)
+
+    def test_pairing_can_be_switched_off(self):
+        old = hw.PAIR_DISPLAYS
+        hw.PAIR_DISPLAYS = False
+        self.addCleanup(setattr, hw, "PAIR_DISPLAYS", old)
+        self.assertEqual(len(self.lines([r"a=1", r"b=2"])), 2)
 
 
 class UnknownTexTest(unittest.TestCase):

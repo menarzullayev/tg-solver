@@ -25,8 +25,14 @@ INLINE_MATH_SCALE = 0.88    # Segoe Print runs wider than Patrick Hand at the sa
 INK, RED, GRID, MARGIN = "#1d3f8f", "#c62828", "#a9c8e8", "#e57373"
 CELL, W, H = 5.0, 210.0, 297.0               # mm
 LEFT, RIGHT, TOP, BOTTOM = 12.0, 180.0, 10.0, 285.0
-TEXT, MATH, HEAD1, HEAD2 = 20, 18, 26, 23       # pt; Patrick Hand is narrow, so larger than usual
+TEXT, MATH, HEAD1, HEAD2 = 17, 16, 23, 20       # pt; Patrick Hand is narrow, so larger than usual
 DPI = 150
+GRAIN = CELL / 2         # line heights are whole multiples of this (mm)
+MIN_LINE = 1.5 * CELL    # height of one ordinary line of text (mm)
+PAIR_DISPLAYS = True     # short consecutive display formulas share a line
+PAIR_GAP = 4 * CELL      # room between formulas on a shared line (mm)
+PARA_GAP = CELL / 2      # empty space after a paragraph
+HEAD_GAP = CELL          # empty space before a heading
 SPACE = 1.6                                     # mm between words and boxes on a line
 MM = 25.4 / DPI                                 # mm per pixel
 
@@ -183,6 +189,17 @@ class Text:
                      rotation=rnd.uniform(-0.4, 0.4), rotation_mode="anchor", zorder=3)
 
 
+class Gap:
+    """Empty room between two formulas that share a line."""
+    s, h = "", 0.0
+
+    def __init__(self, w):
+        self.w = w
+
+    def draw(self, page, x, cy, rnd):
+        pass
+
+
 class Matrix:
     def __init__(self, page, kind, body, size, colour=INK):
         self.kind, _, bar = kind.partition("|")
@@ -320,8 +337,8 @@ class Writer:
         if self.y + h > BOTTOM:
             self.new_page()
 
-    def line(self, boxes, indent=0.0, min_rows=2):
-        """Place boxes on as many lines as needed, each line a whole number of grid rows."""
+    def line(self, boxes, indent=0.0):
+        """Place boxes on as many lines as needed; line heights are whole multiples of GRAIN."""
         if not boxes:
             return
         space = SPACE
@@ -337,16 +354,16 @@ class Writer:
         rows.append(cur)
         for r in rows:
             h = max(b.h for b in r)
-            n = max(min_rows, math.ceil((h + 2.0) / CELL))
-            self.room(n * CELL)
-            cy = self.y + n * CELL / 2 + (0.8 if n == min_rows else 0)
+            lh = max(MIN_LINE, math.ceil((h + 2.0) / GRAIN) * GRAIN)
+            self.room(lh)
+            cy = self.y + lh / 2 + (0.8 if lh == MIN_LINE else 0)
             x = LEFT + indent + self.rnd.uniform(-0.5, 0.5)
             for k, b in enumerate(r):
                 if k and getattr(b, "s", "") in PUNCTUATION:
                     x -= space
                 b.draw(self.page, x, cy, self.rnd)
                 x += b.w + space
-            self.y += n * CELL
+            self.y += lh
             self.last_right = max(getattr(self, "last_right", 0), x)
             self.last_bottom = cy + h / 2              # where the ink of this line ends
 
@@ -357,15 +374,38 @@ class Writer:
                                                  self.y - self.answer_top, fill=False, ec=RED, lw=1.2, zorder=3))
         self.answer_top = None
 
-    def display(self, tex, colour):
+    def fitted(self, tex, colour):
+        """The formula's boxes at the largest size (MATH or less) that fits one line, and their width."""
         size = MATH
         while True:
             boxes = math_boxes(self.page, tex, size, colour)
             total = sum(b.w for b in boxes) + SPACE * (len(boxes) - 1)
             if total <= RIGHT - LEFT - CELL or size <= 10:
-                break
+                return boxes, total
             size -= 1
-        self.line(boxes, indent=CELL)
+
+    def display(self, tex, colour):
+        self.displays([tex], colour)
+
+    def displays(self, texs, colour):
+        """Consecutive display formulas; short ones share a line, side by side, as in a notebook."""
+        width = RIGHT - LEFT - CELL
+        row, used = [], 0.0
+        for tex in texs:
+            boxes, w = self.fitted(tex, colour)
+            # "=…", "+…": the previous formula goes on; it follows it closely or starts the next line
+            more = tex.lstrip()[:1] in ("=", "+", "-") or tex.lstrip().startswith(("\\cdot", "\\Rightarrow"))
+            gap = SPACE if more else PAIR_GAP
+            if row and (not PAIR_DISPLAYS or used + gap + w > width):
+                self.line(row, indent=CELL)
+                row, used = [], 0.0
+            if row:
+                if not more:
+                    row.append(Gap(PAIR_GAP - 2 * SPACE))
+                used += gap
+            row += boxes
+            used += w
+        self.line(row, indent=CELL)
 
     def table(self, rows, colour):
         cell = lambda c: INLINE.sub(lambda m: "$" + normalize(m.group(1)) + "$", c)
@@ -411,13 +451,19 @@ class Writer:
 
     def write(self, markdown):
         answer = False
+        merged = []                     # consecutive display formulas travel together
         for kind, payload in blocks(markdown):
+            if kind == "display" and merged and merged[-1][0] == "displays":
+                merged[-1][1].append(payload)
+            else:
+                merged.append(("displays", [payload]) if kind == "display" else (kind, payload))
+        for kind, payload in merged:
             if kind.startswith("head"):
                 self.close_answer()
                 answer = payload.lower().startswith("javob")
                 size = {"head1": HEAD1, "head2": HEAD2}.get(kind, TEXT + 1)
                 if self.y > TOP + 2 * CELL:
-                    self.y += CELL if kind != "head3" else 0
+                    self.y += HEAD_GAP if kind != "head3" else 0
                 boxes = inline_boxes(self.page, payload, size)
                 self.room(3 * CELL)
                 top = self.y
@@ -431,12 +477,12 @@ class Writer:
                     self.last_right = 0.0           # the box fits the answer, not the widest line so far
                 continue
             colour = RED if answer else INK
-            if kind == "display":
-                self.display(payload, colour)
+            if kind == "displays":
+                self.displays(payload, colour)
             elif kind == "para":
                 self.line(inline_boxes(self.page, payload, TEXT, colour))
                 if not payload.startswith("• "):
-                    self.y += CELL                     # one empty row after a paragraph, not inside a list
+                    self.y += PARA_GAP                 # empty space after a paragraph, not inside a list
             elif kind == "table":
                 self.table(payload, colour)
             elif kind == "image":
