@@ -64,7 +64,8 @@ REWRITE = [
     (r"\\tg(?![a-z])", r"\\mathrm{tg}"), (r"\\ctg(?![a-z])", r"\\mathrm{ctg}"), (r"\\arctg(?![a-z])", r"\\mathrm{arctg}"),
     (r"\\left\.|\\right\.", ""), (r"\\,|\\;|\\!|\\:", r"\\ "),
     (r"\\(?:no)?limits(?![a-z])", ""), (r"\\[lr]vert(?![a-z])", "|"), (r"\\[lr]Vert(?![a-z])", r"\\|"),
-    (r"\\pmod\{([^{}]*)\}", r"\\ (\\mathrm{mod}\\ \1)"), (r"\\&", "&"),
+    (r"\\pmod\{([^{}]*)\}", r"\\ (\\mathrm{mod}\\ \1)"), (r"\\pmod\s*(\d+|[a-zA-Z])", r"\\ (\\mathrm{mod}\\ \1)"),
+    (r"\\bmod(?![a-z])", r"\\ \\mathrm{mod}\\ "), (r"\\&", "&"),
 ]
 ONE = r"(\\[a-zA-Z]+|\{[^{}]*\}|[0-9a-zA-Z])"     # one argument: a command, a group or a single character
 

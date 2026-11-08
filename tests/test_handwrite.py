@@ -111,7 +111,8 @@ class UnknownTexTest(unittest.TestCase):
     def test_commands_seen_in_real_answers_are_drawn_as_maths(self):
         for tex in (r"\lim\limits_{x\to\infty}\dfrac{2x^3-1}{x^3-6}", r"\underline{\lim}\limits_{n\to\infty}x_n",
                     r"\overline{\lim}\limits_{n\to\infty}x_n", r"\lvert\vec a\rvert=\lvert\vec b\rvert",
-                    r"\boxed{\dfrac{1}{2}}", r"a\sim\boxed{x=1}", r"a\equiv b\pmod{3}", r"\sum\nolimits_{i}x_i", r"\mathrm{A\&B}"):
+                    r"\boxed{\dfrac{1}{2}}", r"a\sim\boxed{x=1}", r"a\equiv b\pmod{3}", r"\sum\nolimits_{i}x_i", r"\mathrm{A\&B}",
+                    r"55\ldots59\equiv559\pmod 7", r"x\equiv3\pmod n", r"a\bmod b=1"):   # fizika_masalayechim 104716
             with tempfile.TemporaryDirectory() as d:
                 before = len(hw.FALLBACKS)
                 self.assertTrue(hw.render(f"$${tex}$$", Path(d) / "r"), tex)
