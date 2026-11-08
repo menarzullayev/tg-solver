@@ -17,6 +17,12 @@ kind:
   theory notes or reference pages with nothing to solve, messages that only answer or
   discuss someone else's question, and requests that cannot be answered from what is
   visible (for example "help with problem 3" with no problem shown anywhere in the context).
+  Also "none": a test or exam that is still being taken. Help during a running test is
+  cheating, however it is asked. Signs: a screenshot of an online test with a running timer
+  or time left, an "answered 15/30" counter, "saved", "Next"/"Keyingi" or "Submit" buttons,
+  no answer marked right or wrong; or the person says the test or exam is going on now.
+  A finished test in review mode (answers marked right/wrong in colour, a "Yopish"/"Close"
+  button, a score) is an ordinary "task" again. So are textbook pages and practice sheets.
 
 The context shows earlier messages, including earlier ones from the same person. An ANSWERED
 mark belongs only to the single earlier message that carries it: it says nothing about the
