@@ -611,6 +611,12 @@ class Service:
         recent = max(r["ts"] for r in batch) - cfg["context_image_minutes"] * 60
         photo_rows = [r for r in context if r["sender_id"] == sender_id and r["media"] == "photo"
                       and r["ts"] >= recent] + [r for r in batch if r["media"] == "photo"]
+        # a message answering a photo is about that photo, whoever posted it and however old it is
+        # (someone replies with a worked solution to another member's task photo)
+        have = {r["id"] for r in photo_rows}
+        targets = [r for r in self.store.rows(chat, [r["reply_to"] for r in batch if r["reply_to"]])
+                   if r["media"] == "photo" and r["id"] not in have]
+        photo_rows = targets + photo_rows[len(photo_rows) - max(cfg["max_images"] - len(targets), 0):]
         images, gone = [], []
         for r in photo_rows[-cfg["max_images"]:]:
             try:

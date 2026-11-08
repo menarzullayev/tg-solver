@@ -129,6 +129,34 @@ class DeletedPhotoTest(GuardTest):
         self.assertEqual(self.svc.tg.chats(), [GROUP])
 
 
+class ReplyTargetPhotoTest(GuardTest):
+    """Case Kimyo_masala_yech1m 2026-11-06: a member answered another member's task photo with a
+    worked solution; the photo was never shown to the model, so it could only guess the task."""
+    OTHER = 7116736121
+
+    def request(self, reply_to):
+        st, got = self.svc.store, []
+        ok = self.svc.download
+        self.svc.download = lambda chat, mid: got.append(mid) or ok(chat, mid)
+        st.add(GROUP, {"id": 5, "sender": f"O [id={self.OTHER}]", "date": now_iso(-3 * 86400), "text": "26 ni korib beringlar",
+                       "media": "photo"}, ME)
+        for i in range(30, 40):                          # the replier's own recent photos fill max_images
+            st.add(GROUP, {"id": i, "sender": f"G [id={HER}]", "date": now_iso(-30), "text": "", "media": "photo"}, ME)
+        st.add(GROUP, {"id": 41, "sender": f"G [id={HER}]", "date": now_iso(), "text": "26. n = 3, javob C3H6",
+                       "reply_to": reply_to}, ME)
+        with mock.patch.object(service.llm, "run", self.fake_run):
+            self.svc.process(st.rows(GROUP, [41]))
+        return got
+
+    def test_the_replied_photo_is_shown_even_when_old_and_from_another_member(self):
+        got = self.request(reply_to=5)
+        self.assertEqual(got[0], 5)
+        self.assertLessEqual(len(got), self.svc.cfg["max_images"])
+
+    def test_another_members_photo_stays_out_without_a_reply(self):
+        self.assertNotIn(5, self.request(reply_to=None))
+
+
 class ChemistryGateTest(GuardTest):
     def test_an_unbalanced_reaction_goes_to_saved_even_if_the_checker_passed_it(self):
         self.solve["message"] = "**Shart.** H2 yonadi.\n\n$$\\mathrm{H_2}+\\mathrm{O_2}\\rightarrow\\mathrm{H_2O}$$\n\n## Javob\n\n$1$"
