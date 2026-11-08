@@ -155,6 +155,28 @@ class ControlTest(unittest.TestCase):
         self.assertEqual(self.svc.rt.min_confidence, 0.7)
         self.assertIn("0.7", self.say(".conf")[0])
 
+    def test_add_puts_the_group_in_the_watch_folder(self):
+        self.svc.cfg["watch_folder"] = "Ilm-fan"
+        placed = []
+        orig = control.folders.place
+        control.folders.place = lambda tg, chat, title: placed.append((chat, title)) or "Folder: Ilm-fan, -Group"
+        self.addCleanup(setattr, control.folders, "place", orig)
+        answer = self.say(".add newgrp")[0]
+        self.assertEqual(placed, [("newgrp", "Ilm-fan")])
+        self.assertIn("Folder: Ilm-fan, -Group", answer)
+
+    def test_a_failing_folder_step_still_leaves_the_group_watched(self):
+        self.svc.cfg["watch_folder"] = "Ilm-fan"
+        orig = control.folders.place
+        def boom(*a):
+            raise RuntimeError("server closed the connection")
+        control.folders.place = boom
+        self.addCleanup(setattr, control.folders, "place", orig)
+        answer = self.say(".add newgrp")[0]
+        self.assertIn("qo'shildi", answer)
+        self.assertIn("Folder: bajarilmadi (server closed", answer)
+        self.assertIn("newgrp", self.svc.rt.chats)
+
     def test_add_list_del(self):
         self.assertIn("qo'shildi (jonli)", self.say(".add https://t.me/newgrp")[0])
         self.assertIn("allaqachon", self.say(".add @NEWGRP")[0])

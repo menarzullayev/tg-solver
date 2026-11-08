@@ -10,6 +10,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from . import folders
+
 GROUP_COMMANDS = {"solve", "fix", "undo"}
 ME_COMMANDS = {"pause", "resume", "status", "live", "add", "list", "del", "conf", "stats", "help",
                "block", "unblock", "send"}
@@ -163,7 +165,13 @@ def handle_me(svc, cmd, name, arg):
             return f"{chat} topilmadi yoki o'qib bo'lmadi."
         rt.chats[chat] = {"live": True}
         rt.save()
-        return f"{chat} qo'shildi ({_mode(svc, chat)}). Javob faqat shu paytdan keyingi xabarlarga beriladi."
+        text = f"{chat} qo'shildi ({_mode(svc, chat)}). Javob faqat shu paytdan keyingi xabarlarga beriladi."
+        if svc.cfg.get("watch_folder"):
+            try:
+                text += "\n\n" + folders.place(svc.tg, chat, svc.cfg["watch_folder"])
+            except Exception as e:          # the group is watched either way; only the folder step failed
+                text += f"\n\nFolder: bajarilmadi ({str(e)[:80]})"
+        return text
     if name == "del":
         chat = rt.find_chat(arg)
         if not chat:

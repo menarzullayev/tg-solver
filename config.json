@@ -4,6 +4,7 @@
   "owner_ids": [1396503733],
   "chats": ["oliy_matematika_tv", "Oliy_Matematika_fizika_guruhi", "Zukko_matematiklar7", "tatugayordam"],
   "live": true,
+  "watch_folder": "Ilm-fan",
   "drafts_chat": "me",
   "mirror": [
     {"server": "telegram-chigwell-narzullayevs", "chat": 8333682330, "user_id": 8333682330, "label": "Sevinch"},
