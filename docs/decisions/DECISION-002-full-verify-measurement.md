@@ -40,3 +40,31 @@ How is the measurement run, given 50 eligible saved jobs and a measured cost of 
 Synthetic errors; 12 per cell; one domain (numeric maths tasks in Uzbek); one model family; B
 differs from A in input and in comparator; deletions of a number from the statement are not
 measured; step errors are measured for A only.
+
+## Result (2026-11-08), analysis rule unchanged
+96 calls, 0 errors, $5.58 (estimate was $7), 48 cases (57 eligible saved jobs).
+
+| Condition | Control (false alarm) | final | statement | step |
+|---|---|---|---|---|
+| A (sees the reply) | 0/12 | 12/12 | 12/12 | 9/12 (95% CI 0.47-0.91) |
+| B (blind) | 6/12 | 12/12 | 11/12 | not measurable* |
+
+\* B never sees steps; its 6/12 on step cases is unrelated disagreement.
+
+Paired, final + statement, 24 pairs: A 1.00, B 0.96, B-A -0.04, only-B-caught 0, only-A-caught 1,
+exact McNemar p = 1.000. **H1 is NOT SUPPORTED** (rule: B-A >= 0.15 and p < 0.10).
+
+## Reading the result (limits that must travel with it)
+- **Ceiling effect.** The `final` corruption changes only the answer block while the steps keep the
+  old value, so the reply contradicts itself and any reader sees it. A consistent wrong value
+  (steps and answer agree) was not tested; that is the case where seeing the reply could anchor
+  the verifier.
+- **A missed 3 of 12 `step` errors** (a wrong intermediate value with a correct final answer). n = 12.
+- **B's 6/12 false alarms are a comparator weakness, not a verifier verdict**: numbers are compared as
+  tokens, so `11/10` and `1,1` differ, and a verbatim blind reading differs from a summarised saved
+  statement. B is not interpretable until the comparator is fixed; any such change made after seeing
+  this result is a post-hoc revision and must be disclosed as one.
+- Synthetic errors, n = 12 per cell, one domain, one model family, as before.
+
+## Next
+The design weakness (easy, self-contradicting errors) is the highest-dependency issue: see DECISION-003.
