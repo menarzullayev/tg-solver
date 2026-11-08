@@ -50,6 +50,25 @@ class BotFilterTest(unittest.TestCase):
         self.assertEqual([[r["id"] for r in b] for b in batches], [[3]])
         self.assertEqual(len(svc.store.rows("grp", [2])), 1)   # still there as context
 
+    def test_a_channel_post_in_its_group_is_never_answered(self):
+        # owner decision of 2026-11-08: the admin's quiz posted as the channel (Ozodbek_ximik11 155862)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        cfg = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
+        cfg.update(data_dir=tmp.name, chats=["grp"], mirror=[])
+        svc = Service(cfg)
+        self.addCleanup(svc.store.db.close)
+        svc.tg = FakeTg()
+        svc.tg.msgs = [msg(1, "Old [id=5]")]
+        svc.poll()
+        svc.tg.msgs += [msg(2, "KIMYO MASALA YECHISH (@Ozodbekximik11) [id=-1002484898187]",
+                            "Milliy sertifikat testlari · 9-kun. Javobingizni izohga yozing!"),
+                        msg(3, "Zebo [id=8]", "shu testni ishlab bering")]
+        svc.poll()
+        batches = svc.store.ready_batches(0, now=datetime.now().timestamp() + 60)
+        self.assertEqual([[r["id"] for r in b] for b in batches], [[3]])
+        self.assertEqual(len(svc.store.rows("grp", [2])), 1)   # still there as context
+
 
 if __name__ == "__main__":
     unittest.main()

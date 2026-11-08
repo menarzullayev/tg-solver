@@ -390,8 +390,11 @@ class Service:
                     # a bot's post is kept as context but never reaches the model: group bots greet
                     # everyone who joins and post advertising, which only burned triage calls
                     chatter = not is_cmd and not mine and sid != my_id and is_small_talk(m.get("text"), m.get("media"))
+                    # a channel posting in its group (negative id): the admin's own quizzes and promotions,
+                    # never answered (owner decision of 2026-11-08, Ozodbek_ximik11 155862)
+                    channel = isinstance(sid, int) and sid < 0
                     status = ("cmd" if is_cmd else "me" if mine else
-                              "done" if BOT_SENDER.search(m.get("sender", "")) or chatter else None)
+                              "done" if BOT_SENDER.search(m.get("sender", "")) or chatter or channel else None)
                     if self.store.add(chat, m, my_id, status=status):
                         log.info("new %s/%s from %s%s", chat, m["id"], m.get("sender"),
                                  " (command)" if is_cmd else " (small talk)" if chatter else "")
