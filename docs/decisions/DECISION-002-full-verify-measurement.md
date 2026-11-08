@@ -68,3 +68,13 @@ exact McNemar p = 1.000. **H1 is NOT SUPPORTED** (rule: B-A >= 0.15 and p < 0.10
 
 ## Next
 The design weakness (easy, self-contradicting errors) is the highest-dependency issue: see DECISION-003.
+
+## Addendum (2026-11-08, post-hoc): where the three `step` misses landed
+After the result, the three cases A missed were located by diffing the original and the corrupted
+reply. All three corruptions landed in problem-number headings of multi-problem replies (for example
+"**4. ...**"), not in a computation step. A not flagging a changed heading number is reasonable, so
+the `step` cell mixes two things: injections that hit a computation (A caught 9 of 9) and injections
+that hit a heading (A caught 0 of 3).
+
+This reclassification was made after seeing the result and has not been re-measured; the reported
+9/12 stays the pre-registered figure. A `step` injection that skips headings is an open follow-up.
