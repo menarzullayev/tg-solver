@@ -5,6 +5,8 @@ from pathlib import Path
 SOLVE = (Path(__file__).resolve().parent.parent / "prompts" / "solve.md").read_text(encoding="utf-8")
 VERIFY = (Path(__file__).resolve().parent.parent / "prompts" / "verify.md").read_text(encoding="utf-8")
 
+TRIAGE = (Path(__file__).resolve().parent.parent / "prompts" / "triage.md").read_text(encoding="utf-8")
+
 
 class ScopeTest(unittest.TestCase):
     def test_every_visible_problem_is_solved_when_none_is_named(self):
@@ -19,6 +21,10 @@ class ScopeTest(unittest.TestCase):
     def test_an_exam_sheet_is_never_a_reason_to_refuse(self):
         # oliy_matematika_tv 2746157: an "oraliq nazorat" sheet was refused at the solve stage
         self.assertIn("A task from a test,\n  exam or control-work sheet is not such a case", SOLVE)
+
+    def test_a_disputed_answer_is_checked_again(self):
+        self.assertIn("is a \"task\": that answer is\nchecked again", TRIAGE)
+        self.assertIn("set `disputed` true and solve the disputed problem again from scratch", SOLVE)
 
 
 if __name__ == "__main__":

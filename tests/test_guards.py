@@ -224,6 +224,26 @@ class ConfirmTest(GuardTest):
         self.assertEqual(self.run_request(), [])
 
 
+
+class DisputeTest(GuardTest):
+    """Decision of 2026-11-08 (kimyodan_masalalar_guruh 2642593, "2ci savolni xato yechdi"): when the
+    person says our answer is wrong, a checked correction goes out; without a dispute it stays a draft."""
+
+    def dispute(self, disputed, verdict="correct"):
+        self.svc.store.record_sent(GROUP, [800], "reply", GROUP, 10, [9, 10], "2) javob 2,8")
+        self.verify.update(contradicts_earlier=True, verdict=verdict)
+        self.solve["disputed"] = disputed
+        return self.run_request()
+
+    def test_a_checked_correction_of_a_disputed_answer_reaches_the_group(self):
+        self.assertEqual(self.dispute(True), [GROUP])
+
+    def test_a_disputed_correction_the_checker_rejects_goes_to_saved(self):
+        self.assertEqual(self.dispute(True, verdict="incorrect"), ["me"])
+
+    def test_without_a_dispute_a_contradiction_still_goes_to_saved(self):
+        self.assertEqual(self.dispute(False), ["me"])
+
 class DecorativeTextTest(GuardTest):
     """Case Kimyo_masala_yech1m 283380: a task typed in a decorative font was taken for an ad."""
     FANCY = "150 𝗀 40 % ᥣꪱᜒ ოꪱᜒડ ડυᥣ𝖿ɑ𝗍 ౿𝗋ꪱᜒ𝗍ოɑડꪱᜒ 𝗍𝗈'ɣꪱᜒ𐓣𝗀ɑ𐓣ᑯꪱᜒ𝗋"

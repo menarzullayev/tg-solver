@@ -39,9 +39,9 @@ example "shuni ishlab bering", "2-misol", "bu to'g'rimi", a correction or an add
 you cannot decide without seeing it. Otherwise classify as above."""
 SOLVE_SCHEMA = {"type": "object",
                 "required": ["status", "problem_statement", "final_answer", "message", "confidence", "figures",
-                             "reading_changed"],
+                             "reading_changed", "disputed"],
                 "properties": {
-                    "reading_changed": {"type": "boolean"},
+                    "reading_changed": {"type": "boolean"}, "disputed": {"type": "boolean"},
                     "figures": {"type": "array", "items": figure.FIGURE_SCHEMA},
                     "status": {"type": "string", "enum": ["solved", "solution_is_correct", "need_clarification", "cannot_solve"]},
                     "problem_statement": {"type": "string"}, "final_answer": {"type": "string"},
@@ -744,7 +744,8 @@ class Service:
             reason = "shart o'zgartirildi: model rasmdagi yozuvni boshqacha o'qib yechdi"
         elif not verdict.get("statement_matches", True):
             reason = f"shart rasmga mos emas: {verdict['issues']}"
-        elif earlier and not forced and verdict.get("contradicts_earlier"):
+        elif earlier and not forced and verdict.get("contradicts_earlier") and not solved.get("disputed"):
+            # a correction is posted only when the person said the earlier answer is wrong (2026-11-08)
             reason = f"guruhdagi oldingi javobga zid: {verdict['issues']}"
         elif verdict["verdict"] != "correct":
             reason = f"tekshiruv: {verdict['verdict']}. {verdict['issues']} (tekshiruvchi javobi: {verdict['independent_answer']})"

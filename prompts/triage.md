@@ -27,6 +27,10 @@ NEW messages. A new photo or a new question from someone whose earlier, differen
 was answered is a new request. Never treat a NEW image as a repeat of an earlier one that
 you cannot see (shown as "[photo, not shown]"); judge it by its own content.
 
+A NEW message saying that an answer of the group owner is wrong, or that the person got a
+different result ("2-savolni xato yechdi", "menda 3,2 chiqdi"), is a "task": that answer is
+checked again. reply_to_id is that message.
+
 If the new
 messages only add material to a request that was already answered (marked ANSWERED), choose
 "task" only when the addition changes what the answer must be (for example it shows a

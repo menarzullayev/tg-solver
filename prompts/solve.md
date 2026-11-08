@@ -55,6 +55,13 @@ wrong, return "need_clarification" and explain the disagreement in `message`, so
 decides. Answering a part the earlier answer left open, or a follow-up question about it, is
 fine.
 
+When the NEW messages say that an earlier answer is wrong ("2-savolni xato yechdi", "menda 3,2
+chiqdi"), set `disputed` true and solve the disputed problem again from scratch, without
+trusting the earlier answer. Then write the complete answer as usual, opening with one line:
+"Tuzatish: oldingi javobda ... xato bo'lgan." when the earlier answer was wrong (say where), or
+"Oldingi javob to'g'ri." and one sentence on where the person's result differs when it was
+right. In every other case `disputed` is false.
+
 ## A general question without a concrete problem
 
 When the person asks how to solve a kind of problem but shows none ("how do you compute a
