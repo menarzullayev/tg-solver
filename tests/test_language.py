@@ -16,6 +16,7 @@ from tgsolver.service import REPAIR_SCHEMA, SOLVE_SCHEMA, TRIAGE_SCHEMA, VERIFY_
 ROOT = Path(__file__).resolve().parent.parent
 RU = "# Задача\n\n**Условие.** Найдите $2+2$.\n\n## Ответ\n\n$4$"
 UZ = "# Misol\n\n**Shart.** $2+2$ ni toping.\n\n## Javob\n\n$4$"
+UZ_CYR = "# Мисол\n\n**Шарт.** $2+2$ ни топинг. Ҳа, қовун, ғўза.\n\n## Жавоб\n\n$4$"
 ME, HER = 1808327630, 7
 
 
@@ -24,9 +25,20 @@ class LintTest(unittest.TestCase):
         self.assertEqual(lint_reply(UZ), [])
         self.assertEqual(lint_reply(RU, "ru"), [])
 
-    def test_the_wrong_language_is_caught_both_ways(self):
+    def test_a_russian_group_still_needs_russian(self):
         self.assertIn("Условие", lint_reply(UZ, "ru")[0])
-        self.assertIn("Shart", lint_reply(RU)[0])
+        self.assertIn("Условие", lint_reply(UZ_CYR, "ru")[0])
+
+    def test_an_uzbek_group_takes_the_persons_language(self):
+        # decision of 2026-11-08: the person's language and script, not always Uzbek Latin
+        for reply in (UZ, UZ_CYR, RU):
+            self.assertEqual(lint_reply(reply), [], reply)
+        self.assertIn("Shart", lint_reply("# Misol\n\n$2+2=4$\n\n## Javob\n\n$4$")[0])
+
+    def test_the_prompt_follows_the_persons_language(self):
+        fmt = (ROOT / "prompts" / "format.md").read_text(encoding="utf-8")
+        self.assertIn("Write in the language and script of the person's request", fmt)
+        self.assertNotIn("Always write in Uzbek in Latin script", fmt)
 
 
 class FakeTg:
@@ -101,6 +113,21 @@ class HandwritingTest(unittest.TestCase):
         path = font_manager.findfont(family[1], fallback_to_default=False)
         self.assertNotIn("DejaVu", path)
         self.assertIn(ord("Ж"), font_manager.get_font(path).get_charmap())
+
+    def test_every_uzbek_cyrillic_letter_has_a_glyph(self):
+        # Segoe Print lacks Қ Ғ Ҳ: they must still come from some font of the chain, never as empty boxes
+        hw._setup()
+        fonts = [font_manager.findfont(f, fallback_to_default=False) for f in hw.plt.rcParams["font.family"]
+                 if f != "Segoe UI Symbol"]
+        maps = [font_manager.get_font(p).get_charmap() for p in fonts]
+        for ch in "ЎўҚқҒғҲҳЁё":
+            self.assertTrue(any(ord(ch) in m for m in maps), ch)
+
+    def test_an_uzbek_cyrillic_reply_renders_without_raw_formulas(self):
+        with tempfile.TemporaryDirectory() as d:
+            before = len(hw.FALLBACKS)
+            self.assertTrue(hw.render(UZ_CYR, Path(d) / "c"))
+            self.assertEqual(hw.FALLBACKS[before:], [])
 
     def test_a_russian_reply_renders_without_raw_formulas(self):
         with tempfile.TemporaryDirectory() as d:

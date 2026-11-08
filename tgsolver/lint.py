@@ -20,8 +20,9 @@ TELEGRAM_LIMIT = 20000     # rich messages: a 19 909-character one was accepted 
 FIGURE_MARK = "{{figure}}"
 FIGURE_REF = "tg://photo?id=f1"   # figure 1; send() renumbers to the p1, p2 ... the server expects
 FIGURE_MARK_RE = re.compile(r"\{\{figure(?:\s+(\d))?\}\}")
-# the section a reply must open with, by the language of its group
-STATEMENT = {"uz": "**Shart", "ru": "**Условие"}
+# the section a reply must open with, by the language of its group; an Uzbek group is answered in the
+# person's own language and script (decision of 2026-11-08), a Russian group always in Russian
+STATEMENT = {"uz": ("**Shart", "**Шарт", "**Условие"), "ru": ("**Условие",)}
 
 BLOCK = re.compile(r"\$\$(.+?)\$\$", re.S)
 INLINE = re.compile(r"(?<!\$)\$(?!\$)([^$\n]+?)\$(?!\$)")
@@ -208,7 +209,7 @@ def lint_reply(text: str, language: str = "uz") -> list:
     """lint() plus what every reply must have: the task stated in full near the top, in the group's language."""
     problems = lint(text)
     if not any(b.strip().startswith(STATEMENT[language]) for b in blocks_of(text)[:4]):
-        problems.append(f"no {STATEMENT[language]}.** section near the top: state the complete task, every given value")
+        problems.append(f"no {STATEMENT[language][0]}.** section near the top: state the complete task, every given value")
     return problems
 
 

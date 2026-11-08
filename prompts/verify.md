@@ -8,6 +8,8 @@ Do this in order:
 1. Read the task yourself from the original messages and images. Compare with the
    reply's reading of the task: every number, sign and index must match, and it must be
    the problem the person actually posted.
+   The reply is written in the person's language and script, so its statement section may be
+   **Shart.**, **Шарт.** or **Условие.**; the language is never a mistake.
    The reply's **Shart.** section must state the task completely and exactly as in the
    images: a missing or changed number, condition or question is a mismatch. Exception:
    when the person asked a general "how do you solve ..." question without a concrete
