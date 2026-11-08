@@ -114,7 +114,8 @@ class UnknownTexTest(unittest.TestCase):
                     r"\boxed{\dfrac{1}{2}}", r"a\sim\boxed{x=1}", r"a\equiv b\pmod{3}", r"\sum\nolimits_{i}x_i", r"\mathrm{A\&B}",
                     r"55\ldots59\equiv559\pmod 7", r"x\equiv3\pmod n", r"a\bmod b=1",   # fizika_masalayechim 104716
                     r"x_{n+1}=x_n\left(1-\dfrac1{2^{n+1}}\right)", r"\sqrt[3]8",       # Milliy_Sertifikat_BMBA 1014562
-                    r"\dfrac{\dfrac12}{3}", r"\frac{1}{\sqrt2}", r"\dfrac\pi{2^{k}}"):
+                    r"\dfrac{\dfrac12}{3}", r"\frac{1}{\sqrt2}", r"\dfrac\pi{2^{k}}",
+                    r"\mathbb R", r"A=\{1/n:\ n\in\mathbb N\}", r"\mathbb{Z}\subset\mathbb{Q}"):   # oliy_matematika_tv 2746169
             with tempfile.TemporaryDirectory() as d:
                 before = len(hw.FALLBACKS)
                 self.assertTrue(hw.render(f"$${tex}$$", Path(d) / "r"), tex)

@@ -56,6 +56,8 @@ def _setup():
 
 
 # ---------- TeX that mathtext does not know ----------
+DOUBLE_STRUCK = {c: chr(0x1D538 + i) for i, c in enumerate("ABCDEFGHIJKLMNOPQRSTUVWXYZ")}
+DOUBLE_STRUCK.update(C="ℂ", H="ℍ", N="ℕ", P="ℙ", Q="ℚ", R="ℝ", Z="ℤ")     # the letters Unicode placed early
 REWRITE = [
     (r"\\[dt]?frac", r"\\dfrac"),(r"\\displaystyle|\\textstyle", ""), (r"\\(?:big|Big|bigg|Bigg)[lr]?", ""),
     (r"\\operatorname\{([^{}]*)\}", r"\\mathrm{\1}"), (r"\\text\{([^{}]*)\}", lambda m: r"\mathrm{" + m.group(1).replace(" ", r"\ ") + "}"),
@@ -66,6 +68,8 @@ REWRITE = [
     (r"\\(?:no)?limits(?![a-z])", ""), (r"\\[lr]vert(?![a-z])", "|"), (r"\\[lr]Vert(?![a-z])", r"\\|"),
     (r"\\pmod\{([^{}]*)\}", r"\\ (\\mathrm{mod}\\ \1)"), (r"\\pmod\s*(\d+|[a-zA-Z])", r"\\ (\\mathrm{mod}\\ \1)"),
     (r"\\bmod(?![a-z])", r"\\ \\mathrm{mod}\\ "), (r"\\&", "&"),
+    # mathtext has no \mathbb with a custom font set (oliy_matematika_tv 2746169): the Unicode letters
+    (r"\\mathbb\s*(?:\{\s*([A-Z])\s*\}|([A-Z]))", lambda m: DOUBLE_STRUCK[m.group(1) or m.group(2)]),
 ]
 ONE = r"(\\[a-zA-Z]+|\{[^{}]*\}|[0-9a-zA-Z])"     # one argument: a command, a group or a single character
 
