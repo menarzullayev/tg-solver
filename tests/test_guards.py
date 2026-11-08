@@ -156,6 +156,14 @@ class ReplyTargetPhotoTest(GuardTest):
     def test_another_members_photo_stays_out_without_a_reply(self):
         self.assertNotIn(5, self.request(reply_to=None))
 
+    def test_a_reply_to_our_answer_shows_the_photo_that_answer_solved(self):
+        # oliy_matematika_tv 2746044: "Xato bu" under our answer to another member's photo
+        self.svc.store.record_sent(GROUP, [800, 801], "reply", GROUP, 5, [5], "javob")
+        self.assertEqual(self.request(reply_to=801)[0], 5)
+
+    def test_a_reply_to_a_message_we_did_not_post_adds_nothing(self):
+        self.assertNotIn(5, self.request(reply_to=801))
+
 
 class ImageDocumentTest(GuardTest):
     """Case oliy_matematika_tv 2746126: a picture sent as a file ("document: ...jpg") was never shown

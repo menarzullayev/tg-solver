@@ -631,7 +631,10 @@ class Service:
         # a message answering a photo is about that photo, whoever posted it and however old it is
         # (someone replies with a worked solution to another member's task photo)
         have = {r["id"] for r in photo_rows}
-        targets = [r for r in self.store.rows(chat, [r["reply_to"] for r in batch if r["reply_to"]])
+        replied = [r["reply_to"] for r in batch if r["reply_to"]]
+        # a reply to one of our answers ("this is wrong") is about the task that answer solved
+        replied += [i for t in replied for i in self.store.request_of(chat, t)]
+        targets = [r for r in self.store.rows(chat, list(dict.fromkeys(replied)))
                    if is_image(r["media"]) and r["id"] not in have]
         photo_rows = targets + photo_rows[len(photo_rows) - max(cfg["max_images"] - len(targets), 0):]
         images, gone = [], []

@@ -106,6 +106,15 @@ class Store:
         return self.db.execute("SELECT count(*) FROM sent WHERE chat=? AND kind='question' AND created>=?",
                                (chat, since)).fetchone()[0]
 
+    def request_of(self, chat, msg_id):
+        """The message ids of the request that our posted reply `msg_id` (any part) answered, or []."""
+        row = self.db.execute("SELECT target_id, batch_ids FROM sent WHERE chat=? AND msg_id=? AND kind='reply'",
+                              (chat, msg_id)).fetchone()
+        if row is None:
+            return []
+        asked = [int(i) for i in (row["batch_ids"] or "").split(",") if i.strip().isdigit()]
+        return sorted({row["target_id"], *asked} - {None})
+
     def replies_about(self, chat, msg_ids):
         """Texts of the answers still posted in `chat` whose request included any of `msg_ids`.
         An answer counts as gone when its first part was deleted."""
