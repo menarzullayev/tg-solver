@@ -47,3 +47,33 @@ Untouched: `tgsolver/`.
 ## Limits
 Synthetic; 12 per cell; one domain; one model family; the carried-through arithmetic is wrong in
 the steps, which a careful verifier can recompute: that is the point of the test, not a flaw.
+
+## Result (2026-11-08), rule and gate unchanged
+48 calls, 0 errors, $2.07, 24 cases (12 consistent + 12 controls, disjoint).
+
+| Condition | Control (false alarm) | consistent |
+|---|---|---|
+| A (sees the reply) | 0/12 | 12/12 (95% CI 0.76-1.00) |
+| B (blind, value-based comparator) | 3/12 (25%) | 12/12 |
+
+**B validity gate FAILS** (3/12 = 25% > 20%), so the pre-registered verdict is
+**H1: NOT INTERPRETABLE**. The paired numbers (B-A = 0.00, p = 1.000) are not used as evidence.
+
+## What the gate failure was (diagnostic, not a re-score)
+The three flagged controls were re-run once. Case 1: the answers agree in substance; the blind
+answer adds an explanatory "98%", and an extra number counts as a difference (comparator).
+Cases 2 and 3: on the re-run the blind answer agrees with the saved one, so the first-run
+disagreement was run-to-run variance of the blind model. All three replies had been sent; nothing
+here shows an incorrect sent reply. The value-based comparison halved B's control false alarms
+compared with DECISION-002 (6/12 to 3/12), on different case sets.
+
+## What can be said
+- A is valid on its own: 0/12 false alarms, 12/12 detection of consistent errors, 12/12 and 12/12 on
+  `final` and `statement` (DECISION-002). A recomputes the arithmetic, so a self-agreeing wrong
+  value does not slip through on this data.
+- H1 is therefore not supported on any tested error kind: A has no misses to compare against B,
+  independent of B's validity (A is at 100% on three kinds).
+- A's only observed weakness is `step`: 9/12 (DECISION-002), a wrong intermediate value with a
+  correct final answer.
+- Limits unchanged: synthetic errors, n = 12 per cell, one domain, one model family; B's
+  usable comparison needs repeated sampling and a comparator that ignores explanatory numbers.
