@@ -163,9 +163,9 @@ def handle_me(svc, cmd, name, arg):
             return f"{rt.find_chat(chat)} allaqachon kuzatuvda."
         if not svc.fetch(chat, 1):
             return f"{chat} topilmadi yoki o'qib bo'lmadi."
-        rt.chats[chat] = {"live": True}
+        rt.chats[chat] = {"live": True, "added": time.time()}   # older messages are context, not requests
         rt.save()
-        text = f"{chat} qo'shildi ({_mode(svc, chat)}). Javob faqat shu paytdan keyingi xabarlarga beriladi."
+        text =f"{chat} qo'shildi ({_mode(svc, chat)}). Javob faqat shu paytdan keyingi xabarlarga beriladi."
         if svc.cfg.get("watch_folder"):
             try:
                 text += "\n\n" + folders.place(svc.tg, chat, svc.cfg["watch_folder"])

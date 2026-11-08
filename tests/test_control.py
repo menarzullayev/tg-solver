@@ -155,6 +155,24 @@ class ControlTest(unittest.TestCase):
         self.assertEqual(self.svc.rt.min_confidence, 0.7)
         self.assertIn("0.7", self.say(".conf")[0])
 
+    def test_a_group_added_again_leaves_what_was_written_while_away(self):
+        """Case Milliy_Sertifikat_BMBA 2026-11-08: added again after .del, the two days in between
+        became 92 requests (closed as stale only because they were old)."""
+        self.say(".add newgrp")
+        self.svc.cycle()                                                     # its history is remembered
+        self.say(".del newgrp")
+        self.n += 1
+        away = self.n
+        an_hour_ago = datetime.fromtimestamp(datetime.now().timestamp() - 3600, timezone.utc).isoformat()
+        self.tg.inbox["newgrp"] = [{"id": away, "sender": f"U [id={ASKER}]", "date": an_hour_ago, "text": "2+2 ni yeching"}]
+        self.assertIn("qo'shildi", self.say(".add newgrp")[0])
+        self.svc.cycle()
+        self.assertEqual(self.processed, [])
+        self.assertEqual(self.svc.store.db.execute("select count(*) from jobs where msg_ids=?", (str(away),)).fetchone()[0], 0)
+        self.assertEqual(len(self.svc.store.rows("newgrp", [away])), 1)     # kept as context
+        self.say("3+3 ni yeching", chat="newgrp", sender=ASKER)             # written after .add: answered
+        self.assertEqual(len(self.processed), 1)
+
     def test_add_puts_the_group_in_the_watch_folder(self):
         self.svc.cfg["watch_folder"] = "Ilm-fan"
         placed = []

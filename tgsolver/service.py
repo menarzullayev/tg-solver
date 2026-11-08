@@ -91,6 +91,10 @@ def command_note(text):
     return (rest if head.lower() == COMMAND else text[len(COMMAND):]).strip()[:MAX_NOTE_CHARS]
 
 
+def message_ts(m):
+    return datetime.fromisoformat(m["date"]).timestamp()
+
+
 IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp")
 
 
@@ -366,12 +370,14 @@ class Service:
             mine = chat == self.me                  # Saved Messages: only commands matter there
             scope = control.ME_COMMANDS if mine else control.GROUP_COMMANDS
             last = self.store.last_seen(chat)
+            # a group added again with .add: what was written while it was not watched is history
+            added = None if mine else self.rt.chats.get(chat, {}).get("added")
             msgs = self.fetch(chat, 50)
             if last is not None and msgs and min(m["id"] for m in msgs) > last + 1 and len(msgs) >= 50:
                 msgs = self.fetch(chat, 200)
             for m in sorted(msgs, key=lambda m: m["id"]):
-                if last is None:
-                    # first run: remember history as context, never answer it
+                if last is None or (m["id"] > last and added and message_ts(m) < added):
+                    # first run, or written before the group was added: context only, never answered
                     sid, _ = parse_sender(m.get("sender", ""))
                     self.store.add(chat, m, my_id, status="me" if sid == my_id or mine else "done")
                 elif m["id"] > last:
