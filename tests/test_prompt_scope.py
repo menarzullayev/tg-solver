@@ -1,0 +1,21 @@
+"""Owner decisions of 2026-11-08 on the solve prompt; each test fails if the old rule comes back."""
+import unittest
+from pathlib import Path
+
+SOLVE = (Path(__file__).resolve().parent.parent / "prompts" / "solve.md").read_text(encoding="utf-8")
+VERIFY = (Path(__file__).resolve().parent.parent / "prompts" / "verify.md").read_text(encoding="utf-8")
+
+
+class ScopeTest(unittest.TestCase):
+    def test_every_visible_problem_is_solved_when_none_is_named(self):
+        self.assertIn("If they name none,\n   solve every problem of the request that is visible", SOLVE)
+        self.assertNotIn("solve only the one the person asked about", SOLVE)
+
+    def test_an_asked_check_of_a_right_solution_gets_a_confirmation(self):
+        self.assertIn("put a short confirmation in `message`", SOLVE)
+        self.assertNotIn('"solution_is_correct" with an empty `message`: nothing will be posted', SOLVE)
+        self.assertIn('If the mode is "confirm"', VERIFY)
+
+
+if __name__ == "__main__":
+    unittest.main()

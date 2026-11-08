@@ -15,6 +15,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from . import chem, control, figure, handwrite, llm, mirror
+from .plaintext import plain
 import re
 
 from .lint import lint, lint_reply, place_figure, place_figures, split_message
@@ -571,7 +572,7 @@ class Service:
                 elif r["id"] in waiting:
                     extra += " [not solved yet: the group owner asked for the missing part and is still waiting]"
                 reply = f" (reply to {r['reply_to']})" if r["reply_to"] else ""
-                lines.append(f"{tag} id={r['id']} {when} {who}{reply}: {r['text']}{extra}")
+                lines.append(f"{tag} id={r['id']} {when} {who}{reply}: {plain(r['text'])}{extra}")
         return "<chat>\n" + "\n".join(lines) + "\n</chat>"
 
     def ask_person(self, chat, target, ids, question):
@@ -686,7 +687,11 @@ class Service:
         trace["solved"] = {k: v for k, v in solved.items() if k != "message"}
         figs = self.draw(solved["figures"], chat, target, paths) if solved["status"] == "solved" else {}
         if solved["status"] == "solution_is_correct":
-            return done("checked_ok", solved["final_answer"])
+            confirm = (message or "").strip()
+            if not confirm or triage["kind"] != "check":
+                return done("checked_ok", solved["final_answer"])
+            return self.confirm(chat, target, ids, confirm, solved, done, ask,
+                                f"{chat_text}{note}{earlier_text}", paths, language, to_saved)
         if solved["status"] != "solved":
             question = clean_question(solved.get("question"))
             if (triage["kind"] == "task" and solved["status"] == "need_clarification" and question
@@ -766,6 +771,36 @@ class Service:
         self.store.record_sent(chat, sent, "reply", chat, target, ids, message, figures_text(photos))
         self.send_files(chat, photos)
         return done("replied", f"confidence={solved['confidence']}", message)
+
+    def confirm(self, chat, target, ids, text, solved, done, ask, chat_text, paths, language, to_saved):
+        """The person asked whether their solution is right and it is (decision of 2026-11-08): a short
+        confirmation goes out as plain text, but only after the checker agrees the solution is correct."""
+        cfg = self.cfg
+        verdict = ask("verify", cfg["models"]["verify"], prompt("verify") + CHECK_IN.get(language, ""),
+                      f"{chat_text}\n\nMode: confirm\n<solution>\nTask as read: {solved['problem_statement']}\n"
+                      f"Final answer: {solved['final_answer']}\n\n{text}\n</solution>\n\n"
+                      "No drawing accompanies this reply; set figure_ok to true and bad_figures to [].",
+                      VERIFY_SCHEMA, paths, cfg["timeouts"]["verify"])
+        if solved.get("reading_changed"):
+            reason = "shart o'zgartirildi: model rasmdagi yozuvni boshqacha o'qib tekshirdi"
+        elif verdict["verdict"] != "correct" or not verdict.get("statement_matches", True):
+            reason = f"tasdiq tekshiruvdan o'tmadi: {verdict['verdict']}. {verdict['issues']}"
+        elif "<earlier_answer>" in chat_text and verdict.get("contradicts_earlier"):
+            reason = f"guruhdagi oldingi javobga zid: {verdict['issues']}"
+        elif solved["confidence"] < self.rt.min_confidence:
+            reason = f"ishonch past: {solved['confidence']} (chegara {self.rt.min_confidence})"
+        elif to_saved:
+            reason = "replay rejimi (tasdiq tekshiruvdan o'tdi)"
+        elif not self.rt.is_live(chat):
+            reason = "qoralama rejimi (tasdiq tekshiruvdan o'tdi)"
+        else:
+            reason = ""
+        if reason:
+            self.draft(chat, target, reason, text, batch_ids=ids)
+            return done("draft", reason, text)
+        sent = self.send(chat, text, reply_to=target)
+        self.store.record_sent(chat, sent, "reply", chat, target, ids, text, None)
+        return done("confirmed", solved["final_answer"], text)
 
     def replay(self, chat, ids):
         my_id = self.cfg["my_user_id"]

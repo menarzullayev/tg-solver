@@ -57,7 +57,7 @@ class GuardTest(unittest.TestCase):
 
     def fake_run(self, model, system, user, schema, images=(), timeout=0):
         if schema in (TRIAGE_SCHEMA, service.FIRST_LOOK_SCHEMA):
-            return {"kind": "task", "reason": "", "reply_to_id": 11, "summary": "2+2"}
+            return {"kind": getattr(self, "kind", "task"), "reason": "", "reply_to_id": 11, "summary": "2+2"}
         self.inputs[id(schema)] = user
         return dict(self.solve if schema is SOLVE_SCHEMA else self.verify)
 
@@ -193,6 +193,50 @@ class ChemistryGateTest(GuardTest):
     def test_a_balanced_reaction_is_posted(self):
         self.solve["message"] = "**Shart.** H2 yonadi.\n\n$$2\\mathrm{H_2}+\\mathrm{O_2}\\rightarrow2\\mathrm{H_2O}$$\n\n## Javob\n\n$1$"
         self.assertEqual(self.run_request(), [GROUP])
+
+
+
+class ConfirmTest(GuardTest):
+    """Decision of 2026-11-08: a person who asks "to'g'rimi?" about a right solution gets a short
+    confirmation, but only when the checker agrees; unasked, a right solution still gets nothing."""
+    OK = "To'g'ri ✅ Javob: 4."
+
+    def setUp(self):
+        super().setUp()
+        self.kind = "check"
+        self.solve.update(status="solution_is_correct", message=self.OK)
+
+    def test_an_asked_confirmation_reaches_the_group(self):
+        self.assertEqual(self.run_request(), [GROUP])
+        self.assertIn("Mode: confirm", self.inputs[id(VERIFY_SCHEMA)])
+
+    def test_a_confirmation_the_checker_rejects_goes_to_saved(self):
+        self.verify.update(verdict="incorrect", issues="the posted answer is 5, not 4")
+        self.assertEqual(self.run_request(), ["me"])
+
+    def test_nothing_is_posted_when_nobody_asked(self):
+        self.solve["message"] = ""
+        self.assertEqual(self.run_request(), [])
+        self.assertNotIn(id(VERIFY_SCHEMA), self.inputs)
+
+    def test_a_task_never_turns_into_a_bare_confirmation(self):
+        self.kind = "task"
+        self.assertEqual(self.run_request(), [])
+
+
+class DecorativeTextTest(GuardTest):
+    """Case Kimyo_masala_yech1m 283380: a task typed in a decorative font was taken for an ad."""
+    FANCY = "150 𝗀 40 % ᥣꪱᜒ ოꪱᜒડ ડυᥣ𝖿ɑ𝗍 ౿𝗋ꪱᜒ𝗍ოɑડꪱᜒ 𝗍𝗈'ɣꪱᜒ𐓣𝗀ɑ𐓣ᑯꪱᜒ𝗋"
+
+    def test_the_model_sees_plain_letters(self):
+        st = self.svc.store
+        st.add(GROUP, {"id": 11, "sender": f"G [id={HER}]", "date": now_iso(), "text": self.FANCY}, ME)
+        text = self.svc.chat_text([], st.rows(GROUP, [11]), [])
+        self.assertIn("150 g 40 % li mis sulfat eritmasi to'yingandir", text)
+
+    def test_real_symbols_and_cyrillic_stay_as_they_are(self):
+        for t in ("ρ = 1000 kg/m³, υ = 5 m/s, ɣ-nurlanish", "Ҳа, шунақа экан. Раҳмат.", "x ∈ (−∞; 1)"):
+            self.assertEqual(service.plain(t), t)
 
 
 class RepliesAboutTest(unittest.TestCase):

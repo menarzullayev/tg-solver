@@ -25,6 +25,10 @@ Do this in order:
    image that the posted solution really contains the error the reply describes, at the step
    it names, and that the posted final answer really is wrong. A reply that "corrects" a
    solution which is in fact right is "incorrect".
+   If the mode is "confirm", the reply only says that the person's posted solution is correct:
+   there is no **Shart.** section to compare. The verdict is "correct" only when every step of the
+   posted solution and its final answer really are correct and the reply names that same
+   answer. A confirmation of a wrong solution is "incorrect".
 
    For chemistry also check: the reaction is the one that really happens under the stated
    conditions, its products are right, the mole ratios used come from the balanced equation,
