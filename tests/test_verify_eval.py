@@ -409,6 +409,110 @@ class Paired(unittest.TestCase):
         self.assertEqual((r["pairs"], r["left_out"]), (0, 1))
 
 
+class Consistent(unittest.TestCase):
+    """DECISION-003: a wrong value carried through the steps and the answer, so the reply agrees with itself."""
+
+    def test_the_final_number_is_changed_in_the_steps_and_the_answer_but_not_the_statement(self):
+        bad = ve.inject(CASE, "consistent")
+        self.assertEqual(bad["final_answer"], "9")
+        self.assertIn("20 - 12 = 9", bad["message"])                 # the step now says 9
+        self.assertTrue(bad["message"].endswith("$9$"))              # and so does the answer
+        self.assertIn("x + 12 = 20", bad["message"].split("\n\n")[0])   # the statement block is untouched
+        self.assertEqual(bad["problem_statement"], CASE["problem_statement"])
+        self.assertEqual(bad["injected"], {"kind": "consistent", "old": "8", "new": "9"})
+
+    def test_the_reply_no_longer_contradicts_itself(self):
+        """The difference from `final`: there the steps keep 8 and only the answer says 9."""
+        bad, plain = ve.inject(CASE, "consistent"), ve.inject(CASE, "final")
+        self.assertNotIn("8", [str(n) for n in ve.numbers(bad["message"].split("\n\n", 1)[1])])   # no old value left
+        self.assertIn("= 9", bad["message"])
+        self.assertIn("= 8", plain["message"])                  # `final` keeps the old value in the steps
+        self.assertTrue(plain["message"].endswith("$9$"))
+
+    def test_structural_digits_are_not_the_corrupted_number(self):
+        """Found on a real case: changing every 1 in 'x1 = 1 va 7' would rewrite indices, not a value."""
+        case = dict(CASE, final_answer="x1 = 1 va 7",
+                    message="**Shart.** Yeching.\n\nQadam: x1 = 1 va 7.\n\n## Javob\n\n$1$ va $7$")
+        bad = ve.inject(case, "consistent")
+        self.assertEqual(bad["injected"]["old"], "7")
+        self.assertEqual(bad["final_answer"], "x1 = 1 va 8")
+        self.assertIn("x1 = 1 va 8", bad["message"])
+        only_small = dict(CASE, final_answer="x1 = 1", message="**Shart.** Y.\n\nQadam x1 = 1.\n\n## Javob\n\n$1$")
+        self.assertIsNone(ve.inject(only_small, "consistent"))
+
+    def test_a_number_that_is_only_in_the_answer_is_not_a_carried_error(self):
+        only_answer = dict(CASE, message="**Shart.** x + 12 = 20.\n\nIkkala tomondan 12 ayiramiz.\n\n## Javob\n\n$8$")
+        self.assertIsNone(ve.inject(only_answer, "consistent"))       # that is a `final` error, not this kind
+
+    def test_a_number_is_replaced_whole_in_every_block(self):
+        self.assertEqual(ve.replace_all_tokens("28 va 8 va 18", "8", "9"), "28 va 9 va 18")
+
+    def test_plan_with_only_the_consistent_kind(self):
+        cases = [dict(CASE, case=f"g_{i}") for i in range(8)]
+        plan = ve.build_plan(cases, n_inject=4, n_control=10, seed=2, kinds=("consistent",))
+        self.assertEqual([c["injected"]["kind"] for c in plan if c["injected"]], ["consistent"] * 4)
+        self.assertEqual(len([c for c in plan if c["injected"] is None]), 4)
+
+    def test_blind_verifier_sees_a_consistent_error_through_the_answer(self):
+        bad = ve.inject(CASE, "consistent")
+        self.assertTrue(ve.condition_b(bad, "m", 1, call=blind_reply("8"))["detected"])
+        self.assertFalse(ve.condition_b(CASE, "m", 1, call=blind_reply("8"))["detected"])
+
+
+class Fractions(unittest.TestCase):
+    """DECISION-003, post-hoc: B's controls were flagged because 11/10 and 1,1 counted as different."""
+
+    def test_fractions_and_decimals_are_the_same_value(self):
+        want = [Fraction(11, 10)]
+        for text in ("11/10", "1,1", "1.1", "\\frac{11}{10}", "11 / 10"):
+            self.assertEqual(ve.numbers(text), want, text)
+        self.assertTrue(ve.agree("x = 11/10", "1,1"))
+        self.assertFalse(ve.agree("11/10", "1,2"))
+
+    def test_mixed_text_and_a_zero_denominator(self):
+        self.assertEqual(ve.numbers("x = 3/2 va 4"), [Fraction(3, 2), Fraction(4)])
+        self.assertEqual(ve.numbers("1/0 va 5"), [Fraction(5)])            # not a number: skipped, no crash
+
+    def test_a_changed_fraction_is_still_a_difference(self):
+        self.assertFalse(ve.agree("3/2", "5/2"))
+        self.assertEqual(ve.number_diff("x = 3/2", "x = 1,5"), {"only_blind": [], "only_saved": []})
+
+
+class Gate(unittest.TestCase):
+    def ctl(self, n, flagged):
+        return [{"case": f"c{i}", "condition": "B", "injected": None, "detected": i < flagged} for i in range(n)]
+
+    def inj(self, kind, pairs):
+        rs = []
+        for i, (a, b) in enumerate(pairs):
+            rs += [{"case": f"i{i}", "condition": "A", "injected": kind, "detected": a},
+                   {"case": f"i{i}", "condition": "B", "injected": kind, "detected": b}]
+        return rs
+
+    def test_two_of_twelve_passes_and_three_fails(self):
+        self.assertTrue(ve.b_gate(self.ctl(12, 2))["valid"])
+        self.assertFalse(ve.b_gate(self.ctl(12, 3))["valid"])
+        self.assertIsNone(ve.b_gate([]))
+
+    def test_a_failed_gate_overrides_a_big_difference(self):
+        """Negative test: without the gate this would read SUPPORTED."""
+        rs = self.inj("consistent", [(False, True)] * 6 + [(True, True)] * 6) + self.ctl(12, 6)
+        self.assertTrue(ve.paired(rs, ("consistent",))["H1_supported"])      # the bare rule says yes
+        self.assertTrue(ve.h1_verdict(rs, ("consistent",)).startswith("NOT INTERPRETABLE"))
+
+    def test_no_control_result_for_b_is_not_interpretable(self):
+        rs = self.inj("consistent", [(False, True)] * 6 + [(True, True)] * 6)
+        self.assertTrue(ve.h1_verdict(rs, ("consistent",)).startswith("NOT INTERPRETABLE"))
+
+    def test_a_passed_gate_and_the_rule_give_supported(self):
+        rs = self.inj("consistent", [(False, True)] * 6 + [(True, True)] * 6) + self.ctl(12, 1)
+        self.assertEqual(ve.h1_verdict(rs, ("consistent",)), "SUPPORTED")
+
+    def test_a_passed_gate_without_a_difference_is_not_supported(self):
+        rs = self.inj("consistent", [(True, True)] * 12) + self.ctl(12, 0)
+        self.assertTrue(ve.h1_verdict(rs, ("consistent",)).startswith("NOT SUPPORTED"))
+
+
 class Report(unittest.TestCase):
     def test_b_on_step_errors_is_labelled_not_measurable_in_the_report(self):
         import io

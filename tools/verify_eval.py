@@ -31,6 +31,7 @@ from tgsolver.service import CHECK_IN, VERIFY_SCHEMA, prompt as load_prompt   # 
 
 DATA = Path.home() / ".tg-solver"
 KINDS = ("final", "step", "statement")
+ALL_KINDS = KINDS + ("consistent",)          # DECISION-003: a wrong value carried through steps and answer
 BLIND_SCHEMA = {"type": "object", "required": ["task_as_read", "independent_answer", "confidence"],
                 "properties": {"task_as_read": {"type": "string"}, "independent_answer": {"type": "string"},
                                "confidence": {"type": "number"}}}
@@ -40,11 +41,23 @@ FORBIDDEN = ("McpClient", "Service(", "send_answer", "download_media", "delete_m
 
 
 # ---------- numbers ----------
+VALUE = re.compile(r"\\frac\s*\{(\d+)\}\s*\{(\d+)\}|(\d+)\s*/\s*(\d+)|(\d+(?:[.,]\d+)?)")
+
+
 def numbers(text):
-    """Numeric tokens of a text as Fractions, in order. Superscripts and signs are ignored on both sides."""
+    """Numeric values of a text as Fractions, in order: 11/10, \\frac{11}{10} and 1,1 are all 11/10
+    (DECISION-003: B's comparator counted them as different numbers). Superscripts and signs are
+    ignored on both sides."""
     out = []
-    for t in NUM.findall(text or ""):
-        out.append(Fraction(t.replace(",", ".")))
+    for m in VALUE.finditer(text or ""):
+        a, b, c, d, e = m.groups()
+        num, den = (a, b) if a else ((c, d) if c else (None, None))
+        if num is not None:
+            if int(den) == 0:
+                continue
+            out.append(Fraction(int(num), int(den)))
+        else:
+            out.append(Fraction(e.replace(",", ".")))
     return out
 
 
@@ -102,12 +115,36 @@ def replace_token(text, old, new, last=False):
     return text[:m.start()] + new + text[m.end():]
 
 
+def replace_all_tokens(text, old, new):
+    """Every whole-number occurrence of `old` replaced (8 never matches inside 28)."""
+    return NUM.sub(lambda m: new if m.group() == old else m.group(), text)
+
+
 def inject(case, kind):
     """Return a corrupted copy of the case (reply, final answer, statement) or None when the
     reply has no number to corrupt for this kind. The answer key is recorded in 'injected'."""
     msg, fin, stmt = case["message"], case["final_answer"], case["problem_statement"]
     blocks = split_blocks(msg)
-    if kind == "final":
+    if kind == "consistent":
+        # the first number of the final answer is changed everywhere after the statement block, steps
+        # and answer alike: the reply agrees with itself and only the arithmetic is wrong
+        j = next((i for i, b in enumerate(blocks) if b.lstrip().startswith("**Shart")), None)
+        tail = list(range(0 if j is None else j + 1, len(blocks)))
+        # digits 0-2 are mostly structure (indices, exponents, "2x"): changing them everywhere would
+        # rewrite the text, not a value, so the corrupted number is the first one that is at least 3
+        toks = [t for t in NUM.findall(fin) if Fraction(t.replace(",", ".")) >= 3]
+        if not toks or not tail:
+            return None
+        old = toks[0]
+        new = bump(old)
+        carried = [i for i in tail if any(m.group() == old for m in NUM.finditer(blocks[i]))]
+        if len(carried) < 2:                         # not carried through a step: that is a `final` error
+            return None
+        for i in tail:
+            blocks[i] = replace_all_tokens(blocks[i], old, new)
+        msg = "\n\n".join(blocks)
+        fin = replace_all_tokens(fin, old, new)
+    elif kind == "final":
         toks = NUM.findall(fin)
         if not toks:
             return None
@@ -220,17 +257,17 @@ def load_cases(data=DATA, conf=None):
     return cases
 
 
-def build_plan(cases, n_inject, n_control, seed):
-    """Disjoint controls and injected cases; injected cases are spread over the three error kinds."""
+def build_plan(cases, n_inject, n_control, seed, kinds=KINDS):
+    """Disjoint controls and injected cases; injected cases are spread over the given error kinds."""
     rng = random.Random(seed)
     pool = cases[:]
     rng.shuffle(pool)
-    per_kind = max(1, n_inject // len(KINDS))
-    got, injected, used = {k: 0 for k in KINDS}, [], set()
+    per_kind = max(1, n_inject // len(kinds))
+    got, injected, used = {k: 0 for k in kinds}, [], set()
     progress = True
     while progress:                                   # round-robin: no kind can use up the whole pool
         progress = False
-        for kind in KINDS:
+        for kind in kinds:
             if got[kind] >= per_kind:
                 continue
             for c in pool:
@@ -353,6 +390,28 @@ def paired(results, kinds=PAIRED_KINDS):
             "H1_supported": bool(n and diff >= H1_MIN_DIFF and p < H1_MAX_P)}
 
 
+B_MAX_FALSE_ALARM = 0.20                      # DECISION-003 validity gate
+
+
+def b_gate(results):
+    """B is a usable comparison only if it rarely flags an unmodified reply. Returns the counts and
+    whether the gate passes; None when B has no control result."""
+    c = [r for r in results if r["condition"] == "B" and r["injected"] is None and not r.get("error")]
+    if not c:
+        return None
+    fa = sum(1 for r in c if r["detected"])
+    return {"controls": len(c), "false_alarms": fa, "rate": fa / len(c), "valid": fa / len(c) <= B_MAX_FALSE_ALARM}
+
+
+def h1_verdict(results, kinds=PAIRED_KINDS):
+    """The pre-registered verdict: the validity gate first, then the H1 rule on the paired cells."""
+    pr, gate = paired(results, kinds), b_gate(results)
+    if gate is None or not gate["valid"]:
+        return "NOT INTERPRETABLE (B's false alarms on controls: " + (
+            "none measured" if gate is None else f"{gate['false_alarms']}/{gate['controls']} > {B_MAX_FALSE_ALARM:.0%}") + ")"
+    return "SUPPORTED" if pr["H1_supported"] else "NOT SUPPORTED (includes inconclusive)"
+
+
 def assert_no_network(source):
     """The harness must not be able to reach Telegram or write state; returns the offending tokens."""
     body = re.sub(r"FORBIDDEN = \(.*?\)\n", "", source, flags=re.S)       # the list itself is not a use
@@ -370,6 +429,7 @@ def main(argv=None):
     ap.add_argument("--n-inject", type=int, default=60)
     ap.add_argument("--n-control", type=int, default=30)
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--kinds", default=",".join(KINDS), help=f"error kinds to inject, from {','.join(ALL_KINDS)}")
     ap.add_argument("--condition", choices=["A", "B", "both"], default="both")
     ap.add_argument("--limit", type=int, default=0, help="run at most this many (case, condition) pairs")
     ap.add_argument("--model", help="override the verify model from config.json")
@@ -380,7 +440,11 @@ def main(argv=None):
 
     if a.cmd == "plan":
         cases = load_cases()
-        plan = build_plan(cases, a.n_inject, a.n_control, a.seed)
+        kinds = tuple(k for k in a.kinds.split(",") if k)
+        bad = [k for k in kinds if k not in ALL_KINDS]
+        if bad:
+            ap.error(f"unknown error kind(s): {bad}; choose from {ALL_KINDS}")
+        plan = build_plan(cases, a.n_inject, a.n_control, a.seed, kinds)
         plan_f.write_text(json.dumps(plan, ensure_ascii=False), encoding="utf-8")
         kinds = {}
         for c in plan:
@@ -430,14 +494,19 @@ def main(argv=None):
     usage = [r["usage"] for r in results if r.get("usage")]
     if usage:
         print(f"calls: {len(results)} | cost: ${sum(u.get('cost') or 0 for u in usage):.2f}")
-    pr = paired(results)
-    if pr["pairs"] or pr["left_out"]:
-        f = lambda x: "-" if x is None else f"{x:.2f}"
-        print(f"\npaired (final + statement): pairs={pr['pairs']} left_out={pr['left_out']} "
-              f"A={f(pr['rate_A'])} B={f(pr['rate_B'])} B-A={f(pr['diff_B_minus_A'])} "
-              f"only_B_caught={pr['only_B_caught']} only_A_caught={pr['only_A_caught']} McNemar p={pr['mcnemar_p']:.3f}")
-        print(f"H1 (A misses more than B; needs B-A >= {H1_MIN_DIFF} and p < {H1_MAX_P}): "
-              f"{'SUPPORTED' if pr['H1_supported'] else 'NOT SUPPORTED (includes inconclusive)'}")
+    gate = b_gate(results)
+    if gate:
+        print(f"\nB validity gate (false alarms on controls <= {B_MAX_FALSE_ALARM:.0%}): "
+              f"{gate['false_alarms']}/{gate['controls']} -> {'passes' if gate['valid'] else 'FAILS'}")
+    f = lambda x: "-" if x is None else f"{x:.2f}"
+    for label, kinds in (("final + statement", PAIRED_KINDS), ("consistent", ("consistent",))):
+        pr = paired(results, kinds)
+        if pr["pairs"] or pr["left_out"]:
+            print(f"\npaired ({label}): pairs={pr['pairs']} left_out={pr['left_out']} "
+                  f"A={f(pr['rate_A'])} B={f(pr['rate_B'])} B-A={f(pr['diff_B_minus_A'])} "
+                  f"only_B_caught={pr['only_B_caught']} only_A_caught={pr['only_A_caught']} McNemar p={pr['mcnemar_p']:.3f}")
+            print(f"H1 (A misses more than B; needs B-A >= {H1_MIN_DIFF}, p < {H1_MAX_P} and the gate): "
+                  f"{h1_verdict(results, kinds)}")
     return 0
 
 
