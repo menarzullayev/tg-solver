@@ -611,7 +611,18 @@ class Service:
         recent = max(r["ts"] for r in batch) - cfg["context_image_minutes"] * 60
         photo_rows = [r for r in context if r["sender_id"] == sender_id and r["media"] == "photo"
                       and r["ts"] >= recent] + [r for r in batch if r["media"] == "photo"]
-        images = [(r["id"], self.download(chat, r["id"])) for r in photo_rows[-cfg["max_images"]:]]
+        images, gone = [], []
+        for r in photo_rows[-cfg["max_images"]:]:
+            try:
+                images.append((r["id"], self.download(chat, r["id"])))
+            except NoMedia:             # removed from the group (by its sender, an admin or a guard bot)
+                gone.append(r["id"])
+        if gone:
+            trace["photos_gone"] = gone
+            own = [r["id"] for r in batch if r["media"] == "photo"]
+            if own and set(own) <= set(gone) and not any((r["text"] or "").strip() for r in batch):
+                return done("deleted", f"photos removed from the group before download: {gone}")
+            log.info("%s/%s: photos already removed from the group, solving without them: %s", chat, ids, gone)
         paths = [p for _, p in images]
         chat_text = self.chat_text(context, batch, images)
         # answers already posted about the same photos or messages: a new reply must not contradict them

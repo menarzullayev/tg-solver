@@ -95,6 +95,40 @@ class GuardTest(unittest.TestCase):
         self.assertNotIn("<earlier_answer>", self.inputs[id(SOLVE_SCHEMA)])
 
 
+class DeletedPhotoTest(GuardTest):
+    """Case icc_kimyo_guruh 2026-11-07: one photo of the sender's series was deleted before the
+    download, and the whole request failed three times although the asked photos were still there."""
+
+    def gone(self, missing):
+        ok = self.svc.download
+        def download(chat, mid):
+            if mid in missing:
+                raise service.NoMedia(f"download of {chat}/{mid} produced no file")
+            return ok(chat, mid)
+        self.svc.download = download
+
+    def test_a_deleted_context_photo_does_not_stop_the_request(self):
+        self.gone({10})
+        self.assertEqual(self.run_request(), [GROUP])
+
+    def test_a_request_whose_own_photos_are_all_gone_closes_as_deleted(self):
+        self.gone({20})
+        st = self.svc.store
+        st.add(GROUP, {"id": 20, "sender": f"G [id={HER}]", "date": now_iso(), "text": "", "media": "photo"}, ME)
+        with mock.patch.object(service.llm, "run", self.fake_run):
+            self.svc.process(st.rows(GROUP, [20]))
+        self.assertEqual(self.svc.tg.chats(), [])
+        self.assertEqual(st.db.execute("select outcome from jobs").fetchone()[0], "deleted")
+
+    def test_text_with_a_deleted_photo_is_still_solved(self):
+        self.gone({10, 11})
+        self.svc.store.add(GROUP, {"id": 10, "sender": f"G [id={HER}]", "date": now_iso(-60), "text": "", "media": "photo"}, ME)
+        self.svc.store.add(GROUP, {"id": 11, "sender": f"G [id={HER}]", "date": now_iso(), "text": "8 misolga yordam", "media": "photo"}, ME)
+        with mock.patch.object(service.llm, "run", self.fake_run):
+            self.svc.process(self.svc.store.rows(GROUP, [11]))
+        self.assertEqual(self.svc.tg.chats(), [GROUP])
+
+
 class ChemistryGateTest(GuardTest):
     def test_an_unbalanced_reaction_goes_to_saved_even_if_the_checker_passed_it(self):
         self.solve["message"] = "**Shart.** H2 yonadi.\n\n$$\\mathrm{H_2}+\\mathrm{O_2}\\rightarrow\\mathrm{H_2O}$$\n\n## Javob\n\n$1$"
