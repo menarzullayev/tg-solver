@@ -117,6 +117,52 @@ def braces(tex, command, mark, stack):
     return tex
 
 
+def _argument(tex, i):
+    """(the argument starting at i, wrapped in braces, end index) or None: a group (nested braces
+    allowed), a command such as \\pi, or a single character."""
+    while i < len(tex) and tex[i] == " ":
+        i += 1
+    if i >= len(tex) or tex[i] in "}^_":
+        return None
+    if tex[i] == "{":
+        depth, j = 0, i
+        while j < len(tex):
+            depth += {"{": 1, "}": -1}.get(tex[j], 0)
+            j += 1
+            if depth == 0:
+                return tex[i:j], j
+        return None
+    if tex[i] == "\\":
+        m = re.match(r"\\[a-zA-Z]+|\\.", tex[i:])
+        return "{" + m.group() + "}", i + m.end()
+    return "{" + tex[i] + "}", i + 1
+
+
+def brace_args(tex, command, count):
+    """\\dfrac1{2^{n+1}} -> \\dfrac{1}{2^{n+1}}: mathtext needs every argument in braces
+    (Milliy_Sertifikat_BMBA 1014562; a regex could not see past the nested group)."""
+    out, pos = [], 0
+    for m in re.finditer(r"\\" + command + r"(?![a-zA-Z])", tex):
+        if m.start() < pos:
+            continue
+        i = m.end()
+        opt = re.match(r"\s*\[[^\]]*\]", tex[i:]) if command == "sqrt" else None
+        head = tex[m.start():i] + (opt.group().strip() if opt else "")
+        i += opt.end() if opt else 0
+        args = []
+        for _ in range(count):
+            got = _argument(tex, i)
+            if got is None:
+                break
+            args.append("{" + brace_args(got[0][1:-1], command, count) + "}")     # \dfrac{\dfrac12}{3}
+            i = got[1]
+        if len(args) < count:
+            continue
+        out.append(tex[pos:m.start()] + head + "".join(args))
+        pos = i
+    return "".join(out) + tex[pos:]
+
+
 def normalize(tex: str) -> str:
     for pat, rep in REWRITE:
         tex = re.sub(pat, rep, tex)
@@ -124,9 +170,8 @@ def normalize(tex: str) -> str:
     tex = braces(tex, "overbrace", "^", "overset")
     tex = unwrap(tex, "boxed", "{", "}")      # the braces keep \sim\boxed{x} from becoming \simx
     tex = unwrap(tex, "underline", lambda group: r"\underset{" + r"\_" * underline_length(group) + "}{", "}")
-    tex = re.sub(r"\\sqrt(?![\[{a-zA-Z])\s*" + ONE, r"\\sqrt{\1}", tex)
-    tex = re.sub(r"\\dfrac\s*" + ONE + r"\s*" + ONE, lambda m: r"\dfrac" + "".join(
-        g if g.startswith("{") else "{" + g + "}" for g in m.groups()), tex)
+    tex = brace_args(tex, "sqrt", 1)
+    tex = brace_args(tex, "dfrac", 2)
     # spacing at either end is lost on strip() and would leave a lone "\" that escapes the closing $
     return re.sub(r"^(?:\s|\\ )+|(?:\s|\\ )+$", "", tex)
 
