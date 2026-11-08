@@ -16,6 +16,7 @@ from pathlib import Path
 
 from . import chem, control, figure, handwrite, llm, mirror
 from .plaintext import plain
+from .disclosure import with_note
 import re
 
 from .lint import lint, lint_reply, place_figure, place_figures, split_message
@@ -763,6 +764,8 @@ class Service:
             reason = "qoralama rejimi (tekshiruvdan o'tdi)"
 
         message = place_figures(message, {n: title for n, (_, title) in figs.items()})
+        if cfg.get("ai_note", True):            # drafts carry it too, so a draft sent by hand has it
+            message = with_note(message)
         photos = {n: p for n, (p, _) in figs.items()}
         if reason:
             self.draft(chat, target, reason, message, batch_ids=ids, photos=photos)
@@ -800,6 +803,8 @@ class Service:
             reason = "qoralama rejimi (tasdiq tekshiruvdan o'tdi)"
         else:
             reason = ""
+        if cfg.get("ai_note", True):
+            text = with_note(text)
         if reason:
             self.draft(chat, target, reason, text, batch_ids=ids)
             return done("draft", reason, text)

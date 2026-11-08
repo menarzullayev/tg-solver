@@ -1,0 +1,65 @@
+"""Owner decision of 2026-11-08: every posted answer ends with the same note saying it was prepared
+with AI and checked, in the reply's own language, in groups and private chats alike."""
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from tgsolver import disclosure, handwrite as hw, service
+from tgsolver.disclosure import NOTES, language_of, with_note
+from tests.test_guards import GROUP, GuardTest
+
+UZ = "# Misol\n\n**Shart.** $2+2$ ni toping.\n\n## Javob\n\n$4$"
+UZ_CYR = "# Мисол\n\n**Шарт.** $2+2$ ни топинг. Ҳа.\n\n## Жавоб\n\n$4$"
+RU = "# Задача\n\n**Условие.** Найдите $2+2$.\n\n## Ответ\n\n$4$"
+
+
+class NoteTest(unittest.TestCase):
+    def test_the_note_follows_the_language_of_the_reply(self):
+        self.assertEqual(language_of(UZ), "uz")
+        self.assertEqual(language_of(UZ_CYR), "uz_cyr")
+        self.assertEqual(language_of(RU), "ru")
+        self.assertEqual(language_of("To'g'ri ✅ Javob: 54 mg."), "uz")
+        self.assertEqual(language_of("Верно ✅ Ответ: 54 мг."), "ru")
+
+    def test_the_note_closes_the_reply_as_a_quote_once(self):
+        out = with_note(UZ)
+        self.assertTrue(out.endswith("\n\n> " + NOTES["uz"]))
+        self.assertEqual(with_note(out), out)
+
+    def test_the_owners_wording(self):
+        self.assertIn("sun'iy intellekt (Claude) yordamida tayyorlandi va mustaqil tekshiruvdan o'tkazildi", NOTES["uz"])
+        self.assertIn("javob ostida yozing — qayta tekshiriladi", NOTES["uz"])
+
+    def test_a_page_draws_the_note_as_a_quote_not_as_text_with_a_bracket(self):
+        kinds = [k for k, _ in hw.blocks(with_note(UZ))]
+        self.assertEqual(kinds[-1], "quote")
+        self.assertNotIn(">", "".join(p for k, p in hw.blocks(with_note(UZ)) if k == "para"))
+        with tempfile.TemporaryDirectory() as d:
+            before = len(hw.FALLBACKS)
+            self.assertTrue(hw.render(with_note(UZ_CYR), Path(d) / "q"))
+            self.assertEqual(hw.FALLBACKS[before:], [])
+
+
+class PostedAnswerTest(GuardTest):
+    def posted(self):
+        return [a["text"] for t, a in self.svc.tg.calls if t == "send_rich_message"]
+
+    def test_a_posted_answer_ends_with_the_note(self):
+        self.assertEqual(self.run_request(), [GROUP])
+        self.assertTrue(self.posted()[-1].rstrip().endswith(NOTES["uz"]))
+
+    def test_the_note_can_be_switched_off(self):
+        self.svc.cfg["ai_note"] = False
+        self.run_request()
+        self.assertNotIn(NOTES["uz"], self.posted()[-1])
+
+    def test_an_asked_confirmation_carries_it_too(self):
+        self.kind = "check"
+        self.solve.update(status="solution_is_correct", message="To'g'ri ✅ Javob: 4.")
+        self.run_request()
+        self.assertTrue(self.posted()[-1].rstrip().endswith(NOTES["uz"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

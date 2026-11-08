@@ -23,6 +23,7 @@ MATH_FONT = Path(r"C:\Windows\Fonts\segoepr.ttf")
 PUNCTUATION = {".", ",", ":", ";", ")", "!", "?"}
 INLINE_MATH_SCALE = 0.88    # Segoe Print runs wider than Patrick Hand at the same size
 INK, RED, GRID, MARGIN = "#1d3f8f", "#c62828", "#a9c8e8", "#e57373"
+QUOTE_INK, QUOTE = "#5f6b7a", 13          # the closing note: grey and smaller than the solution
 CELL, W, H = 5.0, 210.0, 297.0               # mm
 LEFT, RIGHT, TOP, BOTTOM = 12.0, 180.0, 10.0, 285.0
 TEXT, MATH, HEAD1, HEAD2 = 17, 16, 23, 20       # pt; Patrick Hand is narrow, so larger than usual
@@ -353,6 +354,8 @@ def blocks(markdown):
             d = re.fullmatch(r"\$\$(.+?)\$\$", line.strip(), re.S)
             if h:
                 out.append(("head%d" % len(h.group(1)), h.group(2).strip()))
+            elif line.lstrip().startswith(">"):
+                out.append(("quote", line.lstrip()[1:].strip()))
             elif d:
                 out.append(("display", d.group(1)))
             else:
@@ -416,6 +419,14 @@ class Writer:
             self.y += lh
             self.last_right = max(getattr(self, "last_right", 0), x)
             self.last_bottom = cy + h / 2              # where the ink of this line ends
+
+    def quote(self, text):
+        """A grey note with a bar on its left, like a Telegram quote."""
+        self.y += PARA_GAP
+        page, top = self.page, self.y
+        self.line(inline_boxes(self.page, text, QUOTE, QUOTE_INK), indent=CELL)
+        if self.page is page:                   # the bar is skipped when the note ran onto a new page
+            self.page.ax.plot([LEFT + CELL / 3] * 2, [top + 1.0, self.y - 1.0], color=QUOTE_INK, lw=1.6)
 
     def close_answer(self):
         if self.answer_top is not None and self.page:
@@ -525,6 +536,11 @@ class Writer:
                 if answer:
                     self.answer_top = self.y
                     self.last_right = 0.0           # the box fits the answer, not the widest line so far
+                continue
+            if kind == "quote":
+                self.close_answer()             # the note is not part of the boxed answer
+                answer = False
+                self.quote(payload)
                 continue
             colour = RED if answer else INK
             if kind == "displays":
