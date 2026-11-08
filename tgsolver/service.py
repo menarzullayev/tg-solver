@@ -845,7 +845,7 @@ def main():
     if args.replay:
         return svc.replay(args.replay[0], [int(i) for i in args.replay[1:]])
     lock = single_instance(svc.data)  # noqa: F841 - held for the life of the process
-    log.info("started: chats=%s live=%s", cfg["chats"], cfg["live"])
+    log.info("started: chats=%s live=%s", list(svc.rt.chats), svc.rt.live)   # runtime list, not config's seed
     if not args.once:
         mirror.start(cfg, svc.data, svc.data / "state.db")   # its own thread and connections
     while True:
