@@ -16,6 +16,11 @@ class ScopeTest(unittest.TestCase):
         self.assertNotIn('"solution_is_correct" with an empty `message`: nothing will be posted', SOLVE)
         self.assertIn('If the mode is "confirm"', VERIFY)
 
+    def test_an_exam_sheet_is_never_a_reason_to_refuse(self):
+        # oliy_matematika_tv 2746157: an "oraliq nazorat" sheet was refused at the solve stage
+        self.assertIn("A task from a test,
+  exam or control-work sheet is not such a case", SOLVE)
+
 
 if __name__ == "__main__":
     unittest.main()

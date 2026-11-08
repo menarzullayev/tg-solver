@@ -133,7 +133,10 @@ status:
   asking for it. No formulas, markdown, links or @names, no results and no guesses. Leave
   `question` empty when you disagree with an earlier answer: the owner decides that.
 - "cannot_solve": not answerable in a chat message (needs files, long projects, etc.), or
-  it is something you should not help with. Explain briefly in `message`.
+  it is something you should not help with. Explain briefly in `message`. A task from a test,
+  exam or control-work sheet is not such a case, whatever the sheet shows (today's date, a
+  time, answers being written): people post them afterwards to see where they went wrong, so
+  solve it like any other task.
 
 problem_statement: the task as you read it, in plain text, precise enough for someone
 else to re-solve it without the images. In mode "check" also state the posted final answer
