@@ -91,6 +91,15 @@ def command_note(text):
     return (rest if head.lower() == COMMAND else text[len(COMMAND):]).strip()[:MAX_NOTE_CHARS]
 
 
+IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp")
+
+
+def is_image(media):
+    """A photo, or a picture sent as a file (document: name.png)."""
+    media = (media or "").strip().lower()
+    return media == "photo" or (media.startswith("document:") and media.endswith(IMAGE_EXTS))
+
+
 class NoMedia(McpError):
     """The message has no downloadable media."""
 
@@ -609,13 +618,13 @@ class Service:
 
         context = self.store.context(chat, min(ids), cfg["context_messages"])
         recent = max(r["ts"] for r in batch) - cfg["context_image_minutes"] * 60
-        photo_rows = [r for r in context if r["sender_id"] == sender_id and r["media"] == "photo"
-                      and r["ts"] >= recent] + [r for r in batch if r["media"] == "photo"]
+        photo_rows = [r for r in context if r["sender_id"] == sender_id and is_image(r["media"])
+                      and r["ts"] >= recent] + [r for r in batch if is_image(r["media"])]
         # a message answering a photo is about that photo, whoever posted it and however old it is
         # (someone replies with a worked solution to another member's task photo)
         have = {r["id"] for r in photo_rows}
         targets = [r for r in self.store.rows(chat, [r["reply_to"] for r in batch if r["reply_to"]])
-                   if r["media"] == "photo" and r["id"] not in have]
+                   if is_image(r["media"]) and r["id"] not in have]
         photo_rows = targets + photo_rows[len(photo_rows) - max(cfg["max_images"] - len(targets), 0):]
         images, gone = [], []
         for r in photo_rows[-cfg["max_images"]:]:
@@ -625,7 +634,7 @@ class Service:
                 gone.append(r["id"])
         if gone:
             trace["photos_gone"] = gone
-            own = [r["id"] for r in batch if r["media"] == "photo"]
+            own = [r["id"] for r in batch if is_image(r["media"])]
             if own and set(own) <= set(gone) and not any((r["text"] or "").strip() for r in batch):
                 return done("deleted", f"photos removed from the group before download: {gone}")
             log.info("%s/%s: photos already removed from the group, solving without them: %s", chat, ids, gone)
@@ -643,7 +652,7 @@ class Service:
         language = self.language(chat)
         fmt = self.fmt + WRITE_IN.get(language, "")
         triage = None
-        if paths and not forced and not any(r["media"] == "photo" for r in batch):
+        if paths and not forced and not any(is_image(r["media"]) for r in batch):
             # text alone: most of it is chatter, so the author's earlier photos are sent only if needed
             first = ask("triage_text", models["triage"], prompt("triage") + FIRST_LOOK_NOTE,
                         f"{self.chat_text(context, batch, [])}\n\nNEW message ids: {ids}",

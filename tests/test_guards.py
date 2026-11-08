@@ -157,6 +157,34 @@ class ReplyTargetPhotoTest(GuardTest):
         self.assertNotIn(5, self.request(reply_to=None))
 
 
+class ImageDocumentTest(GuardTest):
+    """Case oliy_matematika_tv 2746126: a picture sent as a file ("document: ...jpg") was never shown
+    to the model, which answered that it could not see the image."""
+
+    def test_a_picture_sent_as_a_file_is_shown(self):
+        st, got = self.svc.store, []
+        ok = self.svc.download
+        self.svc.download = lambda chat, mid: got.append(mid) or ok(chat, mid)
+        st.add(GROUP, {"id": 50, "sender": f"G [id={HER}]", "date": now_iso(), "text": "Shunga yordam berviringlar",
+                       "media": "document: -2147483648_-210279.jpg"}, ME)
+        with mock.patch.object(service.llm, "run", self.fake_run):
+            self.svc.process(st.rows(GROUP, [50]))
+        self.assertEqual(got, [50])
+
+    def test_which_media_count_as_pictures(self):
+        for media in ("photo", "document: IMG_4268.JPG", "document: 01.png", "document: a.webp"):
+            self.assertTrue(service.is_image(media), media)
+        for media in (None, "", "video", "document: Lection 1.pdf", "document: x.zip", "document: plan.dxf",
+                      "document: notes.md"):
+            self.assertFalse(service.is_image(media), media)
+
+    def test_a_png_saved_under_a_jpg_name_is_sent_as_png(self):
+        self.assertEqual(service.llm.media_type(b"\x89PNG\r\n\x1a\n...", ".jpg"), "image/png")
+        self.assertEqual(service.llm.media_type(b"\xff\xd8\xff\xe0", ".png"), "image/jpeg")
+        self.assertEqual(service.llm.media_type(b"RIFF\x00\x00\x00\x00WEBPVP8 ", ".jpg"), "image/webp")
+        self.assertEqual(service.llm.media_type(b"????", ".png"), "image/png")
+
+
 class ChemistryGateTest(GuardTest):
     def test_an_unbalanced_reaction_goes_to_saved_even_if_the_checker_passed_it(self):
         self.solve["message"] = "**Shart.** H2 yonadi.\n\n$$\\mathrm{H_2}+\\mathrm{O_2}\\rightarrow\\mathrm{H_2O}$$\n\n## Javob\n\n$1$"

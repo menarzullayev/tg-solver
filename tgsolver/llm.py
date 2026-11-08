@@ -12,6 +12,17 @@ from pathlib import Path
 MEDIA_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
 
 
+def media_type(data: bytes, suffix: str) -> str:
+    """By content first: a PNG sent as a document is saved under a .jpg name."""
+    if data[:4] == bytes([0x89]) + b"PNG":
+        return "image/png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    if data[:2] == bytes([0xFF, 0xD8]):
+        return "image/jpeg"
+    return MEDIA_TYPES.get(suffix.lower(), "image/jpeg")
+
+
 # What the last run() spent, read by the caller right after it returns or raises.
 last_usage = None
 
@@ -25,9 +36,10 @@ def run(model: str, system: str, text: str, schema: dict, images=(), timeout=600
     content = []
     for path in images:
         path = Path(path)
+        data = path.read_bytes()
         content.append({"type": "image", "source": {
-            "type": "base64", "media_type": MEDIA_TYPES.get(path.suffix.lower(), "image/jpeg"),
-            "data": base64.b64encode(path.read_bytes()).decode()}})
+            "type": "base64", "media_type": media_type(data, path.suffix),
+            "data": base64.b64encode(data).decode()}})
     content.append({"type": "text", "text": text})
     cmd = [
         shutil.which("claude") or "claude", "-p", "--model", model,
