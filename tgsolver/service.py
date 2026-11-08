@@ -562,7 +562,8 @@ class Service:
         lines = []
         for tag, rows in (("context", context), ("NEW", batch)):
             for r in rows:
-                who = "GROUP OWNER (you)" if r["status"] == "me" else r["sender"]
+                who = ("GROUP OWNER (you)" if r["status"] == "me" else
+                       "GROUP OWNER (second account)" if r["sender_id"] in self.owners else r["sender"])
                 when = datetime.fromtimestamp(r["ts"]).strftime("%H:%M")
                 extra = ""
                 if r["media"]:

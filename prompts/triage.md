@@ -29,7 +29,8 @@ you cannot see (shown as "[photo, not shown]"); judge it by its own content.
 
 A NEW message saying that an answer of the group owner is wrong, or that the person got a
 different result ("2-savolni xato yechdi", "menda 3,2 chiqdi"), is a "task": that answer is
-checked again. reply_to_id is that message.
+checked again. reply_to_id is that message. A remark of the GROUP OWNER (either account) is
+never such a dispute: the owner corrects answers with commands.
 
 If the new
 messages only add material to a request that was already answered (marked ANSWERED), choose

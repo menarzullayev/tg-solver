@@ -244,6 +244,23 @@ class DisputeTest(GuardTest):
     def test_without_a_dispute_a_contradiction_still_goes_to_saved(self):
         self.assertEqual(self.dispute(False), ["me"])
 
+class OwnerRemarkTest(GuardTest):
+    """oliy_matematika_tv 2745643: the owner's second account wrote "the model misread problems 3 and 4";
+    with the dispute rule that remark must not read as a member disputing the answer."""
+
+    def test_the_owners_second_account_is_named_as_the_owner(self):
+        st, other = self.svc.store, sorted(self.svc.owners - {ME})[0]
+        st.add(GROUP, {"id": 11, "sender": f"narzullayev.me [id={other}]", "date": now_iso(), "text": "model xato o'qigan"}, ME)
+        st.add(GROUP, {"id": 12, "sender": f"G [id={HER}]", "date": now_iso(), "text": "xato"}, ME)
+        text = self.svc.chat_text([], st.rows(GROUP, [11, 12]), [])
+        self.assertIn("GROUP OWNER (second account): model xato", text)
+        self.assertNotIn("GROUP OWNER (second account): xato", text)
+
+    def test_the_triage_prompt_keeps_owner_remarks_out_of_disputes(self):
+        self.assertIn("A remark of the GROUP OWNER (either account) is\nnever such a dispute",
+                      service.prompt("triage"))
+
+
 class DecorativeTextTest(GuardTest):
     """Case Kimyo_masala_yech1m 283380: a task typed in a decorative font was taken for an ad."""
     FANCY = "150 𝗀 40 % ᥣꪱᜒ ოꪱᜒડ ડυᥣ𝖿ɑ𝗍 ౿𝗋ꪱᜒ𝗍ოɑડꪱᜒ 𝗍𝗈'ɣꪱᜒ𐓣𝗀ɑ𐓣ᑯꪱᜒ𝗋"
