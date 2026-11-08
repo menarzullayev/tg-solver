@@ -16,7 +16,7 @@ from pathlib import Path
 
 from . import chem, control, figure, handwrite, llm, mirror
 from .plaintext import plain
-from .disclosure import with_note
+from .disclosure import NOTES, language_of, with_note
 import re
 
 from .lint import lint, lint_reply, place_figure, place_figures, split_message
@@ -281,7 +281,8 @@ class Service:
         if str(chat) in map(str, self.cfg.get("pages_only", [])):
             if getattr(self, "last_fallbacks", None):     # the pages are all the reader gets: raw LaTeX must not go out
                 raise UnrenderedPages(f"formula drawn as plain text: {self.last_fallbacks[0][:120]}")
-            return self.send_pages_only(chat, pages, reply_to)
+            note = NOTES[language_of(text)] if self.cfg.get("ai_note", True) else ""
+            return self.send_pages_only(chat, pages, reply_to, caption=note)
         inline = pages[:max(0, MAX_RICH_PHOTOS - len(photos))]
         rest = pages[len(inline):]
         sent = None
@@ -301,7 +302,7 @@ class Service:
             self.send_pages(chat, rest, reply_to=sent[0] if sent and sent[0] else reply_to)
         return sent
 
-    def send_pages_only(self, chat, pages, reply_to=None):
+    def send_pages_only(self, chat, pages, reply_to=None, caption=""):
         """For groups whose guard bot removes rich messages: the pages as albums and nothing else.
         The tools do not return album ids, so ours are read back from the chat."""
         if not pages:
@@ -311,6 +312,9 @@ class Service:
         for k in range(0, len(pages), 10):
             chunk = [str(p) for p in pages[k:k + 10]]
             args = {"chat_id": chat}
+            if caption and k == 0:
+                # the AI note under the first album, readable without opening the pages (2026-11-08)
+                args["caption"] = caption
             if reply_to:
                 args["topic_id"] = reply_to                # the server sends it as a reply to this message
             res = self.post(chat, "send_file", {**args, "file_path": chunk[0]}, timeout=300) if len(chunk) == 1 \
