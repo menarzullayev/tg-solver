@@ -84,7 +84,7 @@ class AskTest(Base):
     def test_the_person_gets_the_short_question_as_a_reply(self):
         self.run_task()
         self.assertEqual(self.svc.tg.tools(), ["reply_to_message"])
-        args = self.svc.tg.calls[1][1]
+        args = next(a for t, a in self.svc.tg.calls if t == "reply_to_message")
         self.assertEqual((args["chat_id"], args["message_id"], args["text"]), (GROUP, 11, QUESTION))
         self.assertEqual(self.svc.store.questions_since(GROUP, 0), 1)
 
