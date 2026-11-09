@@ -252,6 +252,30 @@ class DisputeTest(GuardTest):
     def test_without_a_dispute_a_contradiction_still_goes_to_saved(self):
         self.assertEqual(self.dispute(False), ["me"])
 
+class ManyPhotosTest(GuardTest):
+    """Milliy_Sertifikat_BMBA 1014700: seven photos in one request reached the model as one (the start
+    of the slice went negative), and that one had been deleted, so the model saw nothing."""
+
+    def request(self, n):
+        st, got = self.svc.store, []
+        ok = self.svc.download
+        self.svc.download = lambda chat, mid: got.append(mid) or ok(chat, mid)
+        for i in range(n):
+            st.add(GROUP, {"id": 60 + i, "sender": f"G [id={HER}]", "date": now_iso(), "text": "", "media": "photo"}, ME)
+        with mock.patch.object(service.llm, "run", self.fake_run):
+            self.svc.process(st.rows(GROUP, [60 + i for i in range(n)]))
+        return got
+
+    def test_every_photo_up_to_the_limit_is_shown(self):
+        for n in (1, 3, 5, 7, 8):
+            with self.subTest(photos=n):
+                self.assertEqual(self.request(n)[-n:], [60 + i for i in range(n)])
+
+    def test_more_than_the_limit_keeps_the_newest(self):
+        got = self.request(11)
+        self.assertEqual(got, [60 + i for i in range(3, 11)])        # 8 newest of 11
+
+
 class RecheckLimitTest(GuardTest):
     """Owner decision of 2026-11-09: one answer is re-checked at most three times; a fourth dispute of
     the same chain goes to Saved Messages (Milliy_Sertifikat_BMBA 1014620 -> 1014638)."""

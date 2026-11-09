@@ -772,7 +772,10 @@ class Service:
                         and req["ts"] - cfg["context_image_minutes"] * 60 <= r["ts"] <= req["ts"]]
         targets = [r for r in self.store.rows(chat, list(dict.fromkeys(replied)))
                    if is_image(r["media"]) and r["id"] not in have]
-        photo_rows = targets + photo_rows[len(photo_rows) - max(cfg["max_images"] - len(targets), 0):]
+        # keep the newest photos that still fit; the start must not go negative: "7 - 8 = -1" kept only
+        # the last of seven photos (Milliy_Sertifikat_BMBA 1014700, 2026-11-09)
+        room = max(cfg["max_images"] - len(targets), 0)
+        photo_rows = targets + (photo_rows[max(len(photo_rows) - room, 0):] if room else [])
         images, gone = [], []
         for r in photo_rows[-cfg["max_images"]:]:
             try:
