@@ -23,6 +23,8 @@ MATH_FONT = Path(r"C:\Windows\Fonts\segoepr.ttf")
 PUNCTUATION = {".", ",", ":", ";", ")", "!", "?"}
 INLINE_MATH_SCALE = 0.88    # Segoe Print runs wider than Patrick Hand at the same size
 INK, RED, GRID, MARGIN = "#1d3f8f", "#c62828", "#a9c8e8", "#e57373"
+SIGNATURE = "@menarzullayev"          # config "page_signature" overrides it; "" draws none
+SIGNATURE_INK, TELEGRAM_BLUE = "#8a94a3", "#2aabee"
 QUOTE_INK, QUOTE = "#5f6b7a", 13          # the closing note: grey and smaller than the solution
 CELL, W, H = 5.0, 210.0, 297.0               # mm
 LEFT, RIGHT, TOP, BOTTOM = 12.0, 180.0, 10.0, 285.0
@@ -211,7 +213,26 @@ class Page:
         self.ax.axvline(RIGHT + 3, color=MARGIN, lw=1.1, zorder=1)
         if date:
             self.ax.text(RIGHT - 1, TOP - 2, date, fontsize=16, color=INK, ha="right", va="baseline")
+        if SIGNATURE:
+            self.signature(SIGNATURE)
         self.renderer = self.fig.canvas.get_renderer()
+
+    def signature(self, text):
+        """Grey "[Telegram icon] @menarzullayev" in the bottom right corner, below the writing area, so a page
+        passed on elsewhere still names its source (owner decision of 2026-11-09)."""
+        y = (BOTTOM + H) / 2 + 1.0
+        t = self.ax.text(RIGHT - 1, y, text, fontsize=10, color=SIGNATURE_INK, ha="right", va="center",
+                         fontfamily="DejaVu Sans", zorder=3,
+                         bbox=dict(boxstyle="round,pad=0.2", fc="#fdfcf6", ec="none"))
+        width = t.get_window_extent(self.fig.canvas.get_renderer()).width * MM
+        cx, r = RIGHT - 1 - width - 3.2, 2.3
+        self.ax.add_patch(plt.Circle((cx, y), r + 0.6, color="#fdfcf6", zorder=2))
+        self.ax.add_patch(plt.Circle((cx, y), r, color=TELEGRAM_BLUE, zorder=3))
+        # the paper plane: a white arrow-head pointing right and slightly up (y grows downwards here)
+        plane = [(cx - 1.35, y + 0.15), (cx + 1.45, y - 1.05), (cx + 0.7, y + 1.25), (cx - 0.05, y + 0.55)]
+        self.ax.add_patch(plt.Polygon(plane, closed=True, color="white", zorder=4))
+        fold = [(cx - 0.05, y + 0.55), (cx + 1.45, y - 1.05), (cx + 0.15, y + 1.05)]
+        self.ax.add_patch(plt.Polygon(fold, closed=True, color="#cfe3f4", zorder=5))
 
     def measure(self, s, size):
         t = self.ax.text(0, 0, s, fontsize=size)
