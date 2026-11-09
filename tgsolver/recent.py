@@ -173,7 +173,13 @@ def caption(cfg, chat, text, items, note):
     """Album caption for a page-only group: the answer, the block, the AI note; at most 1024 characters.
     A group whose guard bot deletes links gets no block at all (owner decision of 2026-11-09)."""
     title, answer = title_of(text), answer_line(text)
-    head = f"{title} — javob: {answer}" if title and answer else (answer or title)
+    # the title bold and the answer on its own line (owner decision of 2026-11-09); captions take plain
+    # Markdown only, so markup characters left in the title would break the bold
+    title = re.sub(r"[*_`]", "", title)
+    if title and answer:
+        head = f"**{title}**\nJavob: {answer}"
+    else:
+        head = f"**{title}**" if title else (f"Javob: {answer}" if answer else "")
     block = caption_block(cfg, chat, items) if links_ok(cfg, chat) else ""
     parts = [p for p in (head[:300], block, note) if p]
     out = "\n\n".join(parts)

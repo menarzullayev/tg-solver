@@ -82,7 +82,7 @@ class TextTest(unittest.TestCase):
 
     def test_the_caption_has_answer_block_and_note_within_1024(self):
         cap = recent.caption(self.CFG, "safe", ANSWER, self.ITEMS, NOTES["uz"])
-        self.assertTrue(cap.startswith("30-misol — javob: A₁B₁=14 — C javob."))
+        self.assertTrue(cap.startswith("**30-misol**\nJavob: A₁B₁=14 — C javob."))   # bold title, answer below
         self.assertIn("[Devorga tiralgan narvon](https://t.me/safe/211282)", cap)
         self.assertTrue(cap.endswith(NOTES["uz"]))
         long = recent.caption(self.CFG, "safe", ANSWER.replace("30-misol", "x" * 2000),
@@ -116,7 +116,7 @@ class SendTest(unittest.TestCase):
                 mock.patch.object(self.svc.tg, "call", return_value={"results": []}, create=True):
             self.svc.send_answer("guarded", ANSWER, reply_to=7)
         album = [a for t, a in self.calls if t == "send_album"][0]
-        self.assertTrue(album["caption"].startswith("30-misol — javob:"))
+        self.assertTrue(album["caption"].startswith("**30-misol**\nJavob:"))
         # a group whose guard bot deletes links gets no block at all (owner decision of 2026-11-09)
         self.assertNotIn("yaqinda yechilgan", album["caption"])
         self.assertNotIn("#yechimlar", album["caption"])
