@@ -24,6 +24,7 @@
   "settle_seconds": 30,
   "keep_pages_hours": 24,
   "keep_media_hours": 24,
+  "reactions": true,
   "context_messages": 15,
   "context_image_minutes": 30,
   "max_images": 8,

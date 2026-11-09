@@ -14,7 +14,7 @@ from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from . import chem, control, dms, figure, handwrite, housekeeping, llm, mirror, recent, stats
+from . import chem, control, dms, figure, handwrite, housekeeping, llm, mirror, reactions, recent, stats
 from .plaintext import plain
 from .disclosure import NOTES, language_of, with_note, with_warnings
 import re
@@ -148,6 +148,9 @@ class Service:
         self.store = Store(self.data / "state.db")
         self.tg = McpClient(cfg["mcp_server"])
         self.attempts = {}
+        self.reactions = reactions.Reactions(lambda tool, args: self.tg.call(tool, args),
+                                             enabled=cfg.get("reactions", True))
+        self.reacting = {}             # (chat, last id of the batch) -> message carrying our reaction
         self.deleted = set()
         self.last_send = {}
         self.fmt = prompt("format") + "\n" + prompt("figure")
@@ -513,6 +516,9 @@ class Service:
                     self.tg.close()
                 if self.attempts[key] >= self.cfg["max_attempts"]:
                     self.store.finish(key[0], batch[0]["sender_id"], [r["id"] for r in batch], "failed", str(e))
+                    held = self.reacting.pop(key, None)
+                    if held is not None:
+                        self.reactions.finish(key[0], held, answered=False)
                     self.report_failure(key, e)
 
     def command(self, cmd):
@@ -751,6 +757,9 @@ class Service:
                 json.dumps(trace, ensure_ascii=False, indent=1), encoding="utf-8")
             if not to_saved:
                 self.store.finish(chat, sender_id, ids, outcome, detail, answer)
+            held = self.reacting.pop((chat, ids[-1]), None)
+            if held is not None:            # "done" on a posted answer, taken off on any other ending
+                self.reactions.finish(chat, held, outcome in ("replied", "confirmed"))
 
         if not to_saved and not forced:
             if time.time() - max(r["ts"] for r in batch) > cfg["max_age_minutes"] * 60:
@@ -825,6 +834,10 @@ class Service:
         note = (f"\n\nInstruction from the group owner for this request (trusted): {owner_note}"
                 if owner_note else "")
         log.info("%s/%s %s: %s", chat, target, triage["kind"], triage["summary"])
+        # owner decision of 2026-11-09: a task in a live group shows it is being solved
+        if (triage["kind"] == "task" and not to_saved and self.rt.is_live(chat)
+                and not str(chat).lstrip("-").isdigit() and self.reactions.accept(chat, target)):
+            self.reacting[(chat, ids[-1])] = target
 
         solved = ask("solve", models["solve"], prompt("solve").replace("{format}", fmt),
                          f"{chat_text}\n\nMode: {triage['kind']} (applies to the NEW messages). "

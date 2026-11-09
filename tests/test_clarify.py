@@ -35,7 +35,8 @@ class FakeTg:
         pass
 
     def tools(self):
-        return [t for t, _ in self.calls if t != "list_messages"]
+        # reads, not posts: the chat's reaction setting is looked up before a task gets its reaction
+        return [t for t, _ in self.calls if t not in ("list_messages", "get_available_reactions")]
 
 
 class Base(unittest.TestCase):
