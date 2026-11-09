@@ -40,9 +40,10 @@ example "shuni ishlab bering", "2-misol", "bu to'g'rimi", a correction or an add
 you cannot decide without seeing it. Otherwise classify as above."""
 SOLVE_SCHEMA = {"type": "object",
                 "required": ["status", "problem_statement", "final_answer", "message", "confidence", "figures",
-                             "reading_changed", "disputed"],
+                             "reading_changed", "disputed", "drawing_only"],
                 "properties": {
                     "reading_changed": {"type": "boolean"}, "disputed": {"type": "boolean"},
+                    "drawing_only": {"type": "boolean"},
                     "figures": {"type": "array", "items": figure.FIGURE_SCHEMA},
                     "status": {"type": "string", "enum": ["solved", "solution_is_correct", "need_clarification", "cannot_solve"]},
                     "problem_statement": {"type": "string"}, "final_answer": {"type": "string"},
@@ -760,6 +761,9 @@ class Service:
             reason = "kimyo tekshiruvi: " + "; ".join(chem_problems[:3])
         elif solved.get("reading_changed"):
             reason = "shart o'zgartirildi: model rasmdagi yozuvni boshqacha o'qib yechdi"
+        elif solved.get("drawing_only") and not figs:
+            # the person asked for the drawing (Milliy_Sertifikat_BMBA 1014645): without it there is no answer
+            reason = "chizma so'ralgan, lekin chizma tekshiruvdan o'tmadi"
         elif not verdict.get("statement_matches", True):
             reason = f"shart rasmga mos emas: {verdict['issues']}"
         elif solved.get("disputed") and not forced and thread_answers > cfg.get("max_rechecks", 3):

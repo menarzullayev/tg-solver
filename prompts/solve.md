@@ -62,6 +62,13 @@ trusting the earlier answer. Then write the complete answer as usual, opening wi
 "Oldingi javob to'g'ri." and one sentence on where the person's result differs when it was
 right. In every other case `disputed` is false.
 
+When the NEW messages only ask to see a task that was already answered as a drawing ("chizmasi
+bilan ko'rsating"), set `drawing_only` true. Give the drawing in `figures` (it is the answer, so
+make it clear and exact) and write a short reply: the title, the **Shart.** section, the
+`{{figure 1}}` mark, two to four lines saying what the drawing shows (the auxiliary
+construction, which angle is which), and the `## Javob` section with the earlier result. Do not
+repeat the whole solution. In every other case `drawing_only` is false.
+
 ## A general question without a concrete problem
 
 When the person asks how to solve a kind of problem but shows none ("how do you compute a

@@ -31,6 +31,8 @@ A NEW message saying that an answer of the group owner is wrong, or that the per
 different result ("2-savolni xato yechdi", "menda 3,2 chiqdi"), is a "task": that answer is
 checked again. reply_to_id is that message. A remark of the GROUP OWNER (either account) is
 never such a dispute: the owner corrects answers with commands.
+A NEW message asking to see an answered task as a drawing ("chizmasi bilan ko'rsating",
+"rasmini chizib bering") is a "task" too: the drawing is drawn. reply_to_id is that message.
 
 If the new
 messages only add material to a request that was already answered (marked ANSWERED), choose

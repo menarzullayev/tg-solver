@@ -287,6 +287,25 @@ class RecheckLimitTest(GuardTest):
         self.assertIn(9, self.chain(2)[1])
 
 
+class DrawingRequestTest(GuardTest):
+    """Owner decision of 2026-11-09 (Milliy_Sertifikat_BMBA 1014645): a request to see an answered task
+    as a drawing is answered with the drawing; with no approved drawing it goes to Saved Messages."""
+
+    def test_a_drawing_request_without_a_drawing_goes_to_saved(self):
+        self.solve["drawing_only"] = True               # figures == []: nothing was drawn
+        self.assertEqual(self.run_request(), ["me"])
+
+    def test_a_rejected_drawing_goes_to_saved(self):
+        self.solve.update(drawing_only=True, figures=[{"needed": True}])
+        self.svc.draw = lambda *a, **k: {1: (Path("f1.png"), "chizma")}
+        self.verify.update(figure_ok=False, bad_figures=[1])
+        self.assertEqual(self.run_request(), ["me"])
+
+    def test_an_ordinary_answer_still_goes_out_without_a_drawing(self):
+        self.solve["drawing_only"] = False
+        self.assertEqual(self.run_request(), [GROUP])
+
+
 class OwnerRemarkTest(GuardTest):
     """oliy_matematika_tv 2745643: the owner's second account wrote "the model misread problems 3 and 4";
     with the dispute rule that remark must not read as a member disputing the answer."""

@@ -111,6 +111,12 @@ When there is no plan, set `boundary`, `items` and `roads` to empty arrays.
 When there is no graph, set `functions` and `curves` to empty arrays, the four range numbers to 0,
 `equal` to false, and the other arrays empty.
 
+A dihedral angle (ikki yoqli burchak): put the edge on the x axis, the first face in the plane
+z = 0 (y ≥ 0) and the second face along (0, cos φ, sin φ) for the angle φ. Draw each face as
+one parallelogram that starts at the edge, no box or second copy of a face, so the two faces
+do not cover each other. Put every point in its own face, draw the perpendiculars to the edge
+with right-angle marks, and the auxiliary segment that makes the linear angle (with its arc).
+
 The coordinates must satisfy the task exactly (lengths, angles, tangencies): the drawing is
 checked against the task, and a drawing that contradicts it is discarded.
 

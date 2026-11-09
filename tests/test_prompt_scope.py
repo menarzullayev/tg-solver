@@ -22,6 +22,11 @@ class ScopeTest(unittest.TestCase):
         # oliy_matematika_tv 2746157: an "oraliq nazorat" sheet was refused at the solve stage
         self.assertIn("A task from a test,\n  exam or control-work sheet is not such a case", SOLVE)
 
+    def test_a_drawing_request_is_answered_with_the_drawing(self):
+        self.assertIn("as a drawing (\"chizmasi bilan ko'rsating\",\n\"rasmini chizib bering\") is a \"task\" too", TRIAGE)
+        self.assertIn("set `drawing_only` true", SOLVE)
+        self.assertIn("Do not\nrepeat the whole solution", SOLVE)
+
     def test_a_disputed_answer_is_checked_again(self):
         self.assertIn("is a \"task\": that answer is\nchecked again", TRIAGE)
         self.assertIn("set `disputed` true and solve the disputed problem again from scratch", SOLVE)
