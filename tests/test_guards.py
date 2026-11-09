@@ -490,3 +490,23 @@ class RemovedPhotoQuestionTest(unittest.TestCase):
         self.g.run_request()
         self.assertNotEqual(self.outcome(), "deleted")
         self.assertEqual([t for t, _ in self.g.svc.tg.calls if t == "reply_to_message"], ["reply_to_message"])
+
+
+class CalcGateTest(GuardTest):
+    """2026-11-10: a reply whose number equalities do not hold goes out with the calculation warning."""
+    WRONG = "**Shart.** 2+2.\n\n$$2+2=5$$\n\n## Javob\n\n$5$"
+
+    def test_a_wrong_equality_goes_out_with_a_warning(self):
+        self.solve["message"] = self.WRONG
+        self.assertEqual(self.run_request(), [GROUP])
+        self.assertIn("Avtomatik hisob tekshiruvi", self.svc.tg.texts())
+
+    def test_right_equalities_carry_no_warning(self):
+        self.solve["message"] = "**Shart.** 2+2.\n\n$$2+2=4$$\n\n## Javob\n\n$4$"
+        self.assertEqual(self.run_request(), [GROUP])
+        self.assertNotIn("Avtomatik hisob tekshiruvi", self.svc.tg.texts())
+
+    def test_a_wrong_equality_the_checker_rejects_still_drafts(self):
+        self.solve["message"] = self.WRONG
+        self.verify.update(verdict="incorrect", issue_kind="answer", issues="2+2 is 4")
+        self.assertEqual(self.run_request(), ["me"])

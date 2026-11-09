@@ -14,7 +14,7 @@ from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from . import chem, control, dms, figure, handwrite, housekeeping, llm, mirror, reactions, recent, stats
+from . import arith, bio, chem, control, dms, figure, handwrite, housekeeping, llm, mirror, reactions, recent, stats
 from .plaintext import plain
 from .disclosure import NOTES, language_of, with_note, with_warnings
 import re
@@ -897,13 +897,17 @@ class Service:
             figs = {n: f for n, f in figs.items() if n not in bad}
 
         chem_problems = chem.check(message)         # arithmetic: atoms, charge and molar masses
-        trace.update(verdict=verdict, lint=problems, chem=chem_problems,
+        # 2026-11-10: every plain-number equality re-computed, and Chargaff's rule for DNA
+        calc_problems = arith.check(message) + bio.check(message)
+        trace.update(verdict=verdict, lint=problems, chem=chem_problems, calc=calc_problems,
                      figures={n: str(p) for n, (p, _) in figs.items()})
         reason, warnings = "", []
         # owner decision of 2026-11-09 (DECISION-004): these two gates stopped only right answers in the
         # measured drafts, so such an answer goes to the group with a warning; every gate below still drafts
         if chem_problems:
             warnings.append("chem")
+        if calc_problems:
+            warnings.append("calc")
         if solved.get("reading_changed"):
             warnings.append("reading")
         trace["warnings"] = warnings

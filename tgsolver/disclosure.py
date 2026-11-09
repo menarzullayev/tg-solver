@@ -41,6 +41,14 @@ WARNINGS = {
         "ru": "⚠️ Условие на фото прочитано не полностью уверенно. Решение выполнено так, как условие "
               "записано выше. Если условие другое, напишите под ответом — решим заново.",
     },
+    "calc": {
+        "uz": "⚠️ Avtomatik hisob tekshiruvi bu yechimdagi tengliklardan birini tasdiqlay olmadi. "
+              "Xato topsangiz, javob ostida yozing — qayta tekshiriladi.",
+        "uz_cyr": "⚠️ Автоматик ҳисоб текшируви бу ечимдаги тенгликлардан бирини тасдиқлай олмади. "
+                  "Хато топсангиз, жавоб остида ёзинг — қайта текширилади.",
+        "ru": "⚠️ Автоматическая проверка вычислений не смогла подтвердить одно из равенств в этом решении. "
+              "Если найдёте ошибку, напишите под ответом — оно будет проверено заново.",
+    },
     "chem": {
         "uz": "⚠️ Avtomatik kimyo tekshiruvi bu yechimdagi hisoblardan birini tasdiqlay olmadi. "
               "Xato topsangiz, javob ostida yozing — qayta tekshiriladi.",
