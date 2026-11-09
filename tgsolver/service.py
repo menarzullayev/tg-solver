@@ -16,7 +16,7 @@ from pathlib import Path
 
 from . import chem, control, dms, figure, handwrite, llm, mirror, recent, stats
 from .plaintext import plain
-from .disclosure import NOTES, language_of, with_note
+from .disclosure import NOTES, language_of, with_note, with_warnings
 import re
 
 from .lint import lint, lint_reply, place_figure, place_figures, split_message
@@ -50,8 +50,9 @@ SOLVE_SCHEMA = {"type": "object",
                     "message": {"type": "string"}, "confidence": {"type": "number"},
                     "question": {"type": "string"}}}
 VERIFY_SCHEMA = {"type": "object", "required": ["verdict", "independent_answer", "issues", "figure_ok", "bad_figures",
-                                            "statement_matches", "contradicts_earlier"],
+                                            "statement_matches", "contradicts_earlier", "issue_kind"],
                  "properties": {
+    "issue_kind": {"type": "string", "enum": ["none", "format", "answer"]},
     "statement_matches": {"type": "boolean"}, "contradicts_earlier": {"type": "boolean"},
     "figure_ok": {"type": "boolean"}, "bad_figures": {"type": "array", "items": {"type": "integer"}},
     "verdict": {"type": "string", "enum": ["correct", "incorrect", "unsure"]},
@@ -881,14 +882,31 @@ class Service:
         chem_problems = chem.check(message)         # arithmetic: atoms, charge and molar masses
         trace.update(verdict=verdict, lint=problems, chem=chem_problems,
                      figures={n: str(p) for n, (p, _) in figs.items()})
-        reason = ""
-        # code-level gates: the checker once called a reply "correct" although it openly solved
-        # 2y−1 where the photo showed 2y⁻¹ (2026-11-04), so these flags block on their own
+        reason, warnings = "", []
+        # owner decision of 2026-11-09 (DECISION-004): these two gates stopped only right answers in the
+        # measured drafts, so such an answer goes to the group with a warning; every gate below still drafts
         if chem_problems:
-            reason = "kimyo tekshiruvi: " + "; ".join(chem_problems[:3])
-        elif solved.get("reading_changed"):
-            reason = "shart o'zgartirildi: model rasmdagi yozuvni boshqacha o'qib yechdi"
-        elif solved.get("drawing_only") and not figs:
+            warnings.append("chem")
+        if solved.get("reading_changed"):
+            warnings.append("reading")
+        trace["warnings"] = warnings
+        # the checker's only complaint is the presentation (an incomplete **Shart.**, cases 117 and 164 of
+        # DECISION-004): the reply is reformatted and goes out; a wrong value or reading still drafts
+        if (verdict["verdict"] == "incorrect" and verdict.get("issue_kind") == "format"
+                and verdict.get("statement_matches", True)):
+            fixed = ask("repair", models["solve"],
+                        "Reformat a Telegram message as the checker asks. Change layout and the **Shart.** "
+                        "section only; never change any number, sign, wording of the result, or the maths. "
+                        "If the statement is missing or incomplete, write it completely from the task given "
+                        "below.\n\n" + fmt,
+                        f"Checker's remarks:\n{verdict['issues']}\n\n<task>\n{solved['problem_statement']}"
+                        f"\n</task>\n\n<message>\n{message}\n</message>",
+                        REPAIR_SCHEMA, (), timeouts["solve"])
+            message = fixed["message"]
+            problems = lint_reply(message, language)
+            trace["format_repaired"] = verdict["issues"]
+            verdict = dict(verdict, verdict="correct")
+        if solved.get("drawing_only") and not figs:
             # the person asked for the drawing (Milliy_Sertifikat_BMBA 1014645): without it there is no answer
             reason = "chizma so'ralgan, lekin chizma tekshiruvdan o'tmadi"
         elif not verdict.get("statement_matches", True):
@@ -911,6 +929,10 @@ class Service:
             reason = "qoralama rejimi (tekshiruvdan o'tdi)"
 
         message = place_figures(message, {n: title for n, (_, title) in figs.items()})
+        if warnings and not reason:
+            message = with_warnings(message, warnings)
+        elif warnings:                          # stopped by another gate as well: the draft says both
+            reason = f"{reason} (ham: {', '.join(warnings)})"
         if cfg.get("ai_note", True):            # drafts carry it too, so a draft sent by hand has it
             message = with_note(message)
         photos = {n: p for n, (p, _) in figs.items()}

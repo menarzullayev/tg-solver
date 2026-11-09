@@ -80,3 +80,17 @@ partly right, so manually right 14, wrong 2 (0.12 of 16 decidable). Every other 
 - **Page rendering:** 3 of 3 right; the stop was only about drawing a formula on the page.
 - Case 1566 is "unclear" only because one blind run marked one of four problem sets UNREADABLE; the
   judge found the draft right on the readable sets.
+
+## Owner's decisions (2026-11-09, after the result)
+- **Chemistry:** the two false alarms are fixed (`C_M(...)` is not a molar mass; a statement that asks
+  for balancing and oxidation-state arrows like `S^{-2}→S^{+6}` are not checked as reactions), and an
+  answer that still fails the chemistry check goes to the group with a warning.
+- **Reading changed:** goes to the group with a warning that it was solved as the **Shart.** above
+  reads. A bare confirmation ("To'g'ri ✅") on a changed reading still drafts: it has no **Shart.**.
+- **Checker:** `issue_kind` splits its complaints. "format" (every value right, only the presentation
+  wrong) is repaired and posted; "answer" still drafts. Re-checking the 8 checker drafts with the new
+  field: 117 format, 65 / 1538 / 10 / 238 answer, 164 / 489 / 825 now "correct" (run-to-run variance), $0.85.
+- **Page rendering:** the owner asked why a formula cannot always be drawn. All 8 formulas the log ever
+  showed as plain text now render; the last cause (a `$$...$$` block with a ✅ on its line) is fixed.
+- Every other gate (statement mismatch, contradiction, repeated dispute, drawing request, lint,
+  confidence) still drafts, and a draft stopped by one of them also names the warning gates.

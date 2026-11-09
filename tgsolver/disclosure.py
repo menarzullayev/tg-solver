@@ -30,6 +30,38 @@ def language_of(text):
     return "uz"
 
 
+# Owner decision of 2026-11-09 (DECISION-004): an answer that only these gates stopped goes to the group
+# with a warning instead of to Saved; of the measured drafts, these gates stopped right answers.
+WARNINGS = {
+    "reading": {
+        "uz": "⚠️ Rasmdagi shartni to'liq aniq o'qib bo'lmadi. Yechim yuqoridagi shartda yozilgandek o'qib "
+              "bajarildi. Shart boshqacha bo'lsa, javob ostida yozing — qayta yechiladi.",
+        "uz_cyr": "⚠️ Расмдаги шартни тўлиқ аниқ ўқиб бўлмади. Ечим юқоридаги шартда ёзилгандек ўқиб "
+                  "бажарилди. Шарт бошқача бўлса, жавоб остида ёзинг — қайта ечилади.",
+        "ru": "⚠️ Условие на фото прочитано не полностью уверенно. Решение выполнено так, как условие "
+              "записано выше. Если условие другое, напишите под ответом — решим заново.",
+    },
+    "chem": {
+        "uz": "⚠️ Avtomatik kimyo tekshiruvi bu yechimdagi hisoblardan birini tasdiqlay olmadi. "
+              "Xato topsangiz, javob ostida yozing — qayta tekshiriladi.",
+        "uz_cyr": "⚠️ Автоматик кимё текшируви бу ечимдаги ҳисоблардан бирини тасдиқлай олмади. "
+                  "Хато топсангиз, жавоб остида ёзинг — қайта текширилади.",
+        "ru": "⚠️ Автоматическая химическая проверка не смогла подтвердить один из расчётов в этом решении. "
+              "Если найдёте ошибку, напишите под ответом — оно будет проверено заново.",
+    },
+}
+
+
+def with_warnings(text, kinds):
+    """The reply with one warning quote per gate that let it through ("reading", "chem"), before the AI note."""
+    lang = language_of(text)
+    for kind in kinds:
+        warning = WARNINGS[kind][lang]
+        if warning not in text:
+            text = text.rstrip() + "\n\n> " + warning
+    return text
+
+
 def with_note(text):
     """The reply with the note as a closing quote; a reply that already ends with it is left alone."""
     note = NOTES[language_of(text)]

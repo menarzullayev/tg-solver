@@ -62,5 +62,11 @@ contradicts_earlier: true when the request carries `<earlier_answer>` blocks and
   a part an earlier answer left open, or agreeing with it, is not a contradiction. false
   when there are no earlier answers.
 
+issue_kind: "none" when the verdict is "correct". "format" only when the final answer and every
+  value, step and claim in the reply are right and the sole problem is the presentation: the
+  **Shart.** section leaves out or shortens part of the task (a lost option list, a question not
+  copied), a missing heading, the layout. "answer" for everything else: a wrong value, a wrong
+  reading of the task, a wrong method, a wrong claim about a posted solution, a missing part of the
+  answer. When in doubt, "answer".
 independent_answer: your own final answer, plain text.
 issues: empty string when correct; otherwise what is wrong and where.

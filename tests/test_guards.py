@@ -34,6 +34,9 @@ class FakeTg:
     def chats(self):
         return [a["chat_id"] for t, a in self.calls if t == "send_rich_message"]
 
+    def texts(self):
+        return "\n".join(a["text"] for t, a in self.calls if t == "send_rich_message")
+
 
 def now_iso(offset=0):
     return datetime.fromtimestamp(datetime.now().timestamp() + offset, timezone.utc).isoformat()
@@ -73,9 +76,21 @@ class GuardTest(unittest.TestCase):
     def test_a_checked_answer_still_reaches_the_group(self):
         self.assertEqual(self.run_request(), [GROUP])
 
-    def test_a_changed_reading_goes_to_saved(self):
+    def test_a_changed_reading_goes_to_the_group_with_a_warning(self):
+        # owner decision of 2026-11-09 (DECISION-004): 5 of 5 decidable drafts of this gate were right
         self.solve["reading_changed"] = True               # "y⁻¹ looks like a typo, read as y−1"
+        self.assertEqual(self.run_request(), [GROUP])
+        self.assertIn("Rasmdagi shartni to'liq aniq o'qib bo'lmadi", self.svc.tg.texts())
+
+    def test_a_changed_reading_the_checker_rejects_still_goes_to_saved(self):
+        self.solve["reading_changed"] = True
+        self.verify["statement_matches"] = False           # the checker sees another task in the photo
         self.assertEqual(self.run_request(), ["me"])
+        self.assertNotIn("Rasmdagi shartni", self.svc.tg.texts())
+
+    def test_a_right_answer_carries_no_warning(self):
+        self.assertEqual(self.run_request(), [GROUP])
+        self.assertNotIn("⚠️", self.svc.tg.texts())
 
     def test_a_statement_that_does_not_match_the_photo_goes_to_saved(self):
         self.verify["statement_matches"] = False           # even though the checker said "correct"
@@ -194,9 +209,21 @@ class ImageDocumentTest(GuardTest):
 
 
 class ChemistryGateTest(GuardTest):
-    def test_an_unbalanced_reaction_goes_to_saved_even_if_the_checker_passed_it(self):
-        self.solve["message"] = "**Shart.** H2 yonadi.\n\n$$\\mathrm{H_2}+\\mathrm{O_2}\\rightarrow\\mathrm{H_2O}$$\n\n## Javob\n\n$1$"
+    UNBALANCED = "**Shart.** H2 yonadi.\n\n$$\\mathrm{H_2}+\\mathrm{O_2}\\rightarrow\\mathrm{H_2O}$$\n\n## Javob\n\n$1$"
+
+    def test_an_unbalanced_reaction_goes_out_with_a_warning_if_the_checker_passed_it(self):
+        # owner decision of 2026-11-09 (DECISION-004): 4 of 4 chemistry stops were right answers
+        self.solve["message"] = self.UNBALANCED
+        self.assertEqual(self.run_request(), [GROUP])
+        self.assertIn("Avtomatik kimyo tekshiruvi", self.svc.tg.texts())
+
+    def test_an_unbalanced_reaction_the_checker_rejects_goes_to_saved_with_both_reasons(self):
+        self.solve["message"] = self.UNBALANCED
+        self.verify.update(verdict="incorrect", issue_kind="answer", issues="wrong product")
         self.assertEqual(self.run_request(), ["me"])
+        detail = self.svc.store.db.execute("select detail from jobs").fetchone()[0]
+        self.assertIn("tekshiruv: incorrect", detail)
+        self.assertIn("ham: chem", detail)
 
     def test_a_balanced_reaction_is_posted(self):
         self.solve["message"] = "**Shart.** H2 yonadi.\n\n$$2\\mathrm{H_2}+\\mathrm{O_2}\\rightarrow2\\mathrm{H_2O}$$\n\n## Javob\n\n$1$"
@@ -226,6 +253,12 @@ class ConfirmTest(GuardTest):
         self.solve["message"] = ""
         self.assertEqual(self.run_request(), [])
         self.assertNotIn(id(VERIFY_SCHEMA), self.inputs)
+
+    def test_a_changed_reading_goes_to_the_group_with_a_warning(self):
+        # DECISION-004 covers solved answers: a bare "To'g'ri ✅" has no **Shart.** that would show the
+        # reading the warning points to, so a confirmation on a changed reading still goes to Saved
+        self.solve["reading_changed"] = True
+        self.assertEqual(self.run_request(), ["me"])
 
     def test_a_task_never_turns_into_a_bare_confirmation(self):
         self.kind = "task"
@@ -382,3 +415,37 @@ class RepliesAboutTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CheckerIssueKindTest(GuardTest):
+    """Owner decision of 2026-11-09 (DECISION-004): two checker stops were only about an incomplete
+    **Shart.** while every answer was right; such a reply is reformatted and posted."""
+
+    def fake_run(self, model, system, user, schema, images=(), timeout=0):
+        if schema is service.REPAIR_SCHEMA:
+            self.repaired = user
+            return {"message": "**Shart.** $2+2$ ni hisoblang. A) 3 B) 4\n\n## Javob\n\n$4$"}
+        return super().fake_run(model, system, user, schema, images, timeout)
+
+    def test_a_format_only_complaint_is_repaired_and_posted(self):
+        self.verify.update(verdict="incorrect", issue_kind="format", issues="Shart omits the options A) 3 B) 4")
+        self.assertEqual(self.run_request(), [GROUP])
+        self.assertIn("Shart omits the options", self.repaired)
+        self.assertIn("A) 3 B) 4", self.svc.tg.texts())
+
+    def test_a_wrong_answer_still_goes_to_saved(self):
+        self.verify.update(verdict="incorrect", issue_kind="answer", issues="the answer is 5")
+        self.assertEqual(self.run_request(), ["me"])
+        self.assertFalse(hasattr(self, "repaired"))
+
+    def test_format_with_a_mismatched_statement_is_not_repaired(self):
+        self.verify.update(verdict="incorrect", issue_kind="format", statement_matches=False)
+        self.assertEqual(self.run_request(), ["me"])
+        self.assertFalse(hasattr(self, "repaired"))
+
+    def test_unsure_is_never_treated_as_format(self):
+        self.verify.update(verdict="unsure", issue_kind="format")
+        self.assertEqual(self.run_request(), ["me"])
+
+    def test_the_schema_asks_the_checker_for_the_kind(self):
+        self.assertIn("issue_kind", VERIFY_SCHEMA["required"])

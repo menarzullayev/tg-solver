@@ -63,3 +63,25 @@ class PostedAnswerTest(GuardTest):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WarningTest(unittest.TestCase):
+    """DECISION-004: an answer let through by the reading or chemistry gate carries a warning,
+    in the reply's own language, before the AI note."""
+
+    def test_the_warning_comes_before_the_note(self):
+        from tgsolver.disclosure import WARNINGS, with_note, with_warnings
+        text = with_note(with_warnings("**Shart.** 2+2.\n\n## Javob\n\n4", ["reading"]))
+        self.assertLess(text.index(WARNINGS["reading"]["uz"]), text.index(NOTES["uz"]))
+        self.assertTrue(text.rstrip().endswith(NOTES["uz"]))
+
+    def test_each_language_gets_its_own_warning_once(self):
+        from tgsolver.disclosure import WARNINGS, with_warnings
+        for lang, reply in (("uz_cyr", "**Шарт.** 2+2.\n\n## Жавоб\n\n4"), ("ru", "**Условие.** 2+2.\n\n## Ответ\n\n4")):
+            out = with_warnings(with_warnings(reply, ["chem"]), ["chem"])
+            self.assertEqual(out.count(WARNINGS["chem"][lang]), 1, lang)
+            self.assertNotIn(WARNINGS["chem"]["uz"], out)
+
+    def test_no_kinds_no_warning(self):
+        from tgsolver.disclosure import with_warnings
+        self.assertEqual(with_warnings("x", []), "x")
