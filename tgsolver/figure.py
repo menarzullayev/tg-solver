@@ -9,7 +9,7 @@ import math
 
 import numpy as np
 
-from . import flow, graph, plan
+from . import labels, flow, graph, plan
 
 MAX_POINTS, MAX_SEGMENTS, MAX_CIRCLES, MAX_FACES, MAX_SURFACES = 40, 80, 10, 12, 6
 MAX_ANGLES = 12
@@ -285,8 +285,9 @@ def render(spec: dict, out_path, image_size=None) -> str:
             ax.fill(quad[:, 0], quad[:, 1], color=BLUE, alpha=0.13, lw=0)
         for i in range(0, len(a) - 1, 15):
             ax.plot([a[i, 0], b[i, 0]], [a[i, 1], b[i, 1]], color=BLUE, lw=0.7, alpha=0.85)
+    requests = []                                   # every label is placed at the end, clear of the others
     for s in spec.get("segments") or []:
-        graph.draw_segment(ax, Q[s["a"]], Q[s["b"]], s, centre)
+        graph.draw_segment(ax, Q[s["a"]], Q[s["b"]], s, centre, labels=requests)
     for c in spec.get("circles") or []:
         q = circle_points(P[c["center"]], c["radius"], c["normal"]) @ cam
         ax.plot(q[:, 0], q[:, 1], color=RED, lw=1.5, ls=(0, (5, 4)) if c.get("dashed") else "-")
@@ -296,7 +297,9 @@ def render(spec: dict, out_path, image_size=None) -> str:
         q = outline @ cam
         ax.plot(q[:, 0], q[:, 1], color=RED, lw=1.3)
         if an.get("label"):
-            ax.annotate(an["label"], label_at @ cam, fontsize=10.5, ha="center", va="center", color=RED)
+            at = label_at @ cam
+            requests.append(dict(text=an["label"], at=at, prefer=at - P[an["at"]] @ cam, size=10.5, color=RED,
+                                 center=True, dists=(0, 8, 14), order=1))
     for p in spec["points"]:
         if not p.get("show", True):
             continue
@@ -304,13 +307,20 @@ def render(spec: dict, out_path, image_size=None) -> str:
         away = q - centre
         away = away / np.linalg.norm(away) if np.linalg.norm(away) > 1e-9 else np.array([0.0, 1.0])
         ax.plot(q[0], q[1], "o", ms=4, color=INK)
-        ax.annotate(p["name"], q, textcoords="offset points", xytext=away * 13, fontsize=13,
-                    fontweight="bold", ha="center", va="center", color=INK)
+        requests.append(dict(text=p["name"], at=q, prefer=away, size=13, weight="bold", color=INK,
+                             center=True, dists=(13, 18), order=0))
+    for r in requests:
+        r.setdefault("dists", (6, 11, 17))
     ax.set_aspect("equal")
     ax.margins(0.12)
     ax.axis("off")
+    (x0, x1), (y0, y1) = ax.get_xlim(), ax.get_ylim()
+    if y1 - y0 < 0.25 * (x1 - x0):          # a flat figure (points on one line): room for labels and title
+        mid, half = (y0 + y1) / 2, 0.125 * (x1 - x0)
+        ax.set_ylim(mid - half, mid + half)
     if spec.get("title"):
         ax.set_title(spec["title"], fontsize=11, color=INK, wrap=True)
+    labels.place(fig, ax, requests)
     fig.savefig(out_path, bbox_inches="tight", facecolor="white")
     plt.close(fig)
     return how

@@ -116,9 +116,10 @@ def label_anchor(normal):
     return ha, va
 
 
-def draw_segment(ax, a, b, seg, centre=None):
+def draw_segment(ax, a, b, seg, centre=None, labels=None):
     """One segment between 2D points: solid or dashed, optionally a vector with an arrowhead
-    at `b`, optionally labelled beside its midpoint (on the side away from `centre`)."""
+    at `b`, optionally labelled beside its midpoint (on the side away from `centre`). With a
+    `labels` list the label is not drawn but added to it, for a later collision-free layout."""
     a, b = np.asarray(a, float)[:2], np.asarray(b, float)[:2]
     dashed = bool(seg.get("dashed"))
     lw, ls = (1.2, (0, (5, 4))) if dashed else (1.8, "-")
@@ -133,6 +134,10 @@ def draw_segment(ax, a, b, seg, centre=None):
         normal = np.array([-d[1], d[0]]) / (np.linalg.norm(d) or 1)
         if centre is not None and normal @ (mid - np.asarray(centre)[:2]) < 0:
             normal = -normal
+        if labels is not None:
+            labels.append(dict(text=seg["label"], at=mid, prefer=normal, size=11, color="#C00000",
+                               weight="normal", box=True, along=d))
+            return
         ha, va = label_anchor(normal)
         ax.annotate(seg["label"], mid, textcoords="offset points", xytext=normal * 6, fontsize=11,
                     ha=ha, va=va, color="#C00000", zorder=6,
