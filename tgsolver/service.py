@@ -183,7 +183,43 @@ class Service:
     # ---------- Telegram ----------
     def fetch(self, chat, limit):
         res = self.tg.call("list_messages", {"chat_id": chat, "limit": limit})
-        return res.get("results", []) if isinstance(res, dict) else []
+        if isinstance(res, dict):
+            return res.get("results", [])
+        self.check_access(chat, res)
+        return []
+
+    FORBIDDEN = ("ChannelForbidden", "ChatForbidden")
+
+    def check_access(self, chat, error):
+        """A watched group that cannot be read: if Telegram says the account was removed (or the group is
+        gone), stop watching it and tell the owner (owner decision of 2026-11-09: the account had been
+        removed from Kimyo_Sertifikat_Chat for a day before anyone noticed). Any other error, such as a
+        network fault, leaves the group watched."""
+        if chat == self.me or chat not in self.rt.chats:
+            return
+        checked = getattr(self, "access_checked", {})
+        self.access_checked = checked
+        if time.time() - checked.get(chat, 0) < 300:           # at most one look every five minutes
+            return
+        checked[chat] = time.time()
+        try:
+            info = self.tg.call("get_chat", {"chat_id": chat})
+        except McpError as e:
+            log.warning("%s: unreadable (%s) and its state is unknown: %s", chat, str(error)[:80], e)
+            return
+        kind = info.get("type") if isinstance(info, dict) else None
+        if kind not in self.FORBIDDEN:
+            log.warning("%s: unreadable (%s), but the chat is %s: kept", chat, str(error)[:80], kind)
+            return
+        del self.rt.chats[chat]
+        self.rt.save()
+        log.warning("%s: the account was removed (%s): no longer watched", chat, kind)
+        try:
+            self.send(self.me, f"⚠️ **{chat}**: hisobingiz guruhdan chiqarilgan yoki guruh yopilgan. "
+                               f"Guruh kuzatuvdan avtomatik olindi, tarix saqlanadi.\n\n"
+                               f"Qayta qo'shish (yana a'zo bo'lgach): `.add {chat}`")
+        except McpError as e:
+            log.warning("%s: removal notice not sent: %s", chat, e)
 
     def download(self, chat, msg_id):
         path = self.data / "media" / f"{chat}_{msg_id}.jpg"
