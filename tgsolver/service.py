@@ -14,7 +14,7 @@ from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from . import chem, control, figure, handwrite, llm, mirror, recent, stats
+from . import chem, control, dms, figure, handwrite, llm, mirror, recent, stats
 from .plaintext import plain
 from .disclosure import NOTES, language_of, with_note
 import re
@@ -153,6 +153,7 @@ class Service:
         self.rt = control.Runtime(self.data / "runtime.json", cfg)
         self.me = cfg.get("drafts_chat", "me")
         handwrite.SIGNATURE = cfg.get("page_signature", handwrite.SIGNATURE)    # "" draws no signature
+        self.dms = dms.DMWatch(self)
         # accounts that may give commands: the one the service runs as, and the owner's others
         self.owners = {cfg.get("my_user_id"), *cfg.get("owner_ids", [])}
         (self.data / "figures").mkdir(exist_ok=True)
@@ -381,21 +382,31 @@ class Service:
     # ---------- polling ----------
     def poll(self):
         my_id = self.cfg["my_user_id"]
-        for chat in [*self.rt.chats, self.me]:
+        try:
+            private = [c for c in self.dms.scan() if c not in self.rt.chats]
+        except Exception as e:                  # a failed scan must never stop the groups
+            log.warning("private chats not scanned: %s", e)
+            private = list(self.dms.active)
+        for chat in [*self.rt.chats, self.me, *private]:
             mine = chat == self.me                  # Saved Messages: only commands matter there
-            scope = control.ME_COMMANDS if mine else control.GROUP_COMMANDS
+            dm = chat in private                    # a student's private chat (owner decision of 2026-11-09)
+            scope = control.ME_COMMANDS if mine else set() if dm else control.GROUP_COMMANDS
             last = self.store.last_seen(chat)
             # a group added again with .add: what was written while it was not watched is history
-            added = None if mine else self.rt.chats.get(chat, {}).get("added")
+            added = None if mine else self.dms.since(chat) if dm else self.rt.chats.get(chat, {}).get("added")
             msgs = self.fetch(chat, 50)
             if last is not None and msgs and min(m["id"] for m in msgs) > last + 1 and len(msgs) >= 50:
                 msgs = self.fetch(chat, 200)
             for m in sorted(msgs, key=lambda m: m["id"]):
-                if last is None or (m["id"] > last and added and message_ts(m) < added):
+                # a private chat seen for the first time: its newest messages are a student's question,
+                # not history (a group's first look only remembers what was said before)
+                fresh = dm and added and message_ts(m) >= added
+                if (last is None and not fresh) or (last is not None and m["id"] > last and added
+                                                    and message_ts(m) < added):
                     # first run, or written before the group was added: context only, never answered
                     sid, _ = parse_sender(m.get("sender", ""))
                     self.store.add(chat, m, my_id, status="me" if sid == my_id or mine else "done")
-                elif m["id"] > last:
+                elif last is None or m["id"] > last:
                     # only the owner's own account can give a command, and each kind only in its place
                     sid, _ = parse_sender(m.get("sender", ""))
                     parsed = control.parse_command(m.get("text"))
@@ -406,8 +417,10 @@ class Service:
                     # a channel posting in its group (negative id): the admin's own quizzes and promotions,
                     # never answered (owner decision of 2026-11-08, Ozodbek_ximik11 155862)
                     channel = isinstance(sid, int) and sid < 0
+                    # the owner is talking with this person right now: the service keeps out
+                    busy = dm and sid != my_id and self.dms.owner_busy(chat)
                     status = ("cmd" if is_cmd else "me" if mine else
-                              "done" if BOT_SENDER.search(m.get("sender", "")) or chatter or channel else None)
+                              "done" if BOT_SENDER.search(m.get("sender", "")) or chatter or channel or busy else None)
                     if self.store.add(chat, m, my_id, status=status):
                         log.info("new %s/%s from %s%s", chat, m["id"], m.get("sender"),
                                  " (command)" if is_cmd else " (small talk)" if chatter else "")
