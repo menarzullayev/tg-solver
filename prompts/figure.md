@@ -29,7 +29,9 @@ You do not draw; you give exact data:
   arrowhead at point `b` (so `a` is the tail and `b` the head). `label` is a short length
   such as "6" or "√3", a vector name such as "a" or "a + b", or an empty string.
 - `circles`: `center` is a named point, `radius` a number, `normal` the unit normal of the
-  circle's plane ([0, 0, 1] in plane geometry).
+  circle's plane ([0, 0, 1] in plane geometry). `sphere` true draws a ball of that radius (its
+  outline and dashed equator), whatever the normal: use it for every sphere or hemisphere, never
+  a circle standing in for a ball. Otherwise `sphere` is false.
 - `surfaces`: curved lateral surfaces. `from` is the centre of a circle; `to` is either the
   centre of another circle (cylinder, truncated cylinder, frustum: the program joins the
   two circles with straight generators) or an ordinary point (cone with that apex). Use it

@@ -31,10 +31,10 @@ FIGURE_SCHEMA = {
             "properties": {"a": {"type": "string"}, "b": {"type": "string"}, "dashed": {"type": "boolean"},
                            "arrow": {"type": "boolean"}, "label": {"type": "string"}}}},
         "circles": {"type": "array", "items": {
-            "type": "object", "required": ["center", "radius", "normal", "dashed"],
+            "type": "object", "required": ["center", "radius", "normal", "dashed", "sphere"],
             "properties": {"center": {"type": "string"}, "radius": {"type": "number"},
                            "normal": {"type": "array", "items": {"type": "number"}},
-                           "dashed": {"type": "boolean"}}}},
+                           "dashed": {"type": "boolean"}, "sphere": {"type": "boolean"}}}},
         "faces": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}},
         "surfaces": {"type": "array", "items": {
             "type": "object", "required": ["from", "to"],
@@ -154,6 +154,20 @@ def angle_mark(P, angle, radius):
     perp = _unit(perp) if np.linalg.norm(perp) > 1e-9 else ea
     t = np.linspace(0, theta, 40)
     return o + radius * (np.outer(np.cos(t), ea) + np.outer(np.sin(t), perp)), o + 1.75 * radius * bisector
+
+
+def arc_on_page(o, a, b, radius):
+    """An angle arc drawn in the picture plane between the two drawn rays o->a and o->b (2D points).
+    Drawn in space and projected, the arc of an angle whose plane is seen nearly edge-on became a
+    loop beside the rays (oliy_matematika_tv 2745856). Returns (outline, label position)."""
+    ea, eb = _unit(a - o), _unit(b - o)
+    radius = min(radius, 0.4 * np.linalg.norm(a - o), 0.4 * np.linalg.norm(b - o))
+    t0 = math.atan2(ea[1], ea[0])
+    sweep = (math.atan2(eb[1], eb[0]) - t0 + math.pi) % (2 * math.pi) - math.pi     # the smaller way round
+    t = t0 + np.linspace(0, sweep, 40)
+    mid = t0 + sweep / 2
+    outline = o + radius * np.c_[np.cos(t), np.sin(t)]
+    return outline, o + 1.75 * radius * np.array([math.cos(mid), math.sin(mid)])
 
 
 def is_3d(spec, P) -> bool:
@@ -286,18 +300,38 @@ def render(spec: dict, out_path, image_size=None) -> str:
         for i in range(0, len(a) - 1, 15):
             ax.plot([a[i, 0], b[i, 0]], [a[i, 1], b[i, 1]], color=BLUE, lw=0.7, alpha=0.85)
     requests = []                                   # every label is placed at the end, clear of the others
+    # several arrowheads at one point covered it and each other (oliy_matematika_tv 2746074): there
+    # they stop a little short of the point
+    heads = {}
     for s in spec.get("segments") or []:
+        if s.get("arrow"):
+            heads[s["b"]] = heads.get(s["b"], 0) + 1
+    for s in spec.get("segments") or []:
+        if s.get("arrow") and heads[s["b"]] > 1:
+            s = dict(s, shrink=4)
         graph.draw_segment(ax, Q[s["a"]], Q[s["b"]], s, centre, labels=requests)
     for c in spec.get("circles") or []:
+        if c.get("sphere"):
+            # a ball: its outline is a circle on the page whatever the view, its equator a dashed ellipse
+            # (a great circle drawn in space became a tilted ellipse, IDC_chat 165565)
+            o, r = P[c["center"]] @ cam, c["radius"] * float(np.mean(np.linalg.norm(cam, axis=0)))
+            t = np.linspace(0, 2 * np.pi, 181)
+            ax.plot(o[0] + r * np.cos(t), o[1] + r * np.sin(t), color=RED, lw=1.5)
+            q = circle_points(P[c["center"]], c["radius"], [0, 0, 1]) @ cam
+            ax.plot(q[:, 0], q[:, 1], color=RED, lw=1.0, ls=(0, (5, 4)), alpha=0.8)
+            continue
         q = circle_points(P[c["center"]], c["radius"], c["normal"]) @ cam
         ax.plot(q[:, 0], q[:, 1], color=RED, lw=1.5, ls=(0, (5, 4)) if c.get("dashed") else "-")
     extent = max(np.ptp(np.array(list(P.values())), axis=0).max(), 1e-9)
+    extent2d = max(np.ptp(np.array(list(Q.values())), axis=0).max(), 1e-9)
     for an in spec.get("angles") or []:
-        outline, label_at = angle_mark(P, an, 0.09 * extent)
-        q = outline @ cam
+        if an.get("right"):             # the square keeps its perspective: it shows the perpendicularity
+            outline, label_at = angle_mark(P, an, 0.09 * extent)
+            q, at = outline @ cam, label_at @ cam
+        else:
+            q, at = arc_on_page(Q[an["at"]], Q[an["from"]], Q[an["to"]], 0.09 * extent2d)
         ax.plot(q[:, 0], q[:, 1], color=RED, lw=1.3)
         if an.get("label"):
-            at = label_at @ cam
             requests.append(dict(text=an["label"], at=at, prefer=at - P[an["at"]] @ cam, size=10.5, color=RED,
                                  center=True, dists=(0, 8, 14), order=1))
     for p in spec["points"]:

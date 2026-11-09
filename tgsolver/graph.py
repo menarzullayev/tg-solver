@@ -126,7 +126,8 @@ def draw_segment(ax, a, b, seg, centre=None, labels=None):
     if seg.get("arrow"):
         ax.plot([a[0], b[0]], [a[1], b[1]], alpha=0)       # annotations do not extend the axis limits
         ax.annotate("", xy=b, xytext=a, zorder=4, arrowprops=dict(
-            arrowstyle="-|>", color=INK, lw=lw, linestyle=ls, shrinkA=0, shrinkB=0, mutation_scale=17))
+            arrowstyle="-|>", color=INK, lw=lw, linestyle=ls, shrinkA=0, shrinkB=seg.get("shrink", 0),
+            mutation_scale=17))
     else:
         ax.plot([a[0], b[0]], [a[1], b[1]], color=INK, lw=lw, ls=ls, solid_capstyle="round")
     if seg.get("label"):
