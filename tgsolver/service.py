@@ -14,7 +14,7 @@ from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from . import chem, control, figure, handwrite, llm, mirror
+from . import chem, control, figure, handwrite, llm, mirror, stats
 from .plaintext import plain
 from .disclosure import NOTES, language_of, with_note
 import re
@@ -432,6 +432,10 @@ class Service:
         """Run one command of the owner: management ones from Saved Messages, the rest from a group."""
         chat = cmd["chat"]
         name, arg = control.parse_command(cmd["text"])
+        if name in ("stat", "stats"):
+            self.cmd_stat(cmd, arg)
+            self.store.update(chat, cmd["id"], status="me")
+            return
         if chat == self.me:
             if name == "send":
                 answer = self.cmd_send(cmd, arg)
@@ -450,6 +454,38 @@ class Service:
             return
         {"solve": self.cmd_solve, "fix": self.cmd_fix, "undo": self.cmd_undo}[name](cmd, arg)
         self.store.update(chat, cmd["id"], status="me")
+
+    def cmd_stat(self, cmd, arg):
+        """`.stat [N|bugun]` in Saved Messages or any watched group: the full statistics where it was
+        written (owner decision of 2026-11-09), a short text and two pictures. In a group the command
+        message is removed; in a page-only group the text goes as the album's caption."""
+        chat = cmd["chat"]
+        if chat != self.me:
+            self.delete_command(cmd)
+        try:
+            days = stats.parse_period(arg)
+        except ValueError:
+            self.send(self.me, "Yozilishi: `.stat`, `.stat 7` yoki `.stat bugun`", reply_to=cmd["id"] if chat == self.me else None)
+            return
+        data = stats.compute(self.store.db, self.cfg, list(self.rt.chats), days)
+        out = self.data / "stats"
+        out.mkdir(exist_ok=True)
+        pictures = stats.render(data, out)
+        text = stats.text(data)
+        reply_to = cmd["id"] if chat == self.me else None
+        if str(chat) in map(str, self.cfg.get("pages_only", [])):
+            args = {"chat_id": chat, "file_paths": [str(p) for p in pictures], "caption": text}
+            if len(pictures) > 1:
+                res = self.post(chat, "send_album", args, timeout=300)
+            else:
+                res = self.post(chat, "send_file", {"chat_id": chat, "file_path": str(pictures[0]), "caption": text},
+                                timeout=300)
+            if not str(res).startswith(("File sent", "Album sent")):
+                raise McpError(f"{chat}: statistics not sent: {str(res)[:200]}")
+        else:
+            self.send(chat, f"{slideshow(1, len(pictures))}\n\n{text}", reply_to=reply_to,
+                      photos={i: p for i, p in enumerate(pictures, 1)})
+        log.info("%s: statistics sent (%s)", chat, "all" if days is None else f"{days} days")
 
     def own_reply(self, cmd, name):
         """The service's own answer that the command replies to, or [] after telling the owner."""

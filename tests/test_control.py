@@ -24,6 +24,8 @@ class FakeTg:
             return {"sent": True, "message_id": self.next_id, "photos": len(args["photos"])}
         if tool == "delete_message":
             return "Message deleted."
+        if tool in ("send_file", "send_album"):
+            return "Album sent to chat." if tool == "send_album" else "File sent to chat."
         raise AssertionError(tool)
 
     def close(self):
@@ -44,7 +46,7 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(len(control.parse_command(".solve " + "x" * 900)[1]), 500)
 
     def test_unknown_or_ordinary_text_is_not_a_command(self):
-        for text in ("", None, "status", ".stat", ".statuss", ".retry", "a .pause", "... kutaman", ".5 ball", "./x"):
+        for text in ("", None, "status", ".statt", ".statuss", ".retry", "a .pause", "... kutaman", ".5 ball", "./x"):
             with self.subTest(text=text):
                 self.assertIsNone(control.parse_command(text))
 
@@ -132,7 +134,7 @@ class ControlTest(unittest.TestCase):
         self.assertIn("O'zingizni", self.say(f".block {ME2}")[0])         # nor can an owner be blocked
 
     def test_unknown_command_gets_no_answer(self):
-        self.assertIsNone(self.say(".stat")[0])
+        self.assertIsNone(self.say(".statt")[0])
         self.assertIsNone(self.say(".bugun nima gap")[0])
         self.assertIn("buyruqlari", self.say(".help")[0])
 
@@ -222,16 +224,48 @@ class ControlTest(unittest.TestCase):
         self.say("masala 3", chat="grp", sender=ASKER)
         self.assertEqual(len(self.processed), 2)
 
-    def test_status_and_stats_count_outcomes(self):
+    def test_status_counts_outcomes(self):
         self.svc.store.finish("grp", ASKER, [1], "replied")
         self.svc.store.finish("grp", ASKER, [2], "draft", "ishonch past: 0.4 (chegara 0.5)")
         self.svc.store.finish("grp", OTHER, [3], "ignored")
         status = self.say(".status")[0]
         self.assertIn("1 javob, 1 qoralama, 1 e'tiborsiz, 0 xato", status)
-        stats = self.say(".stats 7")[0]
-        self.assertIn("So'rovlar: 3", stats)
-        self.assertIn("ishonch past — 1", stats)
-        self.assertIn("Yozilishi", self.say(".stats ko'p")[0])
+
+    def stat_messages(self, chat):
+        return [a for t, a in self.tg.calls if a.get("chat_id") == chat
+                and (t in ("send_file", "send_album") or "statistikasi" in a.get("text", ""))]
+
+    def test_stat_in_saved_messages_sends_the_full_statistics_with_pictures(self):
+        # owner decision of 2026-11-09: `.stat` and `.stats` are one command
+        self.svc.store.finish("grp", ASKER, [2], "draft", "ishonch past: 0.4 (chegara 0.5)")
+        for cmd, period in ((".stat", "boshidan"), (".stats 7", "oxirgi 7 kun"), (".stat bugun", "bugun")):
+            text = self.say(cmd)[0]
+            self.assertIn(f"tg-solver statistikasi — {period}", text)
+            self.assertIn("ishonch past 1", text)
+        sent = self.tg.sent("me")[-1]
+        self.assertGreaterEqual(len(sent["photos"]), 1)            # the table of groups at least
+        self.assertIn("Yozilishi", self.say(".stat ko'p")[0])
+
+    def test_stat_in_a_group_posts_the_full_statistics_there(self):
+        self.say(".stat", chat="grp")
+        posted = self.stat_messages("grp")
+        self.assertEqual(len(posted), 1)
+        self.assertIn("tg-solver statistikasi", posted[0]["text"])
+        self.assertIn(("grp", self.n), self.tg.deleted())         # the command itself is removed
+        self.assertEqual(self.processed, [])
+
+    def test_stat_from_someone_else_is_ordinary_text(self):
+        self.say(".stat", chat="grp", sender=ASKER)
+        self.assertEqual(self.stat_messages("grp"), [])
+        self.assertEqual(self.tg.deleted(), [])
+
+    def test_a_page_only_group_gets_the_pictures_with_the_text_as_caption(self):
+        self.svc.cfg["pages_only"] = ["grp"]
+        self.say(".stat", chat="grp")
+        posted = self.stat_messages("grp")
+        self.assertEqual(len(posted), 1)
+        self.assertIn("tg-solver statistikasi", posted[0]["caption"])
+        self.assertFalse([a for t, a in self.tg.calls if t == "send_rich_message" and a["chat_id"] == "grp"])
 
     # ---------- commands about one message ----------
     def reply_from_service(self, text="# Javob\n\n$x=1$"):

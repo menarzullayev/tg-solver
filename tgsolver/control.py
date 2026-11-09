@@ -12,8 +12,8 @@ from pathlib import Path
 
 from . import folders
 
-GROUP_COMMANDS = {"solve", "fix", "undo"}
-ME_COMMANDS = {"pause", "resume", "status", "live", "add", "list", "del", "conf", "stats", "help",
+GROUP_COMMANDS = {"solve", "fix", "undo", "stat", "stats"}
+ME_COMMANDS = {"pause", "resume", "status", "live", "add", "list", "del", "conf", "stat", "stats", "help",
                "block", "unblock", "send"}
 MAX_ARG_CHARS = 500
 _COMMAND = re.compile(r"\.([a-z]+)(?:\s+(.*))?\Z", re.S | re.I)
@@ -28,7 +28,7 @@ Saved Messages da yoziladi:
 `.list` — kuzatilayotgan guruhlar
 `.add guruh` / `.del guruh` — guruh qo'shish va olib tashlash
 `.conf [0..1]` — ishonch chegarasi
-`.stats [kun]` — statistika
+`.stat [kun|bugun]` — to'liq statistika: guruhlar jadvali va kunlar grafigi
 `.block @user` / `.unblock @user` — odamga javob bermaslik
 `.send [izoh]` — qoralamaga reply: uni guruhga yuborish
 
@@ -36,7 +36,11 @@ Guruhda, xabarga reply qilib yoziladi:
 
 `.solve [ko'rsatma]` — shu masalani yechish
 `.fix izoh` — tizim javobini tuzatib, yangisini yuborish
-`.undo` — tizim javobini o'chirish"""
+`.undo` — tizim javobini o'chirish
+
+Istalgan kuzatiladigan guruhda reply'siz:
+
+`.stat [kun|bugun]` — to'liq statistika shu guruhga"""
 
 
 def parse_command(text):
@@ -209,36 +213,4 @@ def handle_me(svc, cmd, name, arg):
                 f"Oxirgi so'rov: {when}\n\n"
                 f"Ishonch chegarasi: {rt.min_confidence}\n\n"
                 f"Navbatda: {svc.store.pending_count()} ta xabar")
-    if name == "stats":
-        try:
-            days = int(arg) if arg else 1
-        except ValueError:
-            days = 0
-        if not 1 <= days <= 365:
-            return "Yozilishi: `.stats` yoki `.stats 7` (1 dan 365 gacha kun)"
-        counts, rows = summary(svc, days)
-        reasons, askers, waits = {}, {}, []
-        for r in rows:
-            if r["outcome"].startswith("draft"):
-                key = (r["detail"] or r["outcome"]).split(":")[0].split("(")[0].strip()[:40] or "boshqa"
-                reasons[key] = reasons.get(key, 0) + 1
-            if r["outcome"] in ("replied", "draft"):
-                askers[r["sender_id"]] = askers.get(r["sender_id"], 0) + 1
-            asked = svc.store.message_time(r["chat"], r["msg_ids"])
-            if r["outcome"] == "replied" and asked:
-                waits.append(r["created"] - asked)
-        text = (f"**Statistika: {'bugun' if days == 1 else f'oxirgi {days} kun'}**\n\n"
-                f"So'rovlar: {counts['total']}\n\nGuruhga javob: {counts['replied']}\n\n"
-                f"Qoralama: {counts['draft']}\n\nE'tiborsiz: {counts['ignored']}\n\nXato: {counts['failed']}")
-        if waits:
-            fast = [w for w in waits if w < 3600]           # .solve on an old message is not a wait
-            if fast:
-                text += f"\n\nO'rtacha javob vaqti: {round(sum(fast) / len(fast))} soniya"
-        if reasons:
-            text += "\n\nQoralama sabablari: " + "; ".join(f"{k} — {v}" for k, v in sorted(reasons.items(), key=lambda x: -x[1]))
-        if askers:
-            top = sorted(askers.items(), key=lambda x: -x[1])[:5]
-            text += "\n\nEng faol so'rovchilar: " + "; ".join(
-                f"{svc.store.sender_name(sid) or sid} — {n}" for sid, n in top)
-        return text
     return None
