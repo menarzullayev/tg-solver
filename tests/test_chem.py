@@ -75,3 +75,48 @@ class UnknownLetterTest(unittest.TestCase):
 
     def test_answer_options_do_not_make_unknowns(self):
         self.assertEqual(chem.unknowns("Javob: B) 5, C) 6"), set())
+
+
+class FalseAlarmTest(unittest.TestCase):
+    """DECISION-004: 4 of 4 chemistry stops were false alarms; these two still fired on 2026-11-09."""
+
+    def test_a_concentration_is_not_a_molar_mass(self):
+        # KIMYO_S_A 951531: "C_M(AgNO_3)=0,5 mol/l" was read as M(AgNO_3)=0.5
+        self.assertEqual(chem.check(r"$C_M(\mathrm{AgNO_3})=0{,}5$ mol/l"), [])
+        self.assertEqual(chem.check(r"$$C_{M}(\mathrm{AgNO_3})=0{,}5$$"), [])
+
+    def test_a_wrong_molar_mass_is_still_caught_next_to_a_concentration(self):
+        msg = r"$C_M(\mathrm{AgNO_3})=0{,}5$ mol/l, $M(\mathrm{AgNO_3})=150$ g/mol"
+        self.assertEqual(chem.check(msg), ["M(AgNO_3)=150, aslida 169.9"])
+
+    def test_the_tasks_own_scheme_is_not_checked(self):
+        # Kimyo_Sertifikat_Chat 785030: the task asks to balance this scheme, so it is unbalanced on purpose
+        msg = ("**Shart.** Tenglamani tenglashtiring:\n\n"
+               r"$$\mathrm{P_2S_5+NO_3^-+H^+}\rightarrow$$" "\n\n"
+               r"$$\mathrm{PO_4^{3-}+SO_4^{2-}+NO_2+H_2O}$$" "\n\n"
+               "**Berilgan:** ...\n\n"
+               r"$$\mathrm{P_2S_5}+40\mathrm{HNO_3}\rightarrow$$" "\n\n"
+               r"$$2\mathrm{H_3PO_4}+5\mathrm{H_2SO_4}+40\mathrm{NO_2}+12\mathrm{H_2O}$$")
+        self.assertEqual(chem.check(msg), [])
+
+    def test_an_unbalanced_reaction_after_the_statement_is_still_caught(self):
+        msg = ("**Shart.** Tenglamani tenglashtiring.\n\n**Yechim:**\n\n"
+               r"$$\mathrm{P_2S_5}+40\mathrm{HNO_3}\rightarrow$$" "\n\n"
+               r"$$2\mathrm{H_3PO_4}+5\mathrm{H_2SO_4}+40\mathrm{NO_2}+10\mathrm{H_2O}$$")
+        self.assertEqual(len(chem.check(msg)), 1)
+        # a statement with no heading after it ends with its paragraph, so the answer is still checked
+        tail = "**Shart.** Tenglashtiring.\n\n" r"$$\mathrm{H_2}+\mathrm{O_2}\rightarrow\mathrm{H_2O}$$"
+        self.assertEqual(len(chem.check(tail)), 1)
+
+    def test_a_statement_that_asks_no_balancing_is_checked_as_before(self):
+        # the reply's own reaction right under **Shart.**, with only "## Javob" after it, must be checked
+        msg = ("**Shart.** H2 yonadi.\n\n" r"$$\mathrm{H_2}+\mathrm{O_2}\rightarrow\mathrm{H_2O}$$"
+               "\n\n## Javob\n\n$1$")
+        self.assertEqual(len(chem.check(msg)), 1)
+
+    def test_an_oxidation_state_change_is_not_a_reaction(self):
+        self.assertEqual(chem.check(r"Oksidlanish ($\mathrm{S^{-2}}\rightarrow\mathrm{S^{+6}}$)"), [])
+        self.assertEqual(chem.check(r"$\mathrm{N^{+5}}\rightarrow\mathrm{N^{+4}}$"), [])
+        # one atom on each side but different elements, or two of them, is still checked
+        self.assertEqual(len(chem.check(r"$$\mathrm{Fe}\rightarrow\mathrm{Cu}$$")), 1)
+        self.assertEqual(len(chem.check(r"$$\mathrm{Cl}\rightarrow\mathrm{Cl_2}$$")), 1)

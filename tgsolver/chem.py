@@ -146,6 +146,9 @@ def _side(text):
     return parts
 
 
+OX_STATE = re.compile(r"([A-Z][a-z]?)\^\{?[+-]\d*\}?")
+
+
 def balance_problem(tex):
     """None when the reaction balances or cannot be read; otherwise what does not balance."""
     pieces = ARROW.split(_clean(tex))
@@ -161,6 +164,11 @@ def balance_problem(tex):
                 charge += ch
             sides.append((atoms, charge))
     except (Unparsed, ValueError, ZeroDivisionError):
+        return None
+    # "S^{-2} -> S^{+6}" (sign before the digit) is an oxidation-state change, not a reaction
+    # (Kimyo_Sertifikat_Chat 785030); an ion charge "Fe^{3+}" (digit first) is still checked
+    states = [OX_STATE.fullmatch(p.strip()) for p in pieces]
+    if all(states) and states[0].group(1) == states[1].group(1):
         return None
     (la, lc), (ra, rc) = sides
     diff = {k: la[k] - ra[k] for k in set(la) | set(ra) if la[k] != ra[k]}
@@ -216,9 +224,31 @@ def unknowns(message):
     return found
 
 
+STATEMENT = re.compile(r"\*\*(?:Shart|Шарт|Условие)\.\*\*")
+BALANCE_ASKED = re.compile(r"tenglashtir|tenglang|коэффициент|уравняйте|расставьте|тенглаштир", re.I)
+
+
+def without_statement(message):
+    """The reply minus its **Shart.** section: that is the person's task as written, and a scheme the task
+    asks to balance ("tenglamani tenglashtiring") is unbalanced on purpose (Kimyo_Sertifikat_Chat 785030).
+    The section ends at the next bold heading or ## heading; without one, at the end of its paragraph."""
+    m = STATEMENT.search(message)
+    if not m:
+        return message
+    end = re.compile(r"\n\s*(?:\*\*|#)").search(message, m.end())
+    if not end:
+        end = re.compile(r"\n\s*\n").search(message, m.end())
+    stop = end.start() if end else len(message)
+    # only a task that asks for balancing carries an unbalanced scheme; any other statement is checked,
+    # so a reply's own reaction written right under **Shart.** is never skipped
+    if not BALANCE_ASKED.search(message[m.end():stop]):
+        return message
+    return message[:m.start()] + message[stop:]
+
+
 def check(message):
     """Problems found in a reply; empty when everything readable is right."""
-    blocks, inline = _formulas(message)
+    blocks, inline = _formulas(without_statement(message))
     unknown = unknowns(message)
     problems = []
     for tex in _reactions(blocks) + inline:
@@ -227,7 +257,8 @@ def check(message):
         p = balance_problem(tex)
         if p:
             problems.append(f"{_clean(tex)[:60]}: {p}")
-    for m in re.finditer(r"M(?:_r)?\s*\(", "\n".join(blocks + inline)):
+    # not C_M(...): a concentration "C_M(AgNO_3)=0,5" is no molar mass (KIMYO_S_A 951531)
+    for m in re.finditer(r"(?<![\w\\])M(?:_r)?\s*\(", "\n".join(blocks + inline)):
         src = "\n".join(blocks + inline)
         depth, i = 1, m.end()
         while i < len(src) and depth:
