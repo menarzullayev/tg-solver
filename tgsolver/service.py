@@ -153,6 +153,7 @@ class Service:
         self.rt = control.Runtime(self.data / "runtime.json", cfg)
         self.me = cfg.get("drafts_chat", "me")
         handwrite.SIGNATURE = cfg.get("page_signature", handwrite.SIGNATURE)    # "" draws no signature
+        handwrite.set_layout(cfg.get("page_layout", "a4"))                        # a4, a5 or phone
         self.dms = dms.DMWatch(self)
         # accounts that may give commands: the one the service runs as, and the owner's others
         self.owners = {cfg.get("my_user_id"), *cfg.get("owner_ids", [])}
@@ -291,16 +292,21 @@ class Service:
             if group:
                 note = recent.caption(self.cfg, chat, text, ids, note)
             return self.send_pages_only(chat, pages, reply_to, caption=note)
-        if group:
-            text = recent.with_block(text, recent.rich_block(self.cfg, chat, ids))
+        text = recent.unmark(text)
         inline = pages[:max(0, MAX_RICH_PHOTOS - len(photos))]
         rest = pages[len(inline):]
+        # with the pages on top, the message shows the answer and keeps the full text collapsed
+        # (owner decision of 2026-11-09); a draft in Saved Messages stays whole for review
+        shown = recent.short_answer(text) if inline and chat != self.me and self.cfg.get("short_answers", True) else text
+        if group:
+            block = recent.rich_block(self.cfg, chat, ids)
+            text, shown = recent.with_block(text, block), recent.with_block(shown, block)
         sent = None
         if inline:
             base = max(photos, default=0)
             marks = slideshow(base + 1, len(inline))
             try:
-                sent = self.send(chat, f"{prefix}{marks}\n\n{text}", reply_to=reply_to,
+                sent = self.send(chat, f"{prefix}{marks}\n\n{shown}", reply_to=reply_to,
                                  photos={**photos, **{base + i: p for i, p in enumerate(inline, 1)}})
             except McpError as e:
                 log.warning("%s/%s: answer with handwritten pages failed, sending it without them: %s",
@@ -366,14 +372,23 @@ class Service:
         log.info("%s/%s: sent %s of %s handwritten pages", chat, reply_to, sent, len(pages))
         return sent
 
+    def draft_card(self, chat, msg_id, reason):
+        """The head of a draft in Saved Messages (owner decision of 2026-11-09): where and from whom in one
+        line, the reason as a quote, the original as a hidden link, and the one command that sends it."""
+        dm = str(chat).lstrip("-").isdigit()
+        link = f"tg://openmessage?user_id={chat}&message_id={msg_id}" if dm else f"https://t.me/{chat}/{msg_id}"
+        row = self.store.rows(chat, [msg_id])
+        who = parse_sender(row[0]["sender"])[1] if row else ""
+        where = "lichka" if dm else chat
+        head = f"📝 **Qoralama** · {where}" + (f" · {who[:40]}" if who else "")
+        return (f"{head}\n\n> {reason}\n\n[Asl xabar]({link}) · yuborish: shu xabarga `.send` deb reply qiling, "
+                f"izoh bilan tuzatish: `.send izoh`\n\n")
+
     def draft(self, chat, msg_id, reason, text, photo=None, batch_ids=(), photos=None):
-        link = f"https://t.me/{chat}/{msg_id}" if not str(chat).lstrip("-").isdigit() else f"{chat}/{msg_id}"
         photos = dict(photos or {})
         if photo:
             photos.setdefault(1, photo)
-        sent = self.send_answer(self.me, text, photos=photos, key=msg_id,
-                                prefix=f"**Qoralama** (guruhga yuborilmadi)\n\nSabab: {reason}\n\nAsl xabar: {link}\n\n"
-                                       f"Guruhga yuborish: shu xabarga `.send` deb reply qiling.\n\n")
+        sent = self.send_answer(self.me, text, photos=photos, key=msg_id, prefix=self.draft_card(chat, msg_id, reason))
         # kept so that `.send` can post exactly this answer later (the pages are drawn again then)
         self.store.record_sent(self.me, sent, "draft", chat, msg_id, batch_ids or [msg_id], text,
                                figures_text(photos))

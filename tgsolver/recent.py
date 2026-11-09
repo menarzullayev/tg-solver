@@ -77,7 +77,7 @@ def answer_line(text):
 
 def plain(tex):
     """Markdown with $...$ formulas -> readable plain text for a caption."""
-    s = re.sub(r"\*\*|__|`", "", tex)
+    s = re.sub(r"\*\*|__|`|==", "", tex)
     s = s.replace("$$", "").replace("$", "")
     s = re.sub(r"\\(?:mathrm|text|operatorname|mathbf|textbf)\{([^{}]*)\}", r"\1", s)
     s = re.sub(r"\\[dt]?frac\{([^{}]*)\}\{([^{}]*)\}", r"\1/\2", s)
@@ -123,6 +123,42 @@ def caption_block(cfg, chat, items):
     if items:
         return f"{TITLE}:\n" + "\n".join(lines(cfg, chat, items)) + f"\n\n{HASHTAG}"
     return f"{TITLE}: {HASHTAG}"
+
+
+FULL_SUMMARY = "📄 To'liq yechim matni"
+
+
+def unmark(text):
+    """The ==key result== markers are for the notebook pages; in a message they would show as '=='."""
+    return re.sub(r"==(.+?)==", r"\1", text)
+
+
+def short_answer(text):
+    """The rich text under the notebook pages (owner decision of 2026-11-09: the pages show the solution,
+    so the message does not repeat it in the open): the title, the answer, and the whole text in a
+    collapsed section. Collapsed sections cannot nest, so the ones inside become bold lines."""
+    lines = text.rstrip().split("\n")
+    note = lines.pop() if lines and lines[-1].startswith("> ") else ""
+    title = next((l for l in lines if l.startswith("# ")), "")
+    answer, inside = [], False
+    for line in lines:
+        if line.startswith("## ") and line[3:].strip().lower().startswith(ANSWER_HEADS):
+            inside = True
+            continue
+        if inside and line.startswith("#"):
+            break
+        if inside:
+            answer.append(line)
+    body = [l for l in lines if l != title]
+    flat = re.sub(r"<details>\s*<summary>(.*?)</summary>", r"**\1**", "\n".join(body), flags=re.S)
+    flat = flat.replace("</details>", "").strip()
+    answer_md = "\n".join(answer).strip()
+    if not answer_md:
+        return text                                   # no answer section to show: keep the message whole
+    head = f"{title}\n\n" if title else ""
+    out = (f"{head}**Javob:** {answer_md}\n\n"
+           f"<details>\n<summary>{FULL_SUMMARY}</summary>\n\n{flat}\n\n</details>")
+    return out + (f"\n\n{note}" if note else "")
 
 
 def with_block(text, block):

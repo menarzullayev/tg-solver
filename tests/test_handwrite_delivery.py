@@ -118,7 +118,9 @@ class SendAnswerTest(Base):
     def test_a_draft_keeps_its_header_on_top_and_stores_the_answer_without_pages(self):
         self.svc.draft("grp", 42, "sinov", SHORT, batch_ids=[42])
         (rich,) = self.svc.tg.of("send_rich_message")
-        self.assertTrue(rich["text"].startswith("**Qoralama**"))
+        self.assertTrue(rich["text"].startswith("📝 **Qoralama** · grp"))
+        self.assertIn("> sinov", rich["text"])                       # the reason as a quote
+        self.assertIn("[Asl xabar](https://t.me/grp/42)", rich["text"])
         self.assertLess(rich["text"].index("tg://photo"), rich["text"].index("# 1-misol"))
         row = self.svc.store.db.execute("SELECT text, figure FROM sent WHERE kind='draft'").fetchone()
         self.assertEqual((row["text"], row["figure"]), (SHORT, None))   # `.send` draws the pages again

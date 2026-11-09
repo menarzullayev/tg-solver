@@ -28,6 +28,21 @@ SIGNATURE_INK, TELEGRAM_BLUE = "#8a94a3", "#2aabee"
 QUOTE_INK, QUOTE = "#5f6b7a", 13          # the closing note: grey and smaller than the solution
 CELL, W, H = 5.0, 210.0, 297.0               # mm
 LEFT, RIGHT, TOP, BOTTOM = 12.0, 180.0, 10.0, 285.0
+# page sizes (mm): W, H, LEFT, RIGHT, TOP, BOTTOM. The fonts keep their size in points, so on a phone,
+# where a page is shown as wide as the screen, a narrower page reads larger (prototypes of 2026-11-09)
+LAYOUTS = {"a4": (210.0, 297.0, 12.0, 180.0, 10.0, 285.0),
+           "a5": (150.0, 212.0, 10.0, 125.0, 10.0, 200.0),
+           "phone": (125.0, 222.0, 8.0, 108.0, 10.0, 210.0)}
+LAYOUT = "a4"
+MARK = "#c8f0b4"                             # the green marker over a key result
+PAGE_NUMBERS = True                          # "1/3" in the corner of every page of a longer answer
+
+
+def set_layout(name):
+    """Switch the page size; config "page_layout" picks it."""
+    global W, H, LEFT, RIGHT, TOP, BOTTOM, LAYOUT
+    W, H, LEFT, RIGHT, TOP, BOTTOM = LAYOUTS[name]
+    LAYOUT = name
 TEXT, MATH, HEAD1, HEAD2 = 17, 16, 23, 20       # pt; Patrick Hand is narrow, so larger than usual
 DPI = 150
 GRAIN = CELL / 2         # line heights are whole multiples of this (mm)
@@ -244,6 +259,8 @@ class Page:
 
 
 class Text:
+    mark = False                                 # a key result: drawn over a green marker stroke
+
     def __init__(self, page, s, size, colour=INK):
         self.s, self.size, self.colour = s, size, colour
         try:
@@ -257,6 +274,9 @@ class Text:
             self.h = page.measure("Ag", size)[1]
 
     def draw(self, page, x, cy, rnd):
+        if self.mark:
+            page.ax.add_patch(plt.Rectangle((x - 0.8, cy - 0.42 * self.h), self.w + 1.6 + SPACE * 0.6,
+                                            0.84 * self.h, color=MARK, zorder=2, lw=0))
         page.ax.text(x, cy, self.s, fontsize=self.size, color=self.colour, ha="left", va="center",
                      rotation=rnd.uniform(-0.4, 0.4), rotation_mode="anchor", zorder=3)
 
@@ -335,8 +355,21 @@ def math_boxes(page, tex, size, colour=INK):
 INLINE = re.compile(r"(?<!\$)\$(?!\$)([^$\n]+?)\$(?!\$)")
 
 
+MARKED = re.compile(r"==(.+?)==")
+
+
 def inline_boxes(page, text, size, colour=INK):
-    """Words and inline formulas of a paragraph, each a box to be wrapped."""
+    """Words and inline formulas of a paragraph, each a box to be wrapped. A key result written as
+    ==...== is drawn over a green marker stroke."""
+    if MARKED.search(text):
+        out, pos = [], 0
+        for m in MARKED.finditer(text):
+            out += inline_boxes(page, text[pos:m.start()], size, colour)
+            for b in inline_boxes(page, m.group(1), size, colour):
+                b.mark = True
+                out.append(b)
+            pos = m.end()
+        return out + inline_boxes(page, text[pos:], size, colour)
     out = []
     pos = 0
     text = re.sub(r"\*\*|__|`", "", text)
@@ -391,21 +424,35 @@ class Writer:
         self.out_stem, self.date, self.figures = Path(out_stem), date, figures or {}
         self.rnd = random.Random(seed)
         self.pages, self.page, self.y = [], None, 0.0
+        self.finished, self.title = [], ""
         self.answer_top = None
         self.new_page()
 
     def new_page(self):
         if self.page:
             self.finish_page()
-        self.page = Page(self.date if not self.pages else "")
+        self.page = Page(self.date if not self.finished else "")
         self.y = TOP + CELL
 
     def finish_page(self):
         self.close_answer()
-        path = self.out_stem.with_name(f"{self.out_stem.name}_{len(self.pages) + 1}.png")
-        self.page.fig.savefig(path, dpi=DPI, facecolor=self.page.fig.get_facecolor())
-        plt.close(self.page.fig)
-        self.pages.append(path)
+        self.finished.append(self.page)          # saved at the end, when the number of pages is known
+
+    def save_all(self):
+        """Number the pages of a longer answer ("2/3", with the problem's title from page 2 on) and save."""
+        total = len(self.finished)
+        for n, page in enumerate(self.finished, 1):
+            if PAGE_NUMBERS and total > 1:
+                page.ax.text(RIGHT - 1, TOP - 2 + (5 if n == 1 and self.date else 0), f"{n}/{total}",
+                             fontsize=13, color=SIGNATURE_INK, ha="right", va="baseline", fontfamily="DejaVu Sans")
+                if n > 1 and self.title:
+                    title = self.title if len(self.title) <= 60 else self.title[:59] + "…"
+                    page.ax.text(LEFT, TOP - 2, title, fontsize=11, color=SIGNATURE_INK, ha="left",
+                                 va="baseline", fontfamily="DejaVu Sans")
+            path = self.out_stem.with_name(f"{self.out_stem.name}_{n}.png")
+            page.fig.savefig(path, dpi=DPI, facecolor=page.fig.get_facecolor())
+            plt.close(page.fig)
+            self.pages.append(path)
 
     def room(self, h):
         if self.y + h > BOTTOM:
@@ -524,14 +571,21 @@ class Writer:
         h_px, w_px = img.shape[:2]
         w = min(RIGHT - LEFT - 2 * CELL, 140.0)
         h = w * h_px / w_px
-        if h > 120:
-            h, w = 120.0, 120.0 * w_px / h_px
+        tallest = min(120.0, 0.45 * (BOTTOM - TOP))        # a fixed 120 mm pushed it off a small page
+        if h > tallest:
+            h, w = tallest, tallest * w_px / h_px
+        left = BOTTOM - self.y - CELL
+        if h > left >= 0.6 * h:
+            # nearly fits: shrink it onto this page rather than leave most of the page empty
+            h, w = left, left * w_px / h_px
         self.room(h + CELL)
         x0 = LEFT + CELL
         self.page.ax.imshow(img, extent=(x0, x0 + w, self.y + h, self.y), zorder=2)
         self.y += math.ceil((h + 2) / CELL) * CELL
 
     def write(self, markdown):
+        self.title = next((p for k, p in blocks(markdown) if k == "head1"), "")
+        self.title = re.sub(r"\$[^$]*\$|\*\*|==", "", self.title).strip()   # the page header has no formula
         answer = False
         merged = []                     # consecutive display formulas travel together
         for kind, payload in blocks(markdown):
@@ -575,6 +629,7 @@ class Writer:
             elif kind == "image":
                 self.image(payload)
         self.finish_page()
+        self.save_all()
         return self.pages
 
 

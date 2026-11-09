@@ -62,6 +62,9 @@ Rules:
   sections in that language: `**Shart.**` and `## Javob`, `**Шарт.**` and `## Жавоб`, or
   `**Условие.**` and `## Ответ`; "Namuna misol:", "Намуна мисол:" or "Пример задачи:". Be
   concise in words, never in steps; explain each step in one short sentence where it helps.
+- Mark the key result of a step with `==` on both sides, around an inline formula or a number in a
+  sentence: "Demak, ==$N_1=mg$==." At most one per step, never inside `$...$`, a display formula,
+  a heading or a table. The notebook pages draw it over a green marker.
 - Several problems in one photo: solve each one as fully as if it were the only one. Do not
   shorten the later problems to save room; length is not a concern. Show every calculation
   down to the numbers. For example, write out the 2×2 determinants when you expand a minor, and
