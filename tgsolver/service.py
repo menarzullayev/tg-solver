@@ -14,7 +14,7 @@ from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from . import chem, control, dms, figure, handwrite, llm, mirror, recent, stats
+from . import chem, control, dms, figure, handwrite, housekeeping, llm, mirror, recent, stats
 from .plaintext import plain
 from .disclosure import NOTES, language_of, with_note, with_warnings
 import re
@@ -840,6 +840,10 @@ class Service:
             return self.confirm(chat, target, ids, confirm, solved, done, ask,
                                 f"{chat_text}{note}{earlier_text}", paths, language, to_saved)
         if solved["status"] != "solved":
+            if gone and not forced and solved["status"] in ("need_clarification", "cannot_solve"):
+                # owner decision of 2026-11-09: a photo a guard bot removed is let go; "rasm ochilmadi,
+                # qayta yuboring" (5 of 11 questions) asked the person to repost what the group deletes
+                return done("deleted", f"photos removed from the group, task not readable without them: {gone}")
             question = clean_question(solved.get("question"))
             if (triage["kind"] == "task" and solved["status"] == "need_clarification" and question
                     and not to_saved and not forced and not earlier
@@ -1062,6 +1066,7 @@ def main():
     log.info("started: chats=%s live=%s", list(svc.rt.chats), svc.rt.live)   # runtime list, not config's seed
     if not args.once:
         mirror.start(cfg, svc.data, svc.data / "state.db")   # its own thread and connections
+    pruner = housekeeping.Pruner(svc.data, cfg)
     while True:
         try:
             svc.cycle()
@@ -1070,6 +1075,10 @@ def main():
             svc.tg.close()
         except Exception:
             log.exception("cycle failed")
+        try:
+            pruner.tick()                  # between polls, so no running job loses a file it reads
+        except Exception:
+            log.exception("housekeeping failed")
         if args.once:
             break
         time.sleep(cfg["poll_seconds"])

@@ -449,3 +449,44 @@ class CheckerIssueKindTest(GuardTest):
 
     def test_the_schema_asks_the_checker_for_the_kind(self):
         self.assertIn("issue_kind", VERIFY_SCHEMA["required"])
+
+
+class RemovedPhotoQuestionTest(unittest.TestCase):
+    """Owner decision of 2026-11-09: when a guard bot removed the photo and the task cannot be read
+    without it, the request is closed silently: no "rasm ochilmadi, qayta yuboring" question, no draft."""
+
+    def setUp(self):
+        self.g = GuardTest("run_request")
+        self.g.setUp()
+        self.addCleanup(self.g.doCleanups)
+        ok = self.g.svc.download
+        def download(chat, mid):
+            if mid == 10:
+                raise service.NoMedia(f"download of {chat}/{mid} produced no file")
+            return ok(chat, mid)
+        self.g.svc.download = download
+        self.g.solve.update(status="need_clarification", message="Rasm ochilmadi.",
+                            question="Rasm ochilmadi, iltimos qayta yuboring.")
+
+    def outcome(self):
+        return self.g.svc.store.db.execute("select outcome from jobs").fetchone()[0]
+
+    def test_no_question_and_no_draft_when_the_photo_was_removed(self):
+        self.assertEqual(self.g.run_request(), [])
+        self.assertEqual([t for t, _ in self.g.svc.tg.calls if t == "reply_to_message"], [])
+        self.assertEqual(self.outcome(), "deleted")
+
+    def test_cannot_solve_without_the_photo_is_also_silent(self):
+        self.g.solve["status"] = "cannot_solve"
+        self.assertEqual(self.g.run_request(), [])
+        self.assertEqual(self.outcome(), "deleted")
+
+    def test_the_text_is_still_solved_when_it_holds_the_task(self):
+        self.g.solve.update(status="solved", message=GOOD)
+        self.assertEqual(self.g.run_request(), [GROUP])
+
+    def test_with_the_photo_in_place_the_question_is_still_asked(self):
+        self.g.svc.download = lambda chat, mid: Path("x.jpg")
+        self.g.run_request()
+        self.assertNotEqual(self.outcome(), "deleted")
+        self.assertEqual([t for t, _ in self.g.svc.tg.calls if t == "reply_to_message"], ["reply_to_message"])
