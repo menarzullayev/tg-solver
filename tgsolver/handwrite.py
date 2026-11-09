@@ -414,6 +414,9 @@ def blocks(markdown):
                 out.append(("display", d.group(1)))
             else:
                 line = re.sub(r"^\s*[-*]\s+", "• ", line)
+                # a display formula sharing its line with text ("$$\omega=80\%$$ ✅") is drawn inline: as
+                # "$$...$$" mathtext reads it as text and the page fell back to raw LaTeX (Kimyo_Sertifikat_Chat 784748)
+                line = re.sub(r"\$\$(.+?)\$\$", r"$\1$", line)
                 out.append(("para", line))
     return out
 

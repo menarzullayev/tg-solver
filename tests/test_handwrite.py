@@ -50,6 +50,19 @@ class BlocksTest(unittest.TestCase):
         self.assertEqual(kinds, ["head1", "para", "display", "head3", "para", "para", "table", "image", "head2", "para"])
         self.assertNotIn("---", [p for k, p in blocks(md) if k == "para"])     # a rule is not text
 
+    def test_a_display_formula_with_text_on_its_line_is_drawn_inline(self):
+        # Kimyo_Sertifikat_Chat 784748: "$$\omega=588/735=0.8=80\%$$ ✅" became raw LaTeX on the page
+        md = "Tekshirish:\n\n$$\\omega=588/735=0.8=80\\%$$ ✅\n\nva $$x=1$$ bo'ladi."
+        paras = [p for k, p in blocks(md) if k == "para"]
+        self.assertIn("$\\omega=588/735=0.8=80\\%$ ✅", paras)
+        self.assertIn("va $x=1$ bo'ladi.", paras)
+        self.assertFalse(any("$$" in p for p in paras), paras)
+        self.assertEqual([k for k, _ in blocks("$$x=1$$")], ["display"])        # alone it stays a display
+        hw.FALLBACKS.clear()
+        with tempfile.TemporaryDirectory() as d:
+            hw.render(md, Path(d) / "p")
+        self.assertEqual(hw.FALLBACKS, [])
+
     def test_matrices_are_split_out_of_a_formula(self):
         hw._setup()
         page = hw.Page()
