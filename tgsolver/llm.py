@@ -5,8 +5,10 @@ text planted in a group message cannot make it act.
 """
 import base64
 import json
+import os
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 MEDIA_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
@@ -49,15 +51,26 @@ def run(model: str, system: str, text: str, schema: dict, images=(), timeout=600
         # private notes must not share a context with text from a public group
         "--setting-sources", "",
         "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-        "--system-prompt", system, "--json-schema", json.dumps(schema),
+        # the prompt goes in a file: as an argument, solve.md + format.md + figure.md grew past the
+        # 32767-character Windows command line and every solve failed with WinError 206 (2026-11-09)
+        "--system-prompt-file", "", "--json-schema", json.dumps(schema),
     ]
+    fd, prompt_file = tempfile.mkstemp(prefix="tgsolver_", suffix=".md")
     try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(system)
+        cmd[cmd.index("--system-prompt-file") + 1] = prompt_file
         p = subprocess.run(
             cmd, input=json.dumps({"type": "user", "message": {"role": "user", "content": content}}) + "\n",
             capture_output=True, text=True, encoding="utf-8", timeout=timeout,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except subprocess.TimeoutExpired:
         raise LLMError(f"{model}: timeout after {timeout}s") from None
+    finally:
+        try:
+            os.remove(prompt_file)
+        except OSError:
+            pass
     result = None
     for line in p.stdout.splitlines():
         try:
