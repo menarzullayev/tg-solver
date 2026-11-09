@@ -47,6 +47,12 @@ class TextTest(unittest.TestCase):
     def test_the_answer_line_is_plain_text(self):
         self.assertEqual(recent.answer_line(ANSWER), "A₁B₁=14 — C javob.")
         self.assertEqual(recent.plain(r"$x^2=\frac{1}{4}\cdot\sqrt{3}$"), "x²=1/4·√3")
+        # TVfizika_group 211275 came out as "_min≈59^° (bunda tg =1/2_s=5/3)"
+        self.assertEqual(recent.plain(r"$\theta_{min}\approx59^\circ$ (bunda $\mathrm{tg}\,\theta=\frac{1}{2\mu_s}=\frac{5}{3}$)"),
+                         "θmin≈59° (bunda tg θ=1/2μs=5/3)")
+        self.assertEqual(recent.plain(r"$\left(1-\frac{1}{2}\right)\le 3$"), "(1-1/2)≤ 3")   # \le is not \left
+        self.assertEqual(recent.plain(r"$\int_0^1 x\,dx$, $x\in\mathbb{R}$"), "∫₀¹ x dx, x∈ℝ")
+        self.assertEqual(recent.plain(r"$x^{n+1}$"), "x^(n+1)")
 
     def test_links_only_where_they_survive(self):
         self.assertIn("[2746234](https://t.me/safe/2746234)", recent.rich_block(self.CFG, "safe", [2746234]))

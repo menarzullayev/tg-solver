@@ -16,7 +16,17 @@ SYMBOLS = {r"\cdot": "·", r"\times": "×", r"\le": "≤", r"\ge": "≥", r"\leq
            r"\neq": "≠", r"\approx": "≈", r"\pi": "π", r"\infty": "∞", r"\pm": "±", r"\Rightarrow": "⇒",
            r"\to": "→", r"\rightarrow": "→", r"\alpha": "α", r"\beta": "β", r"\varphi": "φ", r"\Delta": "Δ",
            r"\cup": "∪", r"\cap": "∩", r"\in": "∈", r"\circ": "°", r"\degree": "°", r"\,": " ", r"\;": " ",
-           r"\ ": " ", r"\quad": " ", r"\%": "%"}
+           r"\ ": " ", r"\quad": " ", r"\%": "%", r"\theta": "θ", r"\mu": "μ", r"\lambda": "λ",
+           r"\omega": "ω", r"\Omega": "Ω", r"\rho": "ρ", r"\sigma": "σ", r"\gamma": "γ", r"\delta": "δ",
+           r"\epsilon": "ε", r"\varepsilon": "ε", r"\eta": "η", r"\nu": "ν", r"\tau": "τ", r"\phi": "φ",
+           r"\psi": "ψ", r"\xi": "ξ", r"\Phi": "Φ", r"\Sigma": "Σ", r"\Lambda": "Λ", r"\partial": "∂",
+           r"\nabla": "∇", r"\sim": "~", r"\perp": "⊥", r"\parallel": "∥", r"\angle": "∠",
+           r"\ldots": "…", r"\dots": "…", r"\cdots": "⋯", r"\Leftrightarrow": "⇔", r"\iff": "⇔",
+           r"\min": "min", r"\max": "max", r"\lim": "lim", r"\sin": "sin", r"\cos": "cos", r"\tan": "tg",
+           r"\tg": "tg", r"\ctg": "ctg", r"\ln": "ln", r"\log": "log", r"\arcsin": "arcsin", r"\arccos": "arccos",
+           r"\arctg": "arctg", r"\arctan": "arctg", r"\exp": "exp", r"\int": "∫", r"\sum": "∑", r"\prod": "∏",
+           r"\oint": "∮", r"\emptyset": "∅", r"\varnothing": "∅", r"\subset": "⊂", r"\forall": "∀", r"\exists": "∃"}
+BLACKBOARD = {"R": "ℝ", "N": "ℕ", "Z": "ℤ", "Q": "ℚ", "C": "ℂ"}
 
 
 def links_ok(cfg, chat):
@@ -71,10 +81,15 @@ def plain(tex):
     s = re.sub(r"\\(?:mathrm|text|operatorname|mathbf|textbf)\{([^{}]*)\}", r"\1", s)
     s = re.sub(r"\\[dt]?frac\{([^{}]*)\}\{([^{}]*)\}", r"\1/\2", s)
     s = re.sub(r"\\sqrt\{([^{}]*)\}", r"√\1", s)
-    for k in sorted(SYMBOLS, key=len, reverse=True):
-        s = s.replace(k, SYMBOLS[k])
+    s = re.sub(r"\\mathbb\s*\{?\s*([A-Z])\s*\}?", lambda m: BLACKBOARD.get(m.group(1), m.group(1)), s)
+    s = re.sub(r"\\left|\\right", "", s)
+    # whole commands only: "\le" must not eat "\left", nor "\in" the start of "\int"
+    s = re.sub(r"\\[a-zA-Z]+|\\[ ,;%]", lambda m: SYMBOLS.get(m.group(), m.group()), s)
     s = re.sub(r"_\{([0-9+\-=()]+)\}|_([0-9])", lambda m: (m.group(1) or m.group(2)).translate(SUB), s)
     s = re.sub(r"\^\{([0-9+\-=()]+)\}|\^([0-9])", lambda m: (m.group(1) or m.group(2)).translate(SUP), s)
+    s = re.sub(r"\^\{?°\}?", "°", s)
+    s = re.sub(r"_\{([^{}]*)\}|_([A-Za-z])", lambda m: m.group(1) or m.group(2), s)   # θ_min, μ_s: no "_"
+    s = re.sub(r"\^\{([^{}]*)\}", lambda m: f"^{m.group(1)}" if len(m.group(1)) == 1 else f"^({m.group(1)})", s)
     s = re.sub(r"\\[a-zA-Z]+", "", s).replace("{", "").replace("}", "").replace("\\", "")
     return re.sub(r"\s+", " ", s).strip()
 
