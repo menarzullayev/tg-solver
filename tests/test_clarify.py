@@ -16,7 +16,9 @@ QUESTION = "Assalomu alaykum! Rasmda topshiriq sharti ko'rinmayapti, iltimos sha
 
 
 class FakeTg:
-    def __init__(self, reply="Message sent successfully."):
+    # the real server's words (2026-11-09): the old fake said "Message sent successfully.", so the
+    # check for "sent" passed here while every real question was counted as failed
+    def __init__(self, reply="Replied to message 11 in chat grp."):
         self.calls, self.posted, self.reply = [], [], reply
 
     def call(self, tool, args, timeout=120):
@@ -24,7 +26,7 @@ class FakeTg:
         if tool == "list_messages":
             return {"results": [{"id": i, "sender": f"Me [id={ME}]"} for i in self.posted]}
         if tool == "reply_to_message":
-            if "sent" in self.reply:
+            if self.reply.startswith(("Replied", "Message sent")):
                 self.posted.append(500 + len(self.posted))
             return self.reply
         return {"sent": True, "message_id": 900, "photos": 0, "blocks": []}
@@ -63,6 +65,18 @@ class Base(unittest.TestCase):
         self.add(i)
         with mock.patch.object(service.llm, "run", self.fake_run):
             self.svc.process(self.svc.store.rows(GROUP, [i]), **kw)
+
+
+class ServerWordsTest(Base):
+    def test_the_real_success_text_records_the_question(self):
+        self.run_task()
+        self.assertEqual(self.svc.store.questions_since(GROUP, 0), 1)
+        self.assertEqual(self.svc.store.db.execute("SELECT outcome FROM jobs").fetchone()[0], "asked")
+
+    def test_an_error_text_is_still_a_failure(self):
+        self.svc.tg = FakeTg("Error replying to message: CHAT_WRITE_FORBIDDEN")
+        self.run_task()
+        self.assertEqual(self.svc.store.questions_since(GROUP, 0), 0)
 
 
 class AskTest(Base):

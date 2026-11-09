@@ -626,7 +626,9 @@ class Service:
         listed = lambda: self.tg.call("list_messages", {"chat_id": chat, "limit": 20}).get("results", [])
         known = {m["id"] for m in listed()}
         res = str(self.post(chat, "reply_to_message", {"chat_id": chat, "message_id": target, "text": question}))
-        if "sent" not in res.lower() or "error" in res.lower():
+        # the server answers "Replied to message N in chat X." on success: looking for "sent" in it
+        # marked every question as failed although it was posted (2026-11-07 .. 11-09, 9 questions)
+        if not re.match(r"(replied to message|message sent)", res.strip(), re.I) or re.search(r"error|fail", res, re.I):
             raise McpError(f"question not sent: {res[:200]}")
         mine = f"[id={self.cfg['my_user_id']}]"
         sent = [m["id"] for m in listed() if m["id"] not in known and mine in m.get("sender", "")]
