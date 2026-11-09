@@ -15,6 +15,7 @@
   "languages": {"Alg_Matan": "ru"},
   "send_gap_seconds": {"kimyodan_masalalar_guruh": 6},
   "watch_dms": true,
+  "dm_ignore": [5404356520],
   "links_ok": ["oliy_matematika_tv", "kimyodan_masalalar_guruh", "fizika_masalayechim", "Ozodbek_ximik11", "TVfizika_group"],
   "pages_only": ["matematika_chat5", "icc_kimyo_guruh", "Kimyo_masala_yech1m", "Milliy_Sertifikat_BMBA", "fizika_masalayechim", "Ozodbek_ximik11", "Kimyo_Sertifikat_Chat", "TVfizika_group", "KIMYO_S_A", "IDC_chat"],
   "max_questions_per_hour": 3,
