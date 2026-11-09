@@ -49,7 +49,9 @@ Rules:
   A short solution needs no collapsible section at all.
 - Code, if any, in fenced blocks with lines of at most 38 characters.
 - Plain prose paragraphs are fine (they wrap). Keep them short.
-- Structure: short title, then a section that starts with `**Shart.**` and states the task
+- Structure: a short title that names the topic, not only a number: "38-masala: mis kuporosi
+  kristallogidrati", "Devorga tiralgan narvon", never just "38-masala", "3-savol" or "Bilet № 30"
+  (the title is listed under later answers as the problem's name). Then a section that starts with `**Shart.**` and states the task
   COMPLETELY, exactly as you read it: every given number, condition and question, with
   formulas typeset, nothing shortened or left out (the reader compares it with the photo to
   catch a misreading; with several problems, state each one fully). Then numbered or headed steps,

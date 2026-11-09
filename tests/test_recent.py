@@ -33,7 +33,7 @@ class PickTest(unittest.TestCase):
         self.answer(104, 12, "Xato bor", reply_to=101)               # a dispute of our answer 100: a re-check
         self.answer(106, 13, "30-misol")
         self.st.record_sent("g", [108], "reply", "g", 14, [14], "Chizma: 30-misol")
-        self.assertEqual(recent.pick(self.st, "g"), [106, 102])
+        self.assertEqual(recent.pick(self.st, "g"), [(106, "30-misol"), (102, "a+b+c ning eng katta qiymati")])
 
     def test_at_most_five(self):
         for k in range(8):
@@ -54,23 +54,39 @@ class TextTest(unittest.TestCase):
         self.assertEqual(recent.plain(r"$\int_0^1 x\,dx$, $x\in\mathbb{R}$"), "∫₀¹ x dx, x∈ℝ")
         self.assertEqual(recent.plain(r"$x^{n+1}$"), "x^(n+1)")
 
+    ITEMS = [(211282, "Devorga tiralgan narvon"), (2746234, "A=(1; 15] to'plamning bog'lanishliligi")]
+
+    def test_the_topic_is_a_hidden_link(self):
+        # owner decision of 2026-11-09: no bare URL in sight, the topic itself opens the answer
+        block = recent.rich_block(self.CFG, "safe", self.ITEMS)
+        self.assertIn("• [Devorga tiralgan narvon](https://t.me/safe/211282)", block)
+        self.assertIn("• [A=(1; 15］ to'plamning bog'lanishliligi](https://t.me/safe/2746234)", block)  # "]" kept the link whole
+        self.assertNotIn("— https://", block)
+        cap = recent.caption_block(self.CFG, "safe", self.ITEMS)
+        self.assertIn("• [Devorga tiralgan narvon](https://t.me/safe/211282)", cap)
+
     def test_links_only_where_they_survive(self):
-        self.assertIn("[2746234](https://t.me/safe/2746234)", recent.rich_block(self.CFG, "safe", [2746234]))
-        guarded = recent.rich_block(self.CFG, "guarded", [2746234])
+        guarded = recent.rich_block(self.CFG, "guarded", self.ITEMS)
         self.assertNotIn("t.me", guarded)
+        self.assertIn("• Devorga tiralgan narvon", guarded)
         self.assertIn("#yechimlar", guarded)
 
+    def test_long_topics_are_shortened(self):
+        self.assertLessEqual(len(recent.short("x" * 200)), recent.TITLE_CHARS)
+        self.assertLessEqual(len(recent.SUMMARY), 32)
+
     def test_the_block_goes_before_the_ai_note(self):
-        out = recent.with_block(ANSWER, recent.rich_block(self.CFG, "safe", [5]))
+        out = recent.with_block(ANSWER, recent.rich_block(self.CFG, "safe", self.ITEMS))
         self.assertLess(out.index("<details>"), out.index(NOTES["uz"]))
         self.assertTrue(out.rstrip().endswith(NOTES["uz"]))
 
     def test_the_caption_has_answer_block_and_note_within_1024(self):
-        cap = recent.caption(self.CFG, "safe", ANSWER, [1014643, 1014615], NOTES["uz"])
+        cap = recent.caption(self.CFG, "safe", ANSWER, self.ITEMS, NOTES["uz"])
         self.assertTrue(cap.startswith("30-misol — javob: A₁B₁=14 — C javob."))
-        self.assertIn("1014643 — https://t.me/safe/1014643", cap)
+        self.assertIn("[Devorga tiralgan narvon](https://t.me/safe/211282)", cap)
         self.assertTrue(cap.endswith(NOTES["uz"]))
-        long = recent.caption(self.CFG, "safe", ANSWER.replace("30-misol", "x" * 2000), list(range(5)), NOTES["uz"])
+        long = recent.caption(self.CFG, "safe", ANSWER.replace("30-misol", "x" * 2000),
+                              [(k, f"{k}-mavzu") for k in range(5)], NOTES["uz"])
         self.assertLessEqual(len(long), 1024)
         self.assertIn(NOTES["uz"], long)
 

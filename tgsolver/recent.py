@@ -9,6 +9,7 @@ import re
 
 HASHTAG = "#yechimlar"
 TITLE = "📚 Shu guruhda yaqinda yechilgan masalalar"
+SUMMARY = "📚 Yaqinda yechilgan masalalar"     # a collapsed section title holds at most 32 characters
 ANSWER_HEADS = ("javob", "жавоб", "ответ")
 SUB = str.maketrans("0123456789+-=()", "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎")
 SUP = str.maketrans("0123456789+-=()", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾")
@@ -34,8 +35,8 @@ def links_ok(cfg, chat):
 
 
 def pick(store, chat, n=5):
-    """Message ids of the last `n` distinct solved problems: corrections and re-checks of our own answers
-    and drawing-only replies are left out, so one problem is listed once."""
+    """(message id, title) of the last `n` distinct solved problems: corrections and re-checks of our own
+    answers and drawing-only replies are left out, so one problem is listed once."""
     ours = {r[0] for r in store.db.execute("SELECT msg_id FROM sent WHERE chat=? AND kind='reply'", (chat,))}
     out, seen_titles = [], set()
     for fid, target, text in store.db.execute(
@@ -50,7 +51,7 @@ def pick(store, chat, n=5):
         if title and title in seen_titles:           # one problem answered twice (photo and its text)
             continue
         seen_titles.add(title)
-        out.append(fid)
+        out.append((fid, title or str(fid)))
         if len(out) == n:
             break
     return out
@@ -94,19 +95,33 @@ def plain(tex):
     return re.sub(r"\s+", " ", s).strip()
 
 
-def rich_block(cfg, chat, ids):
+TITLE_CHARS = 48
+
+
+def short(title):
+    """A title fit for a link text: square brackets would end the link early ("A=(1; 15]" in
+    oliy_matematika_tv), so they become their full-width look-alikes; markup characters go."""
+    t = re.sub(r"\*\*|__|`|~~|\|\|", "", title).replace("[", "［").replace("]", "］").strip()
+    return t if len(t) <= TITLE_CHARS else t[:TITLE_CHARS - 1].rstrip() + "…"
+
+
+def lines(cfg, chat, items):
+    """One line per problem: its topic as a hidden link to the answer (owner decision of 2026-11-09), or
+    the bare topic where links are deleted by the group's guard bot."""
+    if links_ok(cfg, chat):
+        return [f"• [{short(t)}](https://t.me/{chat}/{i})" for i, t in items]
+    return [f"• {short(t)}" for i, t in items]
+
+
+def rich_block(cfg, chat, items):
     """A collapsed section for a rich answer, placed before the AI note."""
-    if links_ok(cfg, chat) and ids:
-        lines = [f"[{i}](https://t.me/{chat}/{i})" for i in ids]
-        body = " · ".join(lines) + f"\n\n{HASHTAG}"
-    else:
-        body = f"Shu guruhdagi barcha yechimlar: {HASHTAG}"
-    return f"<details>\n<summary>{TITLE[:30]}</summary>\n\n{body}\n\n</details>"
+    body = "\n".join(lines(cfg, chat, items)) if items else "Shu guruhdagi barcha yechimlar:"
+    return f"<details>\n<summary>{SUMMARY}</summary>\n\n{body}\n\n{HASHTAG}\n\n</details>"
 
 
-def caption_block(cfg, chat, ids):
-    if links_ok(cfg, chat) and ids:
-        return f"{TITLE}:\n" + "\n".join(f"{i} — https://t.me/{chat}/{i}" for i in ids) + f"\n\n{HASHTAG}"
+def caption_block(cfg, chat, items):
+    if items:
+        return f"{TITLE}:\n" + "\n".join(lines(cfg, chat, items)) + f"\n\n{HASHTAG}"
     return f"{TITLE}: {HASHTAG}"
 
 
@@ -118,11 +133,11 @@ def with_block(text, block):
     return text.rstrip() + f"\n\n{block}"
 
 
-def caption(cfg, chat, text, ids, note):
+def caption(cfg, chat, text, items, note):
     """Album caption for a page-only group: the answer, the block, the AI note; at most 1024 characters."""
     title, answer = title_of(text), answer_line(text)
     head = f"{title} — javob: {answer}" if title and answer else (answer or title)
-    parts = [p for p in (head[:300], caption_block(cfg, chat, ids), note) if p]
+    parts = [p for p in (head[:300], caption_block(cfg, chat, items), note) if p]
     out = "\n\n".join(parts)
     if len(out) > 1024:
         parts[0] = parts[0][:max(0, 1024 - len(out) + len(parts[0]) - 1)]

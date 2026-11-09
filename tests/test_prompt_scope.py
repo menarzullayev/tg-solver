@@ -22,6 +22,11 @@ class ScopeTest(unittest.TestCase):
         # oliy_matematika_tv 2746157: an "oraliq nazorat" sheet was refused at the solve stage
         self.assertIn("A task from a test,\n  exam or control-work sheet is not such a case", SOLVE)
 
+    def test_the_title_names_the_topic(self):
+        # the title is listed under later answers as the problem's name (owner decision of 2026-11-09)
+        fmt = (Path(__file__).resolve().parent.parent / "prompts" / "format.md").read_text(encoding="utf-8")
+        self.assertIn("a short title that names the topic, not only a number", fmt)
+
     def test_a_drawing_request_is_answered_with_the_drawing(self):
         self.assertIn("as a drawing (\"chizmasi bilan ko'rsating\",\n\"rasmini chizib bering\") is a \"task\" too", TRIAGE)
         self.assertIn("set `drawing_only` true", SOLVE)
