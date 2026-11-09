@@ -309,7 +309,9 @@ class ControlTest(unittest.TestCase):
         did = self.draft()
         answer, _ = self.say(".send", reply_to=did)
         post = self.tg.sent("grp")[-1]
-        self.assertEqual((post["reply_to"], post["text"]), (60, "# Javob\n\n$x=2$"))    # no "Qoralama" header
+        self.assertEqual(post["reply_to"], 60)
+        self.assertTrue(post["text"].startswith("# Javob\n\n$x=2$"))               # no "Qoralama" header
+        self.assertIn("#yechimlar", post["text"])          # a group answer carries the recent block (2026-11-09)
         self.assertIn("t.me/grp/60", answer)
         self.assertTrue(self.svc.store.sent("grp", self.tg.next_id - 1, "reply"))        # so .fix/.undo work on it
 

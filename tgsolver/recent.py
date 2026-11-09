@@ -1,0 +1,115 @@
+"""The 'recent solutions' block under every group answer (owner decision of 2026-11-09).
+
+Each answer ends with the message ids of the group's last five solved problems, each a link to it, and
+the #yechimlar hashtag. Most groups run a guard bot that deletes messages with links ("reklama
+tarqatmang!"): a test on 2026-11-09 kept the links in 5 of 13 groups. Only groups listed in config
+"links_ok" get links; the others get the hashtag alone, which still finds every answer in the group.
+"""
+import re
+
+HASHTAG = "#yechimlar"
+TITLE = "📚 Shu guruhda yaqinda yechilgan masalalar"
+ANSWER_HEADS = ("javob", "жавоб", "ответ")
+SUB = str.maketrans("0123456789+-=()", "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎")
+SUP = str.maketrans("0123456789+-=()", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾")
+SYMBOLS = {r"\cdot": "·", r"\times": "×", r"\le": "≤", r"\ge": "≥", r"\leq": "≤", r"\geq": "≥", r"\ne": "≠",
+           r"\neq": "≠", r"\approx": "≈", r"\pi": "π", r"\infty": "∞", r"\pm": "±", r"\Rightarrow": "⇒",
+           r"\to": "→", r"\rightarrow": "→", r"\alpha": "α", r"\beta": "β", r"\varphi": "φ", r"\Delta": "Δ",
+           r"\cup": "∪", r"\cap": "∩", r"\in": "∈", r"\circ": "°", r"\degree": "°", r"\,": " ", r"\;": " ",
+           r"\ ": " ", r"\quad": " ", r"\%": "%"}
+
+
+def links_ok(cfg, chat):
+    return str(chat) in map(str, cfg.get("links_ok", []))
+
+
+def pick(store, chat, n=5):
+    """Message ids of the last `n` distinct solved problems: corrections and re-checks of our own answers
+    and drawing-only replies are left out, so one problem is listed once."""
+    ours = {r[0] for r in store.db.execute("SELECT msg_id FROM sent WHERE chat=? AND kind='reply'", (chat,))}
+    out, seen_titles = [], set()
+    for fid, target, text in store.db.execute(
+            "SELECT first_id, target_id, text FROM sent WHERE chat=? AND kind='reply' AND msg_id=first_id "
+            "AND deleted=0 ORDER BY created DESC LIMIT 60", (chat,)):
+        row = store.db.execute("SELECT reply_to FROM messages WHERE chat=? AND id=?", (chat, target)).fetchone()
+        if row and row[0] in ours:
+            continue
+        if (text or "").startswith("Chizma:"):
+            continue
+        title = title_of(text)
+        if title and title in seen_titles:           # one problem answered twice (photo and its text)
+            continue
+        seen_titles.add(title)
+        out.append(fid)
+        if len(out) == n:
+            break
+    return out
+
+
+def title_of(text):
+    for line in (text or "").splitlines():
+        if line.startswith("# "):
+            return plain(line[2:].strip())
+    return ""
+
+
+def answer_line(text):
+    """The first line of the answer section, as plain text."""
+    lines = (text or "").splitlines()
+    for i, line in enumerate(lines):
+        if line.startswith("## ") and line[3:].strip().lower().startswith(ANSWER_HEADS):
+            for nxt in lines[i + 1:]:
+                if nxt.strip() and not nxt.startswith(">"):
+                    return plain(nxt.strip())
+    return ""
+
+
+def plain(tex):
+    """Markdown with $...$ formulas -> readable plain text for a caption."""
+    s = re.sub(r"\*\*|__|`", "", tex)
+    s = s.replace("$$", "").replace("$", "")
+    s = re.sub(r"\\(?:mathrm|text|operatorname|mathbf|textbf)\{([^{}]*)\}", r"\1", s)
+    s = re.sub(r"\\[dt]?frac\{([^{}]*)\}\{([^{}]*)\}", r"\1/\2", s)
+    s = re.sub(r"\\sqrt\{([^{}]*)\}", r"√\1", s)
+    for k in sorted(SYMBOLS, key=len, reverse=True):
+        s = s.replace(k, SYMBOLS[k])
+    s = re.sub(r"_\{([0-9+\-=()]+)\}|_([0-9])", lambda m: (m.group(1) or m.group(2)).translate(SUB), s)
+    s = re.sub(r"\^\{([0-9+\-=()]+)\}|\^([0-9])", lambda m: (m.group(1) or m.group(2)).translate(SUP), s)
+    s = re.sub(r"\\[a-zA-Z]+", "", s).replace("{", "").replace("}", "").replace("\\", "")
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def rich_block(cfg, chat, ids):
+    """A collapsed section for a rich answer, placed before the AI note."""
+    if links_ok(cfg, chat) and ids:
+        lines = [f"[{i}](https://t.me/{chat}/{i})" for i in ids]
+        body = " · ".join(lines) + f"\n\n{HASHTAG}"
+    else:
+        body = f"Shu guruhdagi barcha yechimlar: {HASHTAG}"
+    return f"<details>\n<summary>{TITLE[:30]}</summary>\n\n{body}\n\n</details>"
+
+
+def caption_block(cfg, chat, ids):
+    if links_ok(cfg, chat) and ids:
+        return f"{TITLE}:\n" + "\n".join(f"{i} — https://t.me/{chat}/{i}" for i in ids) + f"\n\n{HASHTAG}"
+    return f"{TITLE}: {HASHTAG}"
+
+
+def with_block(text, block):
+    """The rich answer with the block inserted before the closing AI note quote (or at the end)."""
+    lines = text.rstrip().split("\n")
+    if lines and lines[-1].startswith("> "):
+        return "\n".join(lines[:-1]).rstrip() + f"\n\n{block}\n\n{lines[-1]}"
+    return text.rstrip() + f"\n\n{block}"
+
+
+def caption(cfg, chat, text, ids, note):
+    """Album caption for a page-only group: the answer, the block, the AI note; at most 1024 characters."""
+    title, answer = title_of(text), answer_line(text)
+    head = f"{title} — javob: {answer}" if title and answer else (answer or title)
+    parts = [p for p in (head[:300], caption_block(cfg, chat, ids), note) if p]
+    out = "\n\n".join(parts)
+    if len(out) > 1024:
+        parts[0] = parts[0][:max(0, 1024 - len(out) + len(parts[0]) - 1)]
+        out = "\n\n".join(p for p in parts if p)
+    return out[:1024]

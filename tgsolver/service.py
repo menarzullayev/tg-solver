@@ -14,7 +14,7 @@ from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from . import chem, control, figure, handwrite, llm, mirror, stats
+from . import chem, control, figure, handwrite, llm, mirror, recent, stats
 from .plaintext import plain
 from .disclosure import NOTES, language_of, with_note
 import re
@@ -279,11 +279,18 @@ class Service:
         without them, so it is never lost."""
         photos = dict(photos or {})
         pages = self.handwritten_pages(chat, text, photos, key or reply_to)
+        # the group's last solved problems under every group answer (2026-11-09); not in drafts or DMs
+        group = chat != self.me and chat in self.rt.chats and self.cfg.get("recent_block", True)
+        ids = recent.pick(self.store, chat) if group else []
         if str(chat) in map(str, self.cfg.get("pages_only", [])):
             if getattr(self, "last_fallbacks", None):     # the pages are all the reader gets: raw LaTeX must not go out
                 raise UnrenderedPages(f"formula drawn as plain text: {self.last_fallbacks[0][:120]}")
             note = NOTES[language_of(text)] if self.cfg.get("ai_note", True) else ""
+            if group:
+                note = recent.caption(self.cfg, chat, text, ids, note)
             return self.send_pages_only(chat, pages, reply_to, caption=note)
+        if group:
+            text = recent.with_block(text, recent.rich_block(self.cfg, chat, ids))
         inline = pages[:max(0, MAX_RICH_PHOTOS - len(photos))]
         rest = pages[len(inline):]
         sent = None
