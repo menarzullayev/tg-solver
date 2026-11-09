@@ -117,8 +117,17 @@ class SendTest(unittest.TestCase):
             self.svc.send_answer("guarded", ANSWER, reply_to=7)
         album = [a for t, a in self.calls if t == "send_album"][0]
         self.assertTrue(album["caption"].startswith("30-misol — javob:"))
-        self.assertIn("#yechimlar", album["caption"])
-        self.assertNotIn("t.me", album["caption"])
+        # a group whose guard bot deletes links gets no block at all (owner decision of 2026-11-09)
+        self.assertNotIn("yaqinda yechilgan", album["caption"])
+        self.assertNotIn("#yechimlar", album["caption"])
+        self.assertTrue(album["caption"].endswith(NOTES["uz"]))
+
+    def test_a_rich_answer_in_a_guarded_group_has_no_block(self):
+        self.svc.cfg["pages_only"] = []
+        self.svc.send_answer("guarded", ANSWER, reply_to=7)
+        text = self.calls[-1][1]["text"]
+        self.assertNotIn("#yechimlar", text)
+        self.assertNotIn("yechilgan masalalar", text)
 
     def test_drafts_get_no_block(self):
         self.svc.send_answer("me", ANSWER, reply_to=7)

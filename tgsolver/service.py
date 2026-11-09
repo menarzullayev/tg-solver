@@ -284,7 +284,10 @@ class Service:
         pages = self.handwritten_pages(chat, text, photos, key or reply_to)
         # the group's last solved problems under every group answer (2026-11-09); not in drafts or DMs
         group = chat != self.me and chat in self.rt.chats and self.cfg.get("recent_block", True)
-        ids = recent.pick(self.store, chat) if group else []
+        # the block lives only where links survive: guard bots deleted it everywhere else, plain URLs
+        # and hidden links alike (tests of 2026-11-09), so those groups get no block at all
+        with_recent = group and recent.links_ok(self.cfg, chat)
+        ids = recent.pick(self.store, chat) if with_recent else []
         if str(chat) in map(str, self.cfg.get("pages_only", [])):
             if getattr(self, "last_fallbacks", None):     # the pages are all the reader gets: raw LaTeX must not go out
                 raise UnrenderedPages(f"formula drawn as plain text: {self.last_fallbacks[0][:120]}")
@@ -298,7 +301,7 @@ class Service:
         # with the pages on top, the message shows the answer and keeps the full text collapsed
         # (owner decision of 2026-11-09); a draft in Saved Messages stays whole for review
         shown = recent.short_answer(text) if inline and chat != self.me and self.cfg.get("short_answers", True) else text
-        if group:
+        if with_recent:
             block = recent.rich_block(self.cfg, chat, ids)
             text, shown = recent.with_block(text, block), recent.with_block(shown, block)
         sent = None
