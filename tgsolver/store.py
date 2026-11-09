@@ -185,12 +185,14 @@ class Store:
         return rows[::-1]
 
     def answered_by_me(self, chat, ids):
+        """True when the owner's account already replied with an answer. A reaction such as "😒" or "❓"
+        (no letter, no digit, no media) is not an answer (Milliy_Sertifikat_BMBA 1014638, 2026-11-09)."""
         q = ",".join("?" * len(ids))
-        row = self.db.execute(
-            f"SELECT 1 FROM messages WHERE chat=? AND status='me' AND reply_to IN ({q}) AND id NOT IN "
-            "(SELECT msg_id FROM sent WHERE chat=? AND kind='question') LIMIT 1",
-            (chat, *ids, chat)).fetchone()
-        return row is not None
+        rows = self.db.execute(
+            f"SELECT text, media FROM messages WHERE chat=? AND status='me' AND reply_to IN ({q}) AND id NOT IN "
+            "(SELECT msg_id FROM sent WHERE chat=? AND kind='question')",
+            (chat, *ids, chat)).fetchall()
+        return any(r["media"] or any(c.isalnum() for c in (r["text"] or "")) for r in rows)
 
     def finish(self, chat, sender_id, ids, outcome, detail="", answer=""):
         q = ",".join("?" * len(ids))

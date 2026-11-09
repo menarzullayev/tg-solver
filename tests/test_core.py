@@ -203,7 +203,21 @@ class StoreTest(unittest.TestCase):
     def test_request_already_answered_by_owner_is_detected(self):
         self.s.add("g", self.msg(1, "A [id=5]", 1000), my_id=9)
         self.assertFalse(self.s.answered_by_me("g", [1]))
-        self.s.add("g", self.msg(2, "Me [id=9]", 1005, reply_to=1), my_id=9)
+        self.s.add("g", self.msg(2, "Me [id=9]", 1005, reply_to=1, text="Javob: 4"), my_id=9)
+        self.assertTrue(self.s.answered_by_me("g", [1]))
+
+    def test_an_emoji_reaction_of_the_owner_is_not_an_answer(self):
+        # Milliy_Sertifikat_BMBA 1014638: a dispute skipped because the owner replied "😒"
+        self.s.add("g", self.msg(1, "A [id=5]", 1000, text="Endi 3-qatorda xato"), my_id=9)
+        for i, mark in enumerate(("😒", "❓", "👍🏻 ", "?!"), 2):
+            self.s.add("g", self.msg(i, "Me [id=9]", 1005, reply_to=1, text=mark), my_id=9)
+        self.assertFalse(self.s.answered_by_me("g", [1]))
+        self.s.add("g", self.msg(9, "Me [id=9]", 1009, reply_to=1, text="3-qator to'g'ri: 12a=30c"), my_id=9)
+        self.assertTrue(self.s.answered_by_me("g", [1]))
+
+    def test_a_picture_from_the_owner_is_an_answer(self):
+        self.s.add("g", self.msg(1, "A [id=5]", 1000, text="yechib bering"), my_id=9)
+        self.s.add("g", self.msg(2, "Me [id=9]", 1005, reply_to=1, text="", media="photo"), my_id=9)
         self.assertTrue(self.s.answered_by_me("g", [1]))
 
 
