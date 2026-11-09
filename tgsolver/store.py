@@ -115,6 +115,29 @@ class Store:
         asked = [int(i) for i in (row["batch_ids"] or "").split(",") if i.strip().isdigit()]
         return sorted({row["target_id"], *asked} - {None})
 
+    def thread_of(self, chat, replied):
+        """Follow replies back through our answers: (ids of every request in the chain, how many of our
+        answers it holds). "3-qatorda xato" under a correction that answered "2-qatorda xato" under the
+        first answer leads back to the task photo itself (Milliy_Sertifikat_BMBA 1014638)."""
+        requests, answers, seen = [], 0, set()
+        todo = [t for t in replied if t]
+        while todo and len(seen) < 30:
+            t = todo.pop()
+            if t in seen:
+                continue
+            seen.add(t)
+            asked = self.request_of(chat, t)
+            if not asked:
+                continue
+            answers += 1
+            for i in asked:
+                if i not in requests:
+                    requests.append(i)
+                row = self.db.execute("SELECT reply_to FROM messages WHERE chat=? AND id=?", (chat, i)).fetchone()
+                if row and row["reply_to"]:
+                    todo.append(row["reply_to"])
+        return requests, answers
+
     def replies_about(self, chat, msg_ids):
         """Texts of the answers still posted in `chat` whose request included any of `msg_ids`.
         An answer counts as gone when its first part was deleted."""

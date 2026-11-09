@@ -252,6 +252,41 @@ class DisputeTest(GuardTest):
     def test_without_a_dispute_a_contradiction_still_goes_to_saved(self):
         self.assertEqual(self.dispute(False), ["me"])
 
+class RecheckLimitTest(GuardTest):
+    """Owner decision of 2026-11-09: one answer is re-checked at most three times; a fourth dispute of
+    the same chain goes to Saved Messages (Milliy_Sertifikat_BMBA 1014620 -> 1014638)."""
+
+    def chain(self, corrections):
+        st, got = self.svc.store, []
+        ok = self.svc.download
+        self.svc.download = lambda chat, mid: got.append(mid) or ok(chat, mid)
+        st.add(GROUP, {"id": 9, "sender": f"X [id={HER}]", "date": now_iso(-600), "text": "", "media": "photo"}, ME)
+        st.add(GROUP, {"id": 10, "sender": f"X [id={HER}]", "date": now_iso(-590), "text": "shu misolni ko'rib bering"}, ME)
+        st.record_sent(GROUP, [800], "reply", GROUP, 10, [10], "javob -10")
+        answer = 800
+        for k in range(corrections):
+            st.add(GROUP, {"id": 20 + k, "sender": f"B [id=77]", "date": now_iso(-500 + k), "text": "xato",
+                           "reply_to": answer}, ME)
+            st.finish(GROUP, 77, [20 + k], "replied")
+            answer = 810 + k
+            st.record_sent(GROUP, [answer], "reply", GROUP, 20 + k, [20 + k], "Oldingi javob to'g'ri")
+        st.add(GROUP, {"id": 40, "sender": f"B [id=77]", "date": now_iso(), "text": "Endi 3-qatorda xato",
+                       "reply_to": answer}, ME)
+        self.solve["disputed"] = True
+        with mock.patch.object(service.llm, "run", self.fake_run):
+            self.svc.process(st.rows(GROUP, [40]))
+        return self.svc.tg.chats(), got
+
+    def test_the_third_recheck_is_still_posted(self):
+        self.assertEqual(self.chain(2)[0], [GROUP])
+
+    def test_the_fourth_dispute_goes_to_saved(self):
+        self.assertEqual(self.chain(3)[0], ["me"])
+
+    def test_the_task_photo_is_found_through_every_correction(self):
+        self.assertIn(9, self.chain(2)[1])
+
+
 class OwnerRemarkTest(GuardTest):
     """oliy_matematika_tv 2745643: the owner's second account wrote "the model misread problems 3 and 4";
     with the dispute rule that remark must not read as a member disputing the answer."""

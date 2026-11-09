@@ -640,8 +640,14 @@ class Service:
         # (someone replies with a worked solution to another member's task photo)
         have = {r["id"] for r in photo_rows}
         replied = [r["reply_to"] for r in batch if r["reply_to"]]
-        # a reply to one of our answers ("this is wrong") is about the task that answer solved
-        replied += [i for t in replied for i in self.store.request_of(chat, t)]
+        # a reply to one of our answers ("this is wrong") is about the task that answer solved, however
+        # many corrections lie in between; their count limits how often one answer is re-checked
+        thread, thread_answers = self.store.thread_of(chat, replied)
+        replied += thread
+        for req in self.store.rows(chat, thread):      # "shu misolni..." sent just after its own photo
+            replied += [r["id"] for r in self.store.context(chat, req["id"], 6)
+                        if r["sender_id"] == req["sender_id"] and is_image(r["media"])
+                        and req["ts"] - cfg["context_image_minutes"] * 60 <= r["ts"] <= req["ts"]]
         targets = [r for r in self.store.rows(chat, list(dict.fromkeys(replied)))
                    if is_image(r["media"]) and r["id"] not in have]
         photo_rows = targets + photo_rows[len(photo_rows) - max(cfg["max_images"] - len(targets), 0):]
@@ -660,7 +666,7 @@ class Service:
         paths = [p for _, p in images]
         chat_text = self.chat_text(context, batch, images)
         # answers already posted about the same photos or messages: a new reply must not contradict them
-        earlier = self.store.replies_about(chat, [i for i, _ in images] + ids)
+        earlier = self.store.replies_about(chat, [i for i, _ in images] + ids + thread)
         earlier_text = ("\n\nAnswers the group owner's account already posted about this same material:"
                         + "".join(f"\n<earlier_answer>\n{t[:6000]}\n</earlier_answer>" for t in earlier[-3:])
                         if earlier else "")
@@ -756,6 +762,9 @@ class Service:
             reason = "shart o'zgartirildi: model rasmdagi yozuvni boshqacha o'qib yechdi"
         elif not verdict.get("statement_matches", True):
             reason = f"shart rasmga mos emas: {verdict['issues']}"
+        elif solved.get("disputed") and not forced and thread_answers > cfg.get("max_rechecks", 3):
+            # owner decision of 2026-11-09: one answer is re-checked at most 3 times, then the owner decides
+            reason = f"takroriy e'tiroz: bu javob {thread_answers - 1} marta qayta tekshirilgan"
         elif earlier and not forced and verdict.get("contradicts_earlier") and not solved.get("disputed"):
             # a correction is posted only when the person said the earlier answer is wrong (2026-11-08)
             reason = f"guruhdagi oldingi javobga zid: {verdict['issues']}"
