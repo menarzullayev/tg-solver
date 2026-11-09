@@ -106,6 +106,29 @@ class DMTest(unittest.TestCase):
         self.svc.poll()
         self.assertNotIn(str(STUDENT), self.svc.tg.read())
 
+    def test_personal_talk_is_not_even_stored(self):
+        # owner decision of 2026-11-09 after an acquaintance outside the contacts was read
+        self.say(STUDENT, STUDENT, "Salom aka, qalaysiz? Ertaga uchrashamizmi")
+        self.say(STUDENT, ME, "Ha, soat 5 da")
+        self.svc.poll()
+        rows = self.svc.store.db.execute("SELECT text FROM messages WHERE chat=?", (str(STUDENT),)).fetchall()
+        self.assertEqual([r[0] for r in rows], [""])               # only the owner's message, without its text
+        self.assertEqual(self.batches(), [])
+
+    def test_a_problem_still_gets_through(self):
+        self.say(STUDENT, STUDENT, "Salom")
+        self.say(STUDENT, STUDENT, "2x + 5 = 17 tenglamani yeching")
+        self.svc.poll()
+        self.assertEqual(self.batches(), [[self.n]])
+
+    def test_what_counts_as_a_task(self):
+        for text in ("shu masalani ishlab bering", "x^2 - 4 = 0", "3 + 5 * 2 = ?", "найдите производную",
+                     "sin x = 1/2", "15-variant javoblari"):
+            self.assertTrue(dms.looks_like_a_task(text, None), text)
+        self.assertTrue(dms.looks_like_a_task("", "photo"))
+        for text in ("Salom aka", "Ertaga soat 5 da", "Rahmat 😊", "qalaysiz, ishlar yaxshimi", "ok"):
+            self.assertFalse(dms.looks_like_a_task(text, None), text)
+
     def test_parse_ids(self):
         self.assertEqual(dms.parse_ids("Contact IDs: 1295, 0, 46438, 0"), {1295, 46438})
 

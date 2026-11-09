@@ -398,6 +398,14 @@ class Service:
             if last is not None and msgs and min(m["id"] for m in msgs) > last + 1 and len(msgs) >= 50:
                 msgs = self.fetch(chat, 200)
             for m in sorted(msgs, key=lambda m: m["id"]):
+                if dm:
+                    # a private chat keeps only what looks like a problem; the owner's own messages keep
+                    # no text, only their time (the half-hour rule); the rest is not stored at all
+                    sid, _ = parse_sender(m.get("sender", ""))
+                    if sid == my_id:
+                        m = dict(m, text="", media=None)
+                    elif not dms.looks_like_a_task(m.get("text"), m.get("media")):
+                        continue
                 # a private chat seen for the first time: its newest messages are a student's question,
                 # not history (a group's first look only remembers what was said before)
                 fresh = dm and added and message_ts(m) >= added
