@@ -1,3 +1,5 @@
+import json
+from pathlib import Path
 import tempfile
 import unittest
 from datetime import datetime, timezone
@@ -331,3 +333,24 @@ class ControlTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WatchListSourceTest(unittest.TestCase):
+    """Decision of 2026-11-09: the watched groups live in runtime.json; config.json "chats" only seeds a
+    first start and is kept empty, so a stale list there (4 old groups) can never come back."""
+
+    def test_config_ships_no_watch_list(self):
+        cfg = json.loads((Path(__file__).resolve().parent.parent / "config.json").read_text(encoding="utf-8"))
+        self.assertEqual(cfg["chats"], [])
+
+    def test_an_existing_runtime_file_wins_over_config(self):
+        from tgsolver.control import Runtime
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "runtime.json"
+            Runtime(path, {"chats": ["a_group"]}).save()
+            self.assertEqual(list(Runtime(path, {"chats": ["stale_one"]}).chats), ["a_group"])
+
+    def test_a_first_start_without_a_list_watches_nothing(self):
+        from tgsolver.control import Runtime
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(Runtime(Path(d) / "runtime.json", {"chats": []}).chats, {})

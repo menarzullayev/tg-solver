@@ -94,10 +94,11 @@ These settings live in `~/.tg-solver/runtime.json`; `config.json` only seeds the
 
 | Key | Meaning |
 |---|---|
-| `chats` | Group usernames or ids to watch |
+| `chats` | Groups to watch on the very first start only. After that the list lives in `~/.tg-solver/runtime.json` and is changed with `.add` / `.del`; this key is left empty so it cannot drift from the real list |
 | `live` | `true`: verified answers go to the group. `false`: everything goes to Saved Messages |
 | `mcp_server`, `my_user_id` | Telegram account used (must have Premium for rich formatting) |
 | `settle_seconds` | Quiet time after a sender's last message before the batch is processed |
+| `keep_pages_hours`, `keep_media_hours` | How long rendered notebook pages and the photo cache stay on disk (24 h); older files are deleted hourly |
 | `models`, `timeouts` | Model alias and time limit per stage |
 | `handwrite` | Put handwritten notebook pages at the top of each answer |
 | `mirror`, `mirror_seconds` | Private chats whose media is copied to Saved Messages (see below) |
