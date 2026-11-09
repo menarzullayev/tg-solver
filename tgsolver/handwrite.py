@@ -633,6 +633,31 @@ class Writer:
         return self.pages
 
 
+def combine(pages, per_image=4, columns=2):
+    """Pages tiled into fewer pictures, `per_image` to a picture in a grid of `columns` (owner decision of
+    2026-11-09: a guard bot deleted two pages of a six-page album as writing too fast). A grid and not a
+    tall strip: Telegram shrinks a photo to 2560 px on its longer side, which would make a strip of pages
+    unreadable, while a 2x2 grid keeps each page about 900 px wide."""
+    from PIL import Image
+    pages = [Path(p) for p in pages]
+    if len(pages) <= 2:
+        return pages
+    out = []
+    for k in range(0, len(pages), per_image):
+        group = [Image.open(p).convert("RGB") for p in pages[k:k + per_image]]
+        w, h = group[0].size
+        cols = min(columns, len(group))
+        rows = math.ceil(len(group) / cols)
+        gap = 12
+        sheet = Image.new("RGB", (cols * w + (cols - 1) * gap, rows * h + (rows - 1) * gap), "#d9dde3")
+        for i, im in enumerate(group):
+            sheet.paste(im.resize((w, h)), ((i % cols) * (w + gap), (i // cols) * (h + gap)))
+        path = pages[k].with_name(f"{pages[k].stem}_set{k // per_image + 1}.png")
+        sheet.save(path)
+        out.append(path)
+    return out
+
+
 def render(markdown, out_stem, date="", figures=None, seed=1):
     """Write the reply as notebook pages; return the PNG paths, one per page."""
     return Writer(out_stem, date, figures, seed).write(markdown)

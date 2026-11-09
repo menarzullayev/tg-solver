@@ -44,7 +44,8 @@ class PagesOnlyTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         cfg = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
-        cfg.update(data_dir=tmp.name, mirror=[], handwrite=True, my_user_id=ME, pages_only=[GUARDED], send_gap_seconds={})
+        cfg.update(data_dir=tmp.name, mirror=[], handwrite=True, my_user_id=ME, pages_only=[GUARDED], send_gap_seconds={},
+                   combine_pages=False)               # the fake pages are not pictures; tiling is tested apart
         self.svc = Service(cfg)
         self.addCleanup(self.svc.store.db.close)
         self.svc.tg = FakeTg()

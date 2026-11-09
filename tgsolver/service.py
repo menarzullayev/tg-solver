@@ -362,6 +362,9 @@ class Service:
         The tools do not return album ids, so ours are read back from the chat."""
         if not pages:
             raise McpError(f"{chat}: no handwritten pages and rich answers are removed here, nothing sent")
+        if self.cfg.get("combine_pages", True):
+            # every photo of an album counts as a message for flood guards: fewer, tiled pictures
+            pages = handwrite.combine(pages)
         listed = lambda: self.tg.call("list_messages", {"chat_id": chat, "limit": 30}).get("results", [])
         known = {m["id"] for m in listed()}
         for k in range(0, len(pages), 10):
