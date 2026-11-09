@@ -52,7 +52,8 @@ class PageTest(unittest.TestCase):
         self.assertIn(f"1/{total}", written[0])
         self.assertIn(f"2/{total}", written[1])
         self.assertIn("Devorga tiralgan narvon", written[1])           # the title from page 2 on
-        self.assertEqual(sum("09.11.2026" in w for w in written), 1)   # the date only once
+        date = hw.baseline_dots("09.11.2026")                         # MV Boli's dots are drawn low (2026-11-10)
+        self.assertEqual(sum(date in w for w in written), 1)           # the date only once
 
     def test_a_short_answer_has_no_page_number(self):
         written = []

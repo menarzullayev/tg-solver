@@ -15,16 +15,23 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib import font_manager
 
-# Patrick Hand (SIL OFL, assets/fonts) for prose, chosen on 2026-11-04 out of ten fonts on the same
-# page. Its t reads as + in a formula (tg -> +g), so formulas use Segoe Print (chosen on 2026-11-05),
-# a Windows font that is not bundled: without it the formulas fall back to Patrick Hand.
-FONT = Path(__file__).resolve().parent.parent / "assets" / "fonts" / "PatrickHand-Regular.ttf"
-MATH_FONT = Path(r"C:\Windows\Fonts\segoepr.ttf")
-PUNCTUATION = {".", ",", ":", ";", ")", "!", "?"}
-INLINE_MATH_SCALE = 0.88    # Segoe Print runs wider than Patrick Hand at the same size
+# Prose: MV Boli (owner's choice of 2026-11-10 from the prototype page, over Patrick Hand of 2026-11-04).
+# MV Boli has no Cyrillic, so Cyrillic letters come from Comic Sans MS (chosen the same day); Comic Sans
+# lacks қ ғ ҳ, which fall through to DejaVu Sans as before. Formulas stay in Segoe Print (2026-11-05):
+# a handwriting t reads as + in a formula. All three are Windows fonts, not bundled: without them the
+# bundled Patrick Hand (SIL OFL, assets/fonts) is used, as it was until 2026-11-10.
+BUNDLED = Path(__file__).resolve().parent.parent / "assets" / "fonts" / "PatrickHand-Regular.ttf"
+WINDOWS_FONTS = Path(r"C:\Windows\Fonts")
+FONT = WINDOWS_FONTS / "mvboli.ttf"
+CYRILLIC_FONT = WINDOWS_FONTS / "comic.ttf"
+MATH_FONT = WINDOWS_FONTS / "segoepr.ttf"
+PUNCTUATION = {".", ",", ":", ";", ")", "!", "?", "․"}   # ․: the baseline dot MV Boli's "." becomes
+INLINE_MATH_SCALE = 0.88    # Segoe Print runs wider than the prose font at the same size (kept for MV Boli, 2026-11-10)
 INK, RED, GRID, MARGIN = "#1d3f8f", "#c62828", "#a9c8e8", "#e57373"
 SIGNATURE = "@menarzullayev"          # config "page_signature" overrides it; "" draws none
-SIGNATURE_INK, TELEGRAM_BLUE = "#8a94a3", "#2aabee"
+# signature and page numbers: #8a94a3 was 2.98:1 on the paper, below even the 3:1 for large text;
+# #66707d is 4.89:1 (WCAG AA), measured on the prototype page of 2026-11-10
+SIGNATURE_INK, TELEGRAM_BLUE = "#66707d", "#2aabee"
 QUOTE_INK, QUOTE = "#5f6b7a", 13          # the closing note: grey and smaller than the solution
 CELL, W, H = 5.0, 210.0, 297.0               # mm
 LEFT, RIGHT, TOP, BOTTOM = 12.0, 180.0, 10.0, 285.0
@@ -43,7 +50,7 @@ def set_layout(name):
     global W, H, LEFT, RIGHT, TOP, BOTTOM, LAYOUT
     W, H, LEFT, RIGHT, TOP, BOTTOM = LAYOUTS[name]
     LAYOUT = name
-TEXT, MATH, HEAD1, HEAD2 = 17, 16, 23, 20       # pt; Patrick Hand is narrow, so larger than usual
+TEXT, MATH, HEAD1, HEAD2 = 17, 16, 23, 20       # pt; kept at 17 by the owner on 2026-11-10 (prototypes 15-21)
 DPI = 150
 GRAIN = CELL / 2         # line heights are whole multiples of this (mm)
 MIN_LINE = 1.5 * CELL    # height of one ordinary line of text (mm)
@@ -62,15 +69,36 @@ def _setup():
     global _ready
     if _ready:
         return
-    maths_file = MATH_FONT if Path(MATH_FONT).exists() else FONT
-    for f in {FONT, maths_file}:
+    hand_file, cyr_file, maths_file = fonts()
+    for f in {hand_file, cyr_file, maths_file}:
         font_manager.fontManager.addfont(str(f))
-    hand = font_manager.FontProperties(fname=str(FONT)).get_name()
-    maths = font_manager.FontProperties(fname=str(maths_file)).get_name()
+    name = lambda f: font_manager.FontProperties(fname=str(f)).get_name()
+    hand, cyrillic, maths = name(hand_file), name(cyr_file), name(maths_file)
+    # matplotlib takes each glyph from the first family that has it: Latin from the prose font, Cyrillic
+    # from the Cyrillic one, then the formula font, then symbols and DejaVu (қ ғ ҳ, ʻ)
     plt.rcParams.update({"mathtext.fontset": "custom", "mathtext.rm": maths, "mathtext.it": maths,
                          "mathtext.bf": maths, "mathtext.sf": maths, "mathtext.fallback": "stixsans",
-                         "font.family": [hand, maths, "Segoe UI Symbol", "DejaVu Sans"]})   # Patrick Hand has no Cyrillic
+                         "font.family": list(dict.fromkeys([hand, cyrillic, maths, "Segoe UI Symbol", "DejaVu Sans"]))})
     _ready = True
+
+
+DOT_LEADER = "․"     # "one dot leader": a full stop on the baseline, from the next font that has it
+
+
+def baseline_dots(s):
+    """MV Boli draws "." at half the x-height, so "= 1." and "1. Hosilani" read as a multiplication dot
+    (prototype of 2026-11-10). Outside $...$ the full stop becomes U+2024, which MV Boli lacks: the
+    Cyrillic font (Comic Sans MS) draws it on the baseline. Formulas keep "." (Segoe Print draws it low)."""
+    if Path(FONT).name.lower() != "mvboli.ttf" or "." not in s:
+        return s
+    parts = re.split(r"(\$[^$]*\$)", s)
+    return "".join(p if p.startswith("$") else p.replace(".", DOT_LEADER) for p in parts)
+
+
+def fonts():
+    """(prose, Cyrillic, formula) font files; any one missing falls back to the bundled Patrick Hand."""
+    pick = lambda f: f if Path(f).exists() else BUNDLED
+    return pick(FONT), pick(CYRILLIC_FONT), pick(MATH_FONT)
 
 
 # ---------- TeX that mathtext does not know ----------
@@ -227,7 +255,7 @@ class Page:
             self.ax.axhline(y, color=GRID, lw=0.45, zorder=0)
         self.ax.axvline(RIGHT + 3, color=MARGIN, lw=1.1, zorder=1)
         if date:
-            self.ax.text(RIGHT - 1, TOP - 2, date, fontsize=16, color=INK, ha="right", va="baseline")
+            self.ax.text(RIGHT - 1, TOP - 2, baseline_dots(date), fontsize=16, color=INK, ha="right", va="baseline")
         if SIGNATURE:
             self.signature(SIGNATURE)
         self.renderer = self.fig.canvas.get_renderer()
@@ -262,6 +290,7 @@ class Text:
     mark = False                                 # a key result: drawn over a green marker stroke
 
     def __init__(self, page, s, size, colour=INK):
+        s = baseline_dots(s)
         self.s, self.size, self.colour = s, size, colour
         try:
             self.w, self.h = page.measure(s, size)

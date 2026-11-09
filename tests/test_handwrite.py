@@ -1,6 +1,7 @@
 """Replies as handwritten notebook pages (prototype of 2026-11-04)."""
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 from tgsolver import handwrite as hw
@@ -236,3 +237,95 @@ class BraceTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             handwrite.render(r"$$A=9+99+\ldots+\underbrace{99\ldots9}_{10\mathrm{\ ta}}$$", Path(d) / "p")
         self.assertEqual(handwrite.FALLBACKS[known:], [])
+
+
+class FontChoiceTest(unittest.TestCase):
+    """Owner's choice of 2026-11-10 (prototype page): MV Boli for Latin prose, Comic Sans MS for Cyrillic,
+    Segoe Print for formulas; the bundled Patrick Hand only when a Windows font is missing."""
+
+    def setUp(self):
+        self.addCleanup(setattr, hw, "_ready", False)
+        hw._ready = False
+
+    def test_the_chosen_fonts_are_used_in_this_order(self):
+        if not all(p.exists() for p in (hw.FONT, hw.CYRILLIC_FONT, hw.MATH_FONT)):
+            self.skipTest("Windows fonts not installed")
+        self.assertEqual([p.name.lower() for p in hw.fonts()], ["mvboli.ttf", "comic.ttf", "segoepr.ttf"])
+        hw._setup()
+        family = hw.plt.rcParams["font.family"]
+        self.assertEqual(family[:3], ["MV Boli", "Comic Sans MS", "Segoe Print"])
+
+    def test_cyrillic_comes_from_comic_sans_because_mv_boli_has_none(self):
+        from fontTools.ttLib import TTFont
+        if not hw.FONT.exists() or not hw.CYRILLIC_FONT.exists():
+            self.skipTest("Windows fonts not installed")
+        mv = TTFont(str(hw.FONT))["cmap"].getBestCmap()
+        comic = TTFont(str(hw.CYRILLIC_FONT))["cmap"].getBestCmap()
+        self.assertNotIn(ord("ж"), mv)                 # so the second family is what draws Cyrillic
+        self.assertTrue(all(ord(c) in comic for c in "жўЎшчЁ"))
+
+    def test_a_missing_font_falls_back_to_the_bundled_one(self):
+        with unittest.mock.patch.object(hw, "FONT", Path("Z:/none/mvboli.ttf")), \
+             unittest.mock.patch.object(hw, "CYRILLIC_FONT", Path("Z:/none/comic.ttf")):
+            prose, cyr, _ = hw.fonts()
+        self.assertEqual((prose, cyr), (hw.BUNDLED, hw.BUNDLED))
+        self.assertTrue(hw.BUNDLED.exists())
+
+    def test_a_cyrillic_page_draws_without_raw_latex(self):
+        hw.FALLBACKS.clear()
+        md = "# Ҳосила\n\n**Шарт.** $f(x)=x^2$ функциянинг ҳосиласини топинг. Ўзгармас қолади.\n\n## Жавоб\n\n$f'(x)=2x$"
+        with tempfile.TemporaryDirectory() as d:
+            pages = hw.render(md, Path(d) / "c")
+            self.assertEqual(len(pages), 1)
+        self.assertEqual(hw.FALLBACKS, [])
+
+
+class SignatureContrastTest(unittest.TestCase):
+    """The signature and page numbers were #8a94a3, 2.98:1 on the paper (prototype page, 2026-11-10)."""
+
+    @staticmethod
+    def ratio(a, b):
+        def lum(h):
+            c = [int(h.lstrip("#")[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+            c = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
+            return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+        hi, lo = sorted((lum(a), lum(b)), reverse=True)
+        return (hi + 0.05) / (lo + 0.05)
+
+    def test_signature_grey_meets_wcag_aa(self):
+        self.assertGreaterEqual(self.ratio(hw.SIGNATURE_INK, "#fdfcf6"), 4.5)
+
+    def test_the_check_rejects_the_old_grey(self):
+        self.assertLess(self.ratio("#8a94a3", "#fdfcf6"), 3.0)
+
+
+class BaselineDotTest(unittest.TestCase):
+    """MV Boli draws "." at half the x-height: "= 1." read as "= 1·" (prototype of 2026-11-10)."""
+
+    def test_prose_dots_move_to_the_baseline_and_formulas_keep_theirs(self):
+        with unittest.mock.patch.object(hw, "FONT", Path(r"C:\Windows\Fonts\mvboli.ttf")):
+            out = hw.baseline_dots("Demak, $f(x)=1.5$. 1. Hosilani 10.11.2026")
+        self.assertEqual(out, "Demak, $f(x)=1.5$\u2024 1\u2024 Hosilani 10\u202411\u20242026")
+        self.assertNotIn(".", out.replace("$f(x)=1.5$", ""))
+
+    def test_other_fonts_keep_the_full_stop(self):
+        with unittest.mock.patch.object(hw, "FONT", hw.BUNDLED):
+            self.assertEqual(hw.baseline_dots("1. Hosilani."), "1. Hosilani.")
+
+    def test_the_dot_leader_comes_from_a_font_that_draws_it_low(self):
+        from fontTools.ttLib import TTFont
+        from fontTools.pens.boundsPen import BoundsPen
+        if not hw.FONT.exists() or not hw.CYRILLIC_FONT.exists():
+            self.skipTest("Windows fonts not installed")
+        self.assertNotIn(0x2024, TTFont(str(hw.FONT))["cmap"].getBestCmap())      # so MV Boli never draws it
+        t = TTFont(str(hw.CYRILLIC_FONT))
+        gs = t.getGlyphSet()
+        pen = BoundsPen(gs)
+        gs[t["cmap"].getBestCmap()[0x2024]].draw(pen)
+        self.assertLess(pen.bounds[3], 300)                                        # top of the dot near the baseline
+
+
+class BaselineDotSpacingTest(unittest.TestCase):
+    def test_a_lone_baseline_dot_sticks_to_the_word_before_it(self):
+        # "$x=1$ ." drew a gap before the dot once "." became U+2024 (2026-11-10)
+        self.assertIn(hw.DOT_LEADER, hw.PUNCTUATION)
