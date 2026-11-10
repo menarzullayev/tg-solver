@@ -100,6 +100,7 @@ These settings live in `~/.tg-solver/runtime.json`; `config.json` only seeds the
 | `settle_seconds` | Quiet time after a sender's last message before the batch is processed |
 | `keep_pages_hours`, `keep_media_hours` | How long rendered notebook pages and the photo cache stay on disk (24 h); older files are deleted hourly |
 | `reactions` | A task in a live group gets a reaction while it is solved (👀, ✍, 🤔 or 👍, the first the group allows) and 👍 (or 👌, 💯, 🔥) once the answer is posted; any other ending takes it off. Needs the fork's `get_available_reactions` tool |
+| `dm_group_context_hours` | A question in a private chat also sees the same person's task answered in a group in the last N hours (24): the answer text and the task photo go into the prompts, and a new answer must not contradict it |
 | `events`, `full_sweep_seconds` | Read only the chats that had a new message (`wait_for_events` of the newer telegram-mcp); every chat is still read on start, after a server restart or event gap, after an error and every `full_sweep_seconds`. Without event tools on the server the service polls every chat every `poll_seconds` |
 | `models`, `timeouts` | Model alias and time limit per stage |
 | `handwrite` | Put handwritten notebook pages at the top of each answer |

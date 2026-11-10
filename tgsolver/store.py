@@ -162,6 +162,25 @@ class Store:
                 out.append(r["text"])
         return out
 
+    def group_answers_for(self, sender_id, since, limit=2):
+        """The answers still posted in a group to this person's own tasks since `since`, newest first:
+        [(group chat, task message id, answer text, posted at)]. A private-chat question such as "is it
+        (20+16)/10000?" is usually about the task just answered in a group (owner decision of 2026-11-10,
+        8860264905: the service asked her to send the task again instead)."""
+        rows = self.db.execute(
+            "SELECT s.origin_chat, s.target_id, s.text, s.created FROM sent s JOIN messages m "
+            "ON m.chat = s.origin_chat AND m.id = s.target_id "
+            "WHERE s.kind = 'reply' AND s.chat = s.origin_chat AND s.deleted = 0 AND s.msg_id = s.first_id "
+            "AND m.sender_id = ? AND s.created >= ? AND s.text IS NOT NULL AND s.text != '' "
+            "ORDER BY s.created DESC", (sender_id, since)).fetchall()
+        out, seen = [], set()
+        for r in rows:
+            if r["origin_chat"].lstrip("-").isdigit() or (r["origin_chat"], r["target_id"]) in seen:
+                continue                     # a private chat is not a group; one task once
+            seen.add((r["origin_chat"], r["target_id"]))
+            out.append((r["origin_chat"], r["target_id"], r["text"], r["created"]))
+        return out[:limit]
+
     def mark_deleted(self, chat, msg_id):
         self.db.execute("UPDATE sent SET deleted=1 WHERE chat=? AND msg_id=?", (chat, msg_id))
         self.db.commit()

@@ -703,6 +703,34 @@ class Service:
             log.warning("could not report failure of %s: %s", key, e)
 
     # ---------- one request ----------
+    def group_task_context(self, chat, sender_id, paths, trace):
+        """For a private chat: the person's task answered in a group in the last `dm_group_context_hours`
+        (24), as text for the prompts, its photo appended to `paths` when there is room, and the answer
+        texts for the contradiction check. ("", []) for a group or when there is none."""
+        if not str(chat).isdigit() or chat in self.rt.chats:
+            return "", []
+        hours = self.cfg.get("dm_group_context_hours", 24)
+        found = self.store.group_answers_for(sender_id, time.time() - hours * 3600)
+        if not found:
+            return "", []
+        parts = []
+        for group, task_id, text, posted in found:
+            photo = ""
+            if len(paths) < self.cfg["max_images"]:
+                try:
+                    paths.append(self.download(group, task_id))
+                    photo = f" Its photo is image {len(paths)}."
+                except Exception:              # removed from the group, or no picture: the text still helps
+                    pass
+            when = datetime.fromtimestamp(posted).strftime("%Y-%m-%d %H:%M")
+            parts.append(f"<group_task chat=\"{group}\" message=\"{task_id}\" answered=\"{when}\">{photo}\n"
+                         f"<group_answer>\n{text[:6000]}\n</group_answer>\n</group_task>")
+        trace["group_tasks"] = [[g, t] for g, t, _, _ in found]
+        block = ("\n\nThis person also posted a task in a group, and the group owner's account answered it there. "
+                 "A question in this private chat that brings no task of its own is most likely about that task: "
+                 "answer it from there and do not ask the person to send the task again.\n" + "\n".join(parts))
+        return block, [text for _, _, text, _ in found]
+
     def chat_text(self, context, batch, images):
         # our question about a task leaves it open: the person's reply must still be taken up
         questions = self.store.question_ids(context[0]["chat"]) if context else set()
@@ -814,9 +842,10 @@ class Service:
                 return done("deleted", f"photos removed from the group before download: {gone}")
             log.info("%s/%s: photos already removed from the group, solving without them: %s", chat, ids, gone)
         paths = [p for _, p in images]
-        chat_text = self.chat_text(context, batch, images)
+        group_block, group_answers = self.group_task_context(chat, sender_id, paths, trace)
+        chat_text = self.chat_text(context, batch, images) + group_block
         # answers already posted about the same photos or messages: a new reply must not contradict them
-        earlier = self.store.replies_about(chat, [i for i, _ in images] + ids + thread)
+        earlier = self.store.replies_about(chat, [i for i, _ in images] + ids + thread) + group_answers
         earlier_text = ("\n\nAnswers the group owner's account already posted about this same material:"
                         + "".join(f"\n<earlier_answer>\n{t[:6000]}\n</earlier_answer>" for t in earlier[-3:])
                         if earlier else "")
@@ -830,7 +859,7 @@ class Service:
         if paths and not forced and not any(is_image(r["media"]) for r in batch):
             # text alone: most of it is chatter, so the author's earlier photos are sent only if needed
             first = ask("triage_text", models["triage"], prompt("triage") + FIRST_LOOK_NOTE,
-                        f"{self.chat_text(context, batch, [])}\n\nNEW message ids: {ids}",
+                        f"{self.chat_text(context, batch, [])}{group_block}\n\nNEW message ids: {ids}",
                         FIRST_LOOK_SCHEMA, (), timeouts["triage"])
             if first["kind"] != "needs_image":
                 triage = first
