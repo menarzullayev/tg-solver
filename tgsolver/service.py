@@ -726,9 +726,12 @@ class Service:
             parts.append(f"<group_task chat=\"{group}\" message=\"{task_id}\" answered=\"{when}\">{photo}\n"
                          f"<group_answer>\n{text[:6000]}\n</group_answer>\n</group_task>")
         trace["group_tasks"] = [[g, t] for g, t, _, _ in found]
+        # first wording (2026-11-11 replay of 8860264905/1789022): "a question that brings no task of its own"
+        # made triage call her question chatter and ignore it, so it now says plainly that it is a task
         block = ("\n\nThis person also posted a task in a group, and the group owner's account answered it there. "
-                 "A question in this private chat that brings no task of its own is most likely about that task: "
-                 "answer it from there and do not ask the person to send the task again.\n" + "\n".join(parts))
+                 "A question in this private chat about that task (a step, a number, \"is it X?\") IS a task to "
+                 "answer, not chatter: solve it with the group task and its answer below as the material, and do "
+                 "not ask the person to send the task again.\n" + "\n".join(parts))
         return block, [text for _, _, text, _ in found]
 
     def chat_text(self, context, batch, images):
