@@ -14,14 +14,14 @@ from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from . import arith, bio, chem, control, dms, figure, handwrite, housekeeping, llm, mirror, reactions, recent, stats
+from . import arith, bio, chem, control, dms, watch, figure, handwrite, housekeeping, llm, mirror, reactions, recent, stats
 from .plaintext import plain
 from .disclosure import NOTES, language_of, with_note, with_warnings
 import re
 
 from .lint import lint, lint_reply, place_figure, place_figures, split_message
 from .mcp_client import McpClient, McpError
-from .store import Store, parse_sender
+from .store import Store, parse_sender, sender_of
 
 ROOT = Path(__file__).resolve().parent.parent
 log = logging.getLogger("tgsolver")
@@ -151,6 +151,11 @@ class Service:
         self.reactions = reactions.Reactions(lambda tool, args: self.tg.call(tool, args),
                                              enabled=cfg.get("reactions", True))
         self.reacting = {}             # (chat, last id of the batch) -> message carrying our reaction
+        # 2026-11-10: read only the chats that had a new message (wait_for_events); polls when the
+        # server has no event tools. config "events": false polls every chat as before
+        self.watch = watch.Watcher(lambda tool, args, timeout=120: self.tg.call(tool, args, timeout=timeout),
+                                   wait_seconds=cfg.get("poll_seconds", 15),
+                                   full_sweep_seconds=cfg.get("full_sweep_seconds", 300))
         self.deleted = set()
         self.last_send = {}
         self.fmt = prompt("format") + "\n" + prompt("figure")
@@ -448,7 +453,11 @@ class Service:
         except Exception as e:                  # a failed scan must never stop the groups
             log.warning("private chats not scanned: %s", e)
             private = list(self.dms.active)
-        for chat in [*self.rt.chats, self.me, *private]:
+        chats = [*self.rt.chats, self.me, *private]
+        due = set(self.watch.due(chats, my_id)) if self.events_on() else set(chats)
+        for chat in chats:
+            if chat not in due:
+                continue
             mine = chat == self.me                  # Saved Messages: only commands matter there
             dm = chat in private                    # a student's private chat (owner decision of 2026-11-09)
             scope = control.ME_COMMANDS if mine else set() if dm else control.GROUP_COMMANDS
@@ -462,7 +471,7 @@ class Service:
                 if dm:
                     # a private chat keeps only what looks like a problem; the owner's own messages keep
                     # no text, only their time (the half-hour rule); the rest is not stored at all
-                    sid, _ = parse_sender(m.get("sender", ""))
+                    sid, _ = sender_of(m)
                     if sid == my_id:
                         m = dict(m, text="", media=None)
                     elif not dms.looks_like_a_task(m.get("text"), m.get("media")):
@@ -473,11 +482,11 @@ class Service:
                 if (last is None and not fresh) or (last is not None and m["id"] > last and added
                                                     and message_ts(m) < added):
                     # first run, or written before the group was added: context only, never answered
-                    sid, _ = parse_sender(m.get("sender", ""))
+                    sid, _ = sender_of(m)
                     self.store.add(chat, m, my_id, status="me" if sid == my_id or mine else "done")
                 elif last is None or m["id"] > last:
                     # only the owner's own account can give a command, and each kind only in its place
-                    sid, _ = parse_sender(m.get("sender", ""))
+                    sid, _ = sender_of(m)
                     parsed = control.parse_command(m.get("text"))
                     is_cmd = sid in self.owners and parsed is not None and parsed[0] in scope
                     # a bot's post is kept as context but never reaches the model: group bots greet
@@ -493,6 +502,9 @@ class Service:
                     if self.store.add(chat, m, my_id, status=status):
                         log.info("new %s/%s from %s%s", chat, m["id"], m.get("sender"),
                                  " (command)" if is_cmd else " (small talk)" if chatter else "")
+
+    def events_on(self):
+        return self.cfg.get("events", True) and self.watch.enabled
 
     def cycle(self):
         self.poll()
@@ -1006,7 +1018,7 @@ class Service:
         my_id = self.cfg["my_user_id"]
         msgs = sorted(self.fetch(chat, 200), key=lambda m: m["id"])
         for m in msgs:
-            sid, _ = parse_sender(m.get("sender", ""))
+            sid, _ = sender_of(m)
             self.store.add(chat, m, my_id, status="me" if sid == my_id else "done")
         rows = self.store.db.execute(
             f"SELECT * FROM messages WHERE chat=? AND id IN ({','.join('?' * len(ids))}) ORDER BY id",
@@ -1085,20 +1097,26 @@ def main():
         mirror.start(cfg, svc.data, svc.data / "state.db")   # its own thread and connections
     pruner = housekeeping.Pruner(svc.data, cfg)
     while True:
+        failed = False
         try:
             svc.cycle()
         except McpError as e:
             log.warning("telegram connection: %s", e)
             svc.tg.close()
+            failed = True
         except Exception:
             log.exception("cycle failed")
+            failed = True
         try:
             pruner.tick()                  # between polls, so no running job loses a file it reads
         except Exception:
             log.exception("housekeeping failed")
         if args.once:
             break
-        time.sleep(cfg["poll_seconds"])
+        # in event mode the next cycle's wait_for_events is the pause; after a failure always wait, or a
+        # broken connection would turn the loop into a stream of requests
+        if failed or not svc.events_on():
+            time.sleep(cfg["poll_seconds"])
 
 
 if __name__ == "__main__":

@@ -32,6 +32,18 @@ def parse_sender(sender: str):
     return int(m.group(1)), sender[:m.start()].strip()
 
 
+def sender_of(message: dict):
+    """(sender id, display name) of a message from the Telegram server. Newer chigwell/telegram-mcp sends
+    the id in its own "sender_id" field and only the name in "sender"; the older one writes
+    "Name (@user) [id=123]". Both are read, the separate field first (2026-11-10)."""
+    sid, name = parse_sender(message.get("sender", ""))
+    raw = message.get("sender_id")
+    try:
+        return (int(raw) if raw is not None and str(raw).lstrip("-").isdigit() else sid), name
+    except (TypeError, ValueError):
+        return sid, name
+
+
 class Store:
     def __init__(self, path):
         self.db = sqlite3.connect(path)
@@ -56,7 +68,7 @@ class Store:
 
     def add(self, chat, raw: dict, my_id: int, status=None):
         """Insert one message from list_messages; returns True if it was new."""
-        sid, name = parse_sender(raw.get("sender", ""))
+        sid, name = sender_of(raw)
         if status is None:
             status = "me" if sid == my_id else "new"
         text = raw.get("text") or ""

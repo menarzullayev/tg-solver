@@ -16,7 +16,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .mcp_client import McpClient, McpError
-from .store import parse_sender
+from .store import sender_of
 
 log = logging.getLogger("tg-solver.mirror")
 
@@ -135,7 +135,7 @@ class Mirror:
         for m in msgs:
             if last is not None and m["id"] <= last:
                 continue
-            sid, _ = parse_sender(m.get("sender", ""))
+            sid, _ = sender_of(m)
             wanted = last is not None and sid == user and DOWNLOADABLE.match(m.get("media") or "")
             self.remember(server, chat, m, "todo" if wanted else "history" if last is None else "skip")
         if last is None:
