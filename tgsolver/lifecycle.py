@@ -32,9 +32,24 @@ def _when(ts):
     return datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M:%S") if ts else "?"
 
 
+def boot_time():
+    """When the computer last started (epoch seconds), or None. A run that began before it was ended by
+    the restart (measured 2026-11-10: the 17:26 and 18:15 "kills" were a power loss and Windows Update)."""
+    try:
+        if os.name == "nt":
+            import ctypes
+            k32 = ctypes.WinDLL("kernel32")
+            k32.GetTickCount64.restype = ctypes.c_ulonglong
+            return time.time() - k32.GetTickCount64() / 1000.0
+        return time.time() - time.clock_gettime(time.CLOCK_BOOTTIME)
+    except Exception:
+        return None
+
+
 class Lifecycle:
-    def __init__(self, data_dir, clock=time.time, pid=None):
+    def __init__(self, data_dir, clock=time.time, pid=None, booted=boot_time):
         self.data_dir = data_dir
+        self.booted = booted
         self.run_file = data_dir / "run.json"
         self.stop_file = data_dir / "stop.request"
         self.crash_file = data_dir / "crash.log"
@@ -69,6 +84,12 @@ class Lifecycle:
             line = (f"previous run pid={prev.get('pid')} was stopped by {stop.get('by', 'stop.ps1')} "
                     f"at {_when(stop.get('at'))}")
             log.info(line)
+            return line
+        boot = self.booted()
+        if boot and prev.get("started") and boot > float(prev["started"]):
+            line = (f"previous run pid={prev.get('pid')} (last alive {_when(prev.get('alive'))}) ended with the "
+                    f"computer: it started again at {_when(boot)}")
+            log.warning(line)
             return line
         crash = self._crash_tail(since=prev.get("started"))
         line = (f"previous run pid={prev.get('pid')} (started {_when(prev.get('started'))}, last alive "

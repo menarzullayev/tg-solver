@@ -19,8 +19,8 @@ def records(caplog):
     return lambda: [r.getMessage() for r in caplog.records]
 
 
-def run(tmp_path, pid, t=1000.0):
-    return Lifecycle(tmp_path, clock=lambda: t, pid=pid)
+def run(tmp_path, pid, t=1000.0, booted=0.0):
+    return Lifecycle(tmp_path, clock=lambda: t, pid=pid, booted=lambda: booted)
 
 
 def test_a_killed_run_is_reported_at_the_next_start(tmp_path, records):
@@ -103,3 +103,24 @@ def test_a_real_process_that_exits_normally_cleans_up(tmp_path):
             ).format(root=str(ROOT), d=str(tmp_path))
     subprocess.run([sys.executable, "-c", code], check=True, timeout=30)
     assert not (tmp_path / "run.json").exists()            # NEGATIVE: atexit removed it
+
+
+def test_a_computer_restart_is_named_as_such(tmp_path, records):
+    run(tmp_path, pid=11, t=1000.0).begin()
+    run(tmp_path, pid=22, t=5000.0, booted=4000.0).begin()     # the computer started after run 11 began
+    msgs = records()
+    assert any("pid=11" in m and "ended with the computer" in m for m in msgs), msgs
+    assert not any("killed from outside" in m for m in msgs)
+
+
+def test_a_kill_after_the_boot_is_not_blamed_on_a_restart(tmp_path, records):
+    run(tmp_path, pid=11, t=5000.0).begin()
+    run(tmp_path, pid=22, t=6000.0, booted=4000.0).begin()     # NEGATIVE: booted before run 11 began
+    assert any("pid=11" in m and "killed from outside" in m for m in records())
+
+
+def test_boot_time_is_in_the_past():
+    import time
+    from tgsolver.lifecycle import boot_time
+    b = boot_time()
+    assert b is not None and 0 < time.time() - b < 400 * 86400
