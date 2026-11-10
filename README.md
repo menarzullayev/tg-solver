@@ -127,6 +127,9 @@ failed copy is retried up to 3 times. Copies stay in `~/.tg-solver/mirror/<serve
 
 ## Data (`~/.tg-solver`)
 
+`run.json`, `stop.request`, `crash.log` (how the last run ended: a start after a kill or crash logs
+`previous run pid=N ... ended without stopping`, after `stop.ps1` `was stopped by stop.ps1`; a normal
+exit or a signal logs `stopping: <reason>`; `tgsolver/lifecycle.py`),
 `state.db` (messages and jobs), `service.log`, `jobs/<chat>_<id>.json` (full trace of each
 request: triage, reading of the task, verdict, message), `media/` (downloaded photos; they
 must live under the home folder, the only root the Telegram server may write to).

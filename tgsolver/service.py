@@ -14,7 +14,7 @@ from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from . import arith, bio, chem, control, dms, watch, figure, handwrite, housekeeping, llm, mirror, reactions, recent, stats
+from . import arith, bio, chem, control, dms, watch, figure, handwrite, housekeeping, lifecycle, llm, mirror, reactions, recent, stats
 from .plaintext import plain
 from .disclosure import NOTES, language_of, with_note, with_warnings
 import re
@@ -1092,6 +1092,9 @@ def main():
     if args.replay:
         return svc.replay(args.replay[0], [int(i) for i in args.replay[1:]])
     lock = single_instance(svc.data)  # noqa: F841 - held for the life of the process
+    life = lifecycle.Lifecycle(svc.data)
+    life.begin()                       # reports how the previous run ended
+    life.install()
     log.info("started: chats=%s live=%s", list(svc.rt.chats), svc.rt.live)   # runtime list, not config's seed
     if not args.once:
         mirror.start(cfg, svc.data, svc.data / "state.db")   # its own thread and connections
@@ -1111,7 +1114,9 @@ def main():
             pruner.tick()                  # between polls, so no running job loses a file it reads
         except Exception:
             log.exception("housekeeping failed")
+        life.heartbeat()
         if args.once:
+            life.end("--once done")
             break
         # in event mode the next cycle's wait_for_events is the pause; after a failure always wait, or a
         # broken connection would turn the loop into a stream of requests
