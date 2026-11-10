@@ -155,6 +155,16 @@ def _shown(expr):
     return (len(expr.split(".")[1]) if "." in expr else 0) if re.fullmatch(r"\s*-?\d+(?:\.\d+)?\s*", expr) else None
 
 
+def _written(shown, side):
+    """Decimal places of a side that is one written number, with or without a percent sign."""
+    if shown is not None:
+        return shown
+    if BASED.search(side) or not PERCENT.search(side):
+        return None
+    bare = expression(side, percent=False)
+    return _shown(bare) if bare is not None else None
+
+
 def check(message):
     """Problems found: one text per equality whose number sides disagree; empty when all agree."""
     problems = []
@@ -192,7 +202,9 @@ def _compare(left, right, keep, pct, alone=True):
     a, b = evaluate(ea), evaluate(eb)
     if a is None or b is None:
         return None
-    shown = [d for d in (sa, sb) if d is not None]
+    # the precision a side was written with: "3{,}6\%" read as 3.6*0.01 is still one decimal, scaled
+    # below; without this, a rounded percentage (1,969/54,406 = 3,6%) was reported as wrong (2026-11-10)
+    shown = [d for d in (_written(s, side) for s, side in ((sa, left), (sb, right))) if d is not None]
     scale = 0.01 if keep and any(pct) else 1.0
     tol = (0.5 * 10 ** -min(shown) * scale if shown else 0.0) + _spread(ea) + _spread(eb)
     tol += 1e-9 * max(1.0, abs(a), abs(b))

@@ -69,5 +69,21 @@ class ChargaffTest(unittest.TestCase):
         self.assertEqual(bio.check("i-RNK da A = 20% va S = 10%."), [])
 
 
+class RoundedPercentages(unittest.TestCase):
+    """A percentage rounded to the written decimals holds (8761962637/1788935, 2026-11-10: a right answer
+    was sent with a false calc warning)."""
+
+    def test_rounded_percent_of_a_fraction_holds(self):
+        for s in (r"$$\omega(\mathrm{BaCl_2})=\frac{1{,}969}{54{,}406}=3{,}6\%$$",
+                  r"$$\omega(\mathrm{HCl})=\frac{0{,}186}{54{,}406}=0{,}34\%$$",
+                  r"$$\frac{1,969}{54,406}=3,6\%$$"):
+            self.assertEqual(arith.check(s), [], s)
+
+    def test_a_wrong_percentage_is_still_caught(self):
+        # NEGATIVE: the looser reading must not let a wrong digit or a missing x100 through
+        self.assertNotEqual(arith.check(r"$$\frac{1{,}969}{54{,}406}=3{,}7\%$$"), [])
+        self.assertNotEqual(arith.check(r"$$\frac{1{,}969}{54{,}406}=36\%$$"), [])
+
+
 if __name__ == "__main__":
     unittest.main()
