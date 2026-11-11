@@ -183,11 +183,32 @@ def check(message):
                 # a percent sign on one side only is either a label ("20+2=22\%") or a conversion
                 # ("80:160=50\%"): the equality stands if either reading holds
                 readings = [True] if pct[0] == pct[1] else [False, True]
+                if _degrees_hold(left, right):
+                    continue
                 verdicts = [_compare(left, right, keep, pct, alone=len(sides) == 2) for keep in readings]
                 if None in verdicts or not all(verdicts):
                     continue
                 problems.append(verdicts[0])
     return problems
+
+
+DEGREE = {"°", "circ"}                    # unit() drops the backslash of \circ
+
+
+def _degrees_hold(left, right):
+    """True when only one side is in degrees and the pair agrees once those degrees are read as radians:
+    "\\frac{\\pi}{9} = 20°" was reported as 0.349 ≠ 20 on a right answer (Milliy_Sertifikat_BMBA 1015531,
+    2026-11-11). Degrees on both sides ("180°-60°-50°=70°") need no conversion and are compared as before."""
+    deg = [unit(s) in DEGREE for s in (left, right)]
+    if deg[0] == deg[1]:
+        return False
+    conv = [UNIT.sub("", s.strip()).rstrip("^ ") + "\\cdot\\frac{\\pi}{180}" if d else s for s, d in zip((left, right), deg)]
+    a, b = value(conv[0]), value(conv[1])
+    if a is None or b is None:
+        return False
+    shown = _shown(expression(UNIT.sub("", (left if deg[0] else right).strip()).rstrip("^ ")) or "")
+    tol = (0.5 * 10 ** -shown * math.pi / 180 if shown is not None else 0.0) + 1e-9 * max(1.0, abs(a), abs(b))
+    return abs(a - b) <= tol * 1.0001
 
 
 def _compare(left, right, keep, pct, alone=True):

@@ -85,5 +85,20 @@ class RoundedPercentages(unittest.TestCase):
         self.assertNotEqual(arith.check(r"$$\frac{1{,}969}{54{,}406}=36\%$$"), [])
 
 
+class DegreesAndRadians(unittest.TestCase):
+    """Radians on one side, degrees on the other (Milliy_Sertifikat_BMBA 1015531, 2026-11-11: a right
+    answer went out with a false calc warning for pi/9 = 20 degrees)."""
+
+    def test_a_conversion_holds(self):
+        for s in (r"$$\frac{\pi}{9} = 20°$$", r"$$\frac{2\pi}{3} = 120^\circ$$", r"$$x=\frac{\pi}{4}=45°$$",
+                  r"$$0{,}35 = 20°$$"):
+            self.assertEqual(arith.check(s), [], s)
+
+    def test_a_wrong_conversion_is_still_caught(self):
+        # NEGATIVE: the degree reading must not let a wrong angle through, nor a radian value with no degree sign
+        self.assertNotEqual(arith.check(r"$$\frac{\pi}{9} = 30°$$"), [])
+        self.assertNotEqual(arith.check(r"$$\frac{\pi}{9} = 20$$"), [])
+
+
 if __name__ == "__main__":
     unittest.main()
