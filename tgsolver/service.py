@@ -810,6 +810,18 @@ class Service:
             if self.store.answered_by_me(chat, ids):
                 return done("skipped_answered")
 
+        # an answer to our question is the missing part of the task we asked about: solve that task with it
+        asked = self.store.question_request(chat, [r["reply_to"] for r in batch])
+        if asked:
+            question_id, request_ids, task_id = asked
+            have = {r["id"] for r in batch}
+            batch = sorted([*self.store.rows(chat, [i for i in request_ids if i not in have]), *batch],
+                           key=lambda r: r["id"])
+            target_id = target_id or task_id
+            ids = [r["id"] for r in batch]          # done() reads ids when it runs, so it sees the whole request
+            trace.update(ids=ids, answers_question={"question": question_id, "task": task_id})
+            log.info("%s/%s: answers our question %s about %s", chat, ids, question_id, task_id)
+
         context = self.store.context(chat, min(ids), cfg["context_messages"])
         recent = max(r["ts"] for r in batch) - cfg["context_image_minutes"] * 60
         photo_rows = [r for r in context if r["sender_id"] == sender_id and is_image(r["media"])
@@ -871,7 +883,7 @@ class Service:
                          f"{chat_text}\n\nNEW message ids: {ids}", TRIAGE_SCHEMA, paths, timeouts["triage"])
         trace["triage"] = triage
         if triage["kind"] == "none":
-            if not forced:
+            if not forced and not asked:
                 return done("ignored", triage["reason"])
             triage["kind"] = "task"
         target = target_id or (triage["reply_to_id"] if triage["reply_to_id"] in ids else ids[0])

@@ -110,6 +110,22 @@ class Store:
         return self.db.execute("SELECT * FROM sent WHERE chat=? AND first_id=? AND kind=? AND deleted=0 ORDER BY msg_id",
                                (chat, row["first_id"], kind)).fetchall()
 
+    def question_request(self, chat, replied):
+        """The request one of our questions asked about, when `replied` holds that question's id:
+        (question id, [request message ids], task id), else None. The person's answer to our question
+        is the missing part of that task (icc_kimyo_guruh 2649822, 2026-11-11: the answer was read on its
+        own, judged "not a task" and the task was never solved)."""
+        want = [int(i) for i in replied if i]
+        if not want:
+            return None
+        row = self.db.execute(
+            f"SELECT msg_id, target_id, batch_ids FROM sent WHERE chat=? AND kind='question' AND msg_id IN "
+            f"({','.join('?' * len(want))}) ORDER BY created DESC LIMIT 1", (chat, *want)).fetchone()
+        if row is None:
+            return None
+        asked = [int(i) for i in (row["batch_ids"] or "").split(",") if i.strip().isdigit()]
+        return row["msg_id"], sorted({row["target_id"], *asked} - {None}), row["target_id"]
+
     def question_ids(self, chat):
         """Our messages that only asked for a missing part of a task."""
         return {r[0] for r in self.db.execute("SELECT msg_id FROM sent WHERE chat=? AND kind='question'", (chat,))}

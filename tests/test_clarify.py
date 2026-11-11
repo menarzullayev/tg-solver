@@ -151,5 +151,52 @@ class StillOpenTest(Base):
         self.assertFalse(self.svc.store.answered_by_me(GROUP, [11]))
 
 
+class AnswerToOurQuestionTest(Base):
+    """icc_kimyo_guruh 2649822 (2026-11-11): we asked which tail is a plant; her answer was triaged on its
+    own as "not a task" and the task was never solved."""
+
+    def setUp(self):
+        super().setUp()
+        self.seen = []
+
+    def ask_then_answer(self, reply_to=12, kind="question"):
+        self.add(11, media="photo")
+        self.svc.store.add(GROUP, {"id": 12, "sender": f"Me [id={ME}]", "date": datetime.now(timezone.utc).isoformat(),
+                                   "text": QUESTION, "reply_to": 11}, ME)
+        self.svc.store.record_sent(GROUP, [12], kind, GROUP, 11, [11], QUESTION)
+        self.add(13, text="Sigirquyruq o'simlik", reply_to=reply_to)
+        self.kind = "none"                                   # triage reads the answer alone as no task
+
+        def run(model, system, user, schema, images=(), timeout=0):
+            self.seen.append((schema, user))
+            if schema is TRIAGE_SCHEMA or "kind" in schema.get("properties", {}):    # triage or its first look
+                return {"kind": self.kind, "reason": "an answer to a question", "reply_to_id": 13, "summary": "s"}
+            if schema is not SOLVE_SCHEMA:                      # the checker
+                return {"verdict": "correct", "independent_answer": "42", "issues": "", "figure_ok": True,
+                        "bad_figures": [], "statement_matches": True, "contradicts_earlier": False, "issue_kind": "none"}
+            return {"status": "solved", "problem_statement": "p", "final_answer": "42", "message": "**Shart.** p\n\nJavob 42",
+                    "confidence": 0.1, "figures": [], "reading_changed": False, "question": ""}
+
+        with mock.patch.object(service.llm, "run", run), mock.patch.object(self.svc, "download", lambda c, i: "x.jpg"):
+            self.svc.process(self.svc.store.rows(GROUP, [13]))
+        return json.loads((Path(self.svc.data) / "jobs" / f"{GROUP}_13.json").read_text(encoding="utf-8"))
+
+    def test_the_answer_is_solved_together_with_the_task(self):
+        trace = self.ask_then_answer()
+        self.assertEqual(trace["answers_question"], {"question": 12, "task": 11})
+        self.assertEqual(trace["ids"], [11, 13])                       # the task photo joins the answer
+        self.assertNotEqual(trace["outcome"], "ignored")               # triage said "none", it is solved anyway
+        self.assertTrue(any(s is SOLVE_SCHEMA for s, _ in self.seen))
+
+    def test_a_reply_to_an_answer_of_ours_is_not_taken_for_this(self):
+        trace = self.ask_then_answer(kind="reply")                     # NEGATIVE: 12 was an answer, not a question
+        self.assertNotIn("answers_question", trace)
+        self.assertEqual(trace["outcome"], "ignored")
+
+    def test_a_reply_to_something_else_is_not_taken_for_this(self):
+        trace = self.ask_then_answer(reply_to=11)                      # NEGATIVE: replies to the task, not to us
+        self.assertNotIn("answers_question", trace)
+
+
 if __name__ == "__main__":
     unittest.main()
