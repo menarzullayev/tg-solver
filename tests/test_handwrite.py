@@ -329,3 +329,55 @@ class BaselineDotSpacingTest(unittest.TestCase):
     def test_a_lone_baseline_dot_sticks_to_the_word_before_it(self):
         # "$x=1$ ." drew a gap before the dot once "." became U+2024 (2026-11-10)
         self.assertIn(hw.DOT_LEADER, hw.PUNCTUATION)
+
+
+class AnswerBoxTest(unittest.TestCase):
+    """The boxed answer stays on one page (icc_kimyo_guruh 2649826, 2026-11-12: "b) 840 kJ" was left alone,
+    with no box, on the last page)."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+
+    @staticmethod
+    def text(filler, answer_lines):
+        body = "\n\n".join(f"Qator {i}: bu yechimning oddiy matni, uni varaqqa yozamiz." for i in range(filler))
+        answer = "\n\n".join(f"{i + 1}) javob qatori {i}" for i in range(answer_lines))
+        return f"# Masala\n\n{body}\n\n## Javob\n\n{answer}\n"
+
+    def red_boxes(self, writer):
+        return [sum(1 for p in page.ax.patches if p.get_edgecolor()[:3] == hw.matplotlib.colors.to_rgb(hw.RED))
+                for page in writer.finished]
+
+    def split_filler(self):
+        """The amount of text that makes a three-line answer run over the first page break."""
+        for filler in range(5, 80):
+            w = hw.Writer(self.dir / f"probe{filler}", seed=1)
+            w.write(self.text(filler, 3))
+            if w.answer_split:
+                return filler
+        self.fail("no text length splits the answer")
+
+    def test_a_split_answer_is_moved_whole_to_the_next_page(self):
+        filler = self.split_filler()
+        again = hw.Writer(self.dir / "again", seed=1, answer_on_new_page=True)
+        again.write(self.text(filler, 3))
+        self.assertFalse(again.answer_split)
+        self.assertEqual(sum(self.red_boxes(again)), 1)                  # one box, on one page
+        pages = hw.render(self.text(filler, 3), self.dir / "out", seed=1)
+        self.assertEqual(sorted(p.name for p in self.dir.glob("out_*.png")), sorted(p.name for p in pages))
+
+    def test_an_answer_longer_than_a_page_keeps_its_box_on_every_page(self):
+        # NEGATIVE: moving it cannot help, so it still breaks, but no part of it is left without a box
+        w = hw.Writer(self.dir / "long", seed=1, answer_on_new_page=True)
+        w.write(self.text(2, 60))
+        self.assertTrue(w.answer_split)
+        boxed = [n for n in self.red_boxes(w) if n]
+        self.assertGreaterEqual(len(boxed), 2)
+
+    def test_an_answer_that_fits_is_drawn_once(self):
+        w = hw.Writer(self.dir / "short", seed=1)
+        w.write(self.text(3, 3))
+        self.assertFalse(w.answer_split)
+        self.assertEqual(sum(self.red_boxes(w)), 1)

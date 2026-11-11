@@ -451,20 +451,27 @@ def blocks(markdown):
 
 
 class Writer:
-    def __init__(self, out_stem, date="", figures=None, seed=1):
+    def __init__(self, out_stem, date="", figures=None, seed=1, answer_on_new_page=False):
         _setup()
         self.out_stem, self.date, self.figures = Path(out_stem), date, figures or {}
         self.rnd = random.Random(seed)
         self.pages, self.page, self.y = [], None, 0.0
         self.finished, self.title = [], ""
         self.answer_top = None
+        self.answer_split = False                  # the boxed answer ran over a page break
+        self.answer_on_new_page = answer_on_new_page
         self.new_page()
 
     def new_page(self):
+        in_answer = self.answer_top is not None
         if self.page:
             self.finish_page()
         self.page = Page(self.date if not self.finished else "")
         self.y = TOP + CELL
+        if in_answer:                              # the box goes on around the rest of the answer
+            self.answer_split = True
+            self.answer_top = self.y
+            self.last_right = 0.0
 
     def finish_page(self):
         self.close_answer()
@@ -632,6 +639,8 @@ class Writer:
                 size = {"head1": HEAD1, "head2": HEAD2}.get(kind, TEXT + 1)
                 if self.y > TOP + 2 * CELL:
                     self.y += HEAD_GAP if kind != "head3" else 0
+                if answer and self.answer_on_new_page and self.y > TOP + 2 * CELL:
+                    self.new_page()                 # the second pass: the answer starts a page of its own
                 boxes = inline_boxes(self.page, payload, size)
                 self.room(3 * CELL)
                 top = self.y
@@ -691,5 +700,19 @@ def combine(pages, per_image=4, columns=2):
 
 
 def render(markdown, out_stem, date="", figures=None, seed=1):
-    """Write the reply as notebook pages; return the PNG paths, one per page."""
-    return Writer(out_stem, date, figures, seed).write(markdown)
+    """Write the reply as notebook pages; return the PNG paths, one per page.
+
+    The boxed answer is kept on one page: when it ran over a page break ("b) 840 kJ" alone on the last
+    page, icc_kimyo_guruh 2649826, 2026-11-12), the pages are written again with the answer starting a new
+    page. An answer longer than a page still breaks, with the box drawn on every page it covers."""
+    mark = len(FALLBACKS)
+    first = Writer(out_stem, date, figures, seed)
+    pages = first.write(markdown)
+    if not first.answer_split:
+        return pages
+    del FALLBACKS[mark:]                            # the second pass reports the same formulas again
+    second = Writer(out_stem, date, figures, seed, answer_on_new_page=True)
+    again = second.write(markdown)
+    for p in set(pages) - set(again):               # a page the first pass needed and the second does not
+        Path(p).unlink(missing_ok=True)
+    return again
