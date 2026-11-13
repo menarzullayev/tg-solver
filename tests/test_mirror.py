@@ -145,3 +145,85 @@ class CaptionTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EventTg(FakeTg):
+    """FakeTg with the event log of the newer server: one numbered event per new message."""
+
+    def __init__(self, root):
+        super().__init__(root)
+        self.seq, self.events = 10, []
+
+    def call(self, tool, args, timeout=120):
+        if tool == "wait_for_events":
+            self.calls.append((tool, args))
+            if args.get("after_seq") == -1:
+                return {"boot": "b", "gap": False, "last_seq": self.seq, "events": []}
+            new = [e for e in self.events if e["seq"] > args["after_seq"]]
+            return {"boot": "b", "gap": False, "last_seq": self.seq, "events": new}
+        return super().call(tool, args, timeout)
+
+    def arrive(self, m, chat):
+        self.msgs.append(m)
+        self.seq += 1
+        self.events.append({"seq": self.seq, "chat_id": chat, "message_id": m["id"]})
+
+    def reads(self):
+        return sum(1 for t, _ in self.calls if t == "list_messages")
+
+
+class EventMirrorTest(unittest.TestCase):
+    """Owner decision of 2026-11-13: a chat is read only when the event log shows a message in it."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tg = EventTg(tmp.name)
+        entry = {"server": "telegram-chigwell-narzullayevs", "chat": USER, "user_id": USER, "label": "Sevinch"}
+        self.m = mirror.Mirror([entry], tmp.name, Path(tmp.name) / "state.db", client=lambda s: self.tg, events=True,
+                               full_seconds=600)
+        self.addCleanup(self.m.close)
+        self.tg.msgs = [msg(1, HER, media="photo")]
+        self.m.tick()                                   # first look: reads once, remembers history
+
+    def test_a_quiet_chat_is_not_read(self):
+        before = self.tg.reads()
+        for _ in range(5):
+            self.m.tick()
+        self.assertEqual(self.tg.reads(), before)       # NEGATIVE: no event, no history read
+
+    def test_her_new_media_is_read_and_copied(self):
+        self.tg.arrive(msg(3, HER, media="photo"), USER)
+        self.m.tick()
+        self.assertEqual(len(self.tg.sends()), 1)
+
+    def test_an_event_in_another_chat_does_not_read_hers(self):
+        before = self.tg.reads()
+        self.tg.seq += 1
+        self.tg.events.append({"seq": self.tg.seq, "chat_id": 999, "message_id": 5})
+        self.m.tick()
+        self.assertEqual(self.tg.reads(), before)       # NEGATIVE
+
+    def test_a_failed_copy_is_retried_without_a_new_event(self):
+        self.tg.fail_send = True
+        self.tg.arrive(msg(3, HER, media="photo"), USER)
+        self.m.tick()
+        self.tg.fail_send = False
+        self.m.tick()                                   # no new event, but a copy is waiting
+        self.assertEqual(len(self.tg.sends()), 2)
+
+    def test_a_server_without_event_tools_is_polled(self):
+        class OldTg(FakeTg):
+            def call(self, tool, args, timeout=120):
+                if tool == "wait_for_events":
+                    raise mirror.McpError("wait_for_events: Unknown tool: wait_for_events")
+                return super().call(tool, args, timeout)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        old = OldTg(tmp.name)
+        old.msgs = [msg(1, HER, media="photo")]
+        entry = {"server": "s", "chat": USER, "user_id": USER, "label": "Sevinch"}
+        m = mirror.Mirror([entry], tmp.name, Path(tmp.name) / "state.db", client=lambda s: old, events=True)
+        self.addCleanup(m.close)
+        m.tick(); m.tick()
+        self.assertEqual(sum(1 for t, _ in old.calls if t == "list_messages"), 2)

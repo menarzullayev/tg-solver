@@ -6,17 +6,25 @@ A copy stays on disk under <data_dir>/mirror/<server>/.
 
 It runs in its own thread with its own connections, so a long solve never delays a copy.
 The first look at a chat only remembers its history: nothing sent before the start is copied.
+
+A chat is read only when the server's event log shows a new message in it (owner decision of 2026-11-13):
+reading every watched chat every 20 s took most of the account's history budget (FloodGate, 24 reads
+per 30 s shared by every agent on the account) and made group reads wait, 431 times in 29 hours. Every
+chat is still read on the first tick, after a server restart, an event gap or an error, every
+`mirror_full_seconds`, while a copy waits for a retry, and always on a server without event tools.
 """
 import logging
 import re
 import sqlite3
 import threading
 import time
+from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
 
 from .mcp_client import McpClient, McpError
 from .store import sender_of
+from .watch import Watcher
 
 log = logging.getLogger("tg-solver.mirror")
 
@@ -67,9 +75,11 @@ def target_name(server, chat, msg_id, kind):
 
 
 class Mirror:
-    def __init__(self, entries, data_dir, db_path, client=McpClient, saved="me"):
+    def __init__(self, entries, data_dir, db_path, client=McpClient, saved="me", events=False, full_seconds=600):
         """entries: [{"server": MCP server, "chat": user id, "user_id": int, "label": str}]."""
         self.entries = entries
+        self.events, self.full_seconds = events, full_seconds
+        self.watchers = {}
         self.root = Path(data_dir).expanduser() / "mirror"
         self.saved = saved
         self.root.mkdir(parents=True, exist_ok=True)
@@ -82,6 +92,22 @@ class Mirror:
         if server not in self.clients:
             self.clients[server] = self.make_client(server)
         return self.clients[server]
+
+    def watcher(self, server):
+        """The event cursor of one server; a long-poll of 0 s, so a tick never waits for it."""
+        if server not in self.watchers:
+            self.watchers[server] = Watcher(
+                lambda tool, args, timeout=120: self.client(server).call(tool, args, timeout=timeout),
+                wait_seconds=0, full_sweep_seconds=self.full_seconds, sleep=lambda _s: None)
+        return self.watchers[server]
+
+    def due(self, server, entries):
+        """The chats of `server` to read now: those with an event, and those with a copy still to retry."""
+        chats = [str(e["chat"]) for e in entries]
+        if not self.events:
+            return set(chats)
+        due = set(self.watcher(server).due(chats, None))
+        return due | {c for c in chats if self.pending(server, c)}
 
     def close(self):
         for c in self.clients.values():
@@ -108,7 +134,19 @@ class Mirror:
 
     # ---------- work ----------
     def tick(self):
+        by_server = defaultdict(list)
         for e in self.entries:
+            by_server[e["server"]].append(e)
+        due = {}
+        for server, entries in by_server.items():
+            try:
+                due[server] = self.due(server, entries)
+            except Exception as err:              # the event cursor failing must not stop the copies
+                log.warning("%s: events unavailable, reading every chat: %s", server, err)
+                due[server] = {str(e["chat"]) for e in entries}
+        for e in self.entries:
+            if str(e["chat"]) not in due[e["server"]]:
+                continue
             try:
                 self.check(e)
             except McpError as err:
@@ -178,7 +216,9 @@ def start(cfg, data_dir, db_path):
     entries = cfg.get("mirror") or []
     if not entries:
         return None
-    mirror, stop = Mirror(entries, data_dir, db_path), threading.Event()
+    mirror = Mirror(entries, data_dir, db_path, events=cfg.get("mirror_events", True),
+                    full_seconds=cfg.get("mirror_full_seconds", 600))
+    stop = threading.Event()
     threading.Thread(target=mirror.run_forever, args=(cfg.get("mirror_seconds", 20), stop),
                      name="mirror", daemon=True).start()
     log.info("mirror: watching %s", ", ".join(f"{e['label']}@{e['server']}" for e in entries))

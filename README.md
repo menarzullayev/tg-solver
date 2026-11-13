@@ -105,6 +105,7 @@ These settings live in `~/.tg-solver/runtime.json`; `config.json` only seeds the
 | `models`, `timeouts` | Model alias and time limit per stage |
 | `handwrite` | Put handwritten notebook pages at the top of each answer |
 | `mirror`, `mirror_seconds` | Private chats whose media is copied to Saved Messages (see below) |
+| `mirror_events`, `mirror_full_seconds` | The mirror reads a chat only when the event log shows a new message in it (default on); every chat is still read on start, after a restart, gap or error, while a copy waits for a retry and every `mirror_full_seconds` (600) |
 
 ## Handwritten pages
 
