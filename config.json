@@ -1,5 +1,5 @@
 {
-  "mcp_server": "telegram-chigwell-menarzullayev",
+  "mcp_server": "telegram-userbot-pro#menarzullayev",
   "my_user_id": 1808327630,
   "owner_ids": [1396503733],
   "chats": [],
@@ -7,9 +7,9 @@
   "watch_folder": "Ilm-fan",
   "drafts_chat": "me",
   "mirror": [
-    {"server": "telegram-chigwell-narzullayevs", "chat": 8333682330, "user_id": 8333682330, "label": "Sevinch"},
-    {"server": "telegram-chigwell-menarzullayev", "chat": 8333682330, "user_id": 8333682330, "label": "Sevinch"},
-    {"server": "telegram-chigwell-menarzullayev", "chat": 8860264905, "user_id": 8860264905, "label": "Ifora"}
+    {"server": "telegram-userbot-pro#narzullayevs", "chat": 8333682330, "user_id": 8333682330, "label": "Sevinch"},
+    {"server": "telegram-userbot-pro#menarzullayev", "chat": 8333682330, "user_id": 8333682330, "label": "Sevinch"},
+    {"server": "telegram-userbot-pro#menarzullayev", "chat": 8860264905, "user_id": 8860264905, "label": "Ifora"}
   ],
   "mirror_seconds": 20,
   "handwrite": true,

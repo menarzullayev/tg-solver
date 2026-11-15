@@ -42,8 +42,12 @@ class McpError(RuntimeError):
 
 class McpClient:
     def __init__(self, server: str, command=None):
+        """server: an MCP server name, or "name#session" for a multi-account server (telegram-userbot-pro):
+        every call then carries that `session`, so one shared server serves each account separately."""
         self.server = server
-        self.command = command or [sys.executable, str(SHIM), server]
+        name, _, session = server.partition("#")
+        self.session = session or None
+        self.command = command or [sys.executable, str(SHIM), name]
         self.proc = None
         self._id = 0
         self._inbox: queue.Queue = queue.Queue()
@@ -109,6 +113,8 @@ class McpClient:
         """Call a tool; return its text payload parsed as JSON when possible."""
         if self.proc is None or self.proc.poll() is not None:
             self.start()
+        if self.session and "session" not in args:
+            args = {**args, "session": self.session}
         res = self._request("tools/call", {"name": tool, "arguments": args}, timeout)
         text = "\n".join(c.get("text", "") for c in res.get("content", []) if c.get("type") == "text")
         if res.get("isError"):

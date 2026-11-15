@@ -19,6 +19,8 @@ FAKE = textwrap.dedent('''
             time.sleep(30); continue
         elif msg["params"]["name"] == "die":
             sys.exit(0)
+        elif msg["params"]["name"] == "echo":
+            out = {"content": [{"type": "text", "text": json.dumps(msg["params"]["arguments"])}]}
         else:
             out = {"content": [{"type": "text", "text": json.dumps({"ok": True})}]}
         print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": out}), flush=True)
@@ -51,6 +53,29 @@ class ReconnectTest(unittest.TestCase):
         time.sleep(0.5)
         for _ in range(3):
             self.assertEqual(c.call("ping", {}), {"ok": True})
+
+
+class SessionTest(unittest.TestCase):
+    """telegram-userbot-pro serves several accounts; "server#session" picks one for every call."""
+
+    def test_server_name_and_session_are_split(self):
+        c = McpClient("telegram-userbot-pro#narzullayevs")
+        self.assertEqual(c.session, "narzullayevs")
+        self.assertEqual(c.command[-1], "telegram-userbot-pro")
+        plain = McpClient("telegram-chigwell-menarzullayev")
+        self.assertIsNone(plain.session)
+        self.assertEqual(plain.command[-1], "telegram-chigwell-menarzullayev")
+
+    def test_every_call_carries_the_session(self):
+        c = McpClient("x#acc", command=[sys.executable, "-c", FAKE])
+        self.addCleanup(c.close)
+        self.assertEqual(c.call("echo", {"chat_id": 1}), {"chat_id": 1, "session": "acc"})
+        self.assertEqual(c.call("echo", {"session": "other"}), {"session": "other"})   # an explicit one wins
+
+    def test_no_session_adds_nothing(self):
+        c = McpClient("x", command=[sys.executable, "-c", FAKE])
+        self.addCleanup(c.close)
+        self.assertEqual(c.call("echo", {"chat_id": 1}), {"chat_id": 1})
 
 
 if __name__ == "__main__":
