@@ -1,7 +1,7 @@
 """SQLite state: every seen message, and one job row per processed request."""
 import re
 import sqlite3
-import time
+import threading
 import time
 from datetime import datetime
 
@@ -44,10 +44,60 @@ def sender_of(message: dict):
         return sid, name
 
 
+class _Result:
+    """A finished query: rows are read inside the lock, so a cursor is never shared between threads."""
+
+    def __init__(self, cur):
+        self._rows = cur.fetchall() if cur.description else []
+        self.rowcount, self.lastrowid, self.description, self._i = cur.rowcount, cur.lastrowid, cur.description, 0
+
+    def fetchall(self):
+        rows, self._i = self._rows[self._i:], len(self._rows)
+        return rows
+
+    def fetchone(self):
+        if self._i >= len(self._rows):
+            return None
+        self._i += 1
+        return self._rows[self._i - 1]
+
+    def __iter__(self):
+        return iter(self.fetchall())
+
+
+class LockedDB:
+    """One sqlite connection used by several worker threads (DECISION-006 T6): every statement runs under one
+    lock and its rows are fetched before the lock is released. Same surface the service uses on `Store.db`:
+    execute, executescript, commit, close, row_factory."""
+
+    def __init__(self, path):
+        self.lock = threading.RLock()
+        self.conn = sqlite3.connect(path, check_same_thread=False, timeout=30)
+        self.conn.row_factory = sqlite3.Row
+
+    def execute(self, sql, params=()):
+        with self.lock:
+            return _Result(self.conn.execute(sql, params))
+
+    def executescript(self, script):
+        with self.lock:
+            return self.conn.executescript(script)
+
+    def commit(self):
+        with self.lock:
+            self.conn.commit()
+
+    def close(self):
+        with self.lock:
+            self.conn.close()
+
+    def __getattr__(self, name):          # row_factory and the like
+        return getattr(self.conn, name)
+
+
 class Store:
     def __init__(self, path):
-        self.db = sqlite3.connect(path)
-        self.db.row_factory = sqlite3.Row
+        self.db = LockedDB(path)
         self.db.executescript(SCHEMA)
 
     def add_usage(self, chat, msg_id, stage, model, used, now=None):
@@ -95,11 +145,12 @@ class Store:
     def record_sent(self, chat, msg_ids, kind, origin_chat, target_id, batch_ids, text, figure=None):
         """kind 'reply': an answer in a group; 'draft': a draft in Saved Messages."""
         msg_ids = [i for i in msg_ids if isinstance(i, int)]
-        for i in msg_ids:
-            self.db.execute("INSERT OR REPLACE INTO sent VALUES (?,?,?,?,?,?,?,?,?,?,0)",
-                            (chat, i, msg_ids[0], kind, origin_chat, target_id,
-                             ",".join(map(str, batch_ids)), text, str(figure) if figure else None, time.time()))
-        self.db.commit()
+        with self.db.lock:
+            for i in msg_ids:
+                self.db.execute("INSERT OR REPLACE INTO sent VALUES (?,?,?,?,?,?,?,?,?,?,0)",
+                                (chat, i, msg_ids[0], kind, origin_chat, target_id,
+                                 ",".join(map(str, batch_ids)), text, str(figure) if figure else None, time.time()))
+            self.db.commit()
 
     def sent(self, chat, msg_id, kind):
         """All parts of the posted message that `msg_id` belongs to, or [] if the service did not post it."""
@@ -133,6 +184,11 @@ class Store:
     def questions_since(self, chat, since):
         return self.db.execute("SELECT count(*) FROM sent WHERE chat=? AND kind='question' AND created>=?",
                                (chat, since)).fetchone()[0]
+
+    def outcomes_since(self, chat, outcome, since):
+        """How many jobs of `chat` ended with `outcome` since `since` (the hourly cap of assumed answers)."""
+        return self.db.execute("SELECT count(*) FROM jobs WHERE chat=? AND outcome=? AND created>=?",
+                               (chat, outcome, since)).fetchone()[0]
 
     def request_of(self, chat, msg_id):
         """The message ids of the request that our posted reply `msg_id` (any part) answered, or []."""
@@ -266,8 +322,9 @@ class Store:
 
     def finish(self, chat, sender_id, ids, outcome, detail="", answer=""):
         q = ",".join("?" * len(ids))
-        self.db.execute(f"UPDATE messages SET status='done' WHERE chat=? AND id IN ({q})", (chat, *ids))
-        self.db.execute(
-            "INSERT INTO jobs (chat, sender_id, msg_ids, created, outcome, detail, answer) VALUES (?,?,?,?,?,?,?)",
-            (chat, sender_id, ",".join(map(str, ids)), time.time(), outcome, detail, answer))
-        self.db.commit()
+        with self.db.lock:                    # status and job row change together
+            self.db.execute(f"UPDATE messages SET status='done' WHERE chat=? AND id IN ({q})", (chat, *ids))
+            self.db.execute(
+                "INSERT INTO jobs (chat, sender_id, msg_ids, created, outcome, detail, answer) VALUES (?,?,?,?,?,?,?)",
+                (chat, sender_id, ",".join(map(str, ids)), time.time(), outcome, detail, answer))
+            self.db.commit()
