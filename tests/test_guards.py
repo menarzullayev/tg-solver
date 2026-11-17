@@ -58,7 +58,7 @@ class GuardTest(unittest.TestCase):
         self.verify = {"verdict": "correct", "independent_answer": "4", "issues": "", "figure_ok": True,
                        "bad_figures": [], "statement_matches": True, "contradicts_earlier": False}
 
-    def fake_run(self, model, system, user, schema, images=(), timeout=0):
+    def fake_run(self, model, system, user, schema, images=(), timeout=0, **kw):
         if schema in (TRIAGE_SCHEMA, service.FIRST_LOOK_SCHEMA):
             return {"kind": getattr(self, "kind", "task"), "reason": "", "reply_to_id": 11, "summary": "2+2"}
         self.inputs[id(schema)] = user
@@ -421,7 +421,7 @@ class CheckerIssueKindTest(GuardTest):
     """Owner decision of 2026-11-09 (DECISION-004): two checker stops were only about an incomplete
     **Shart.** while every answer was right; such a reply is reformatted and posted."""
 
-    def fake_run(self, model, system, user, schema, images=(), timeout=0):
+    def fake_run(self, model, system, user, schema, images=(), timeout=0, **kw):
         if schema is service.REPAIR_SCHEMA:
             self.repaired = user
             return {"message": "**Shart.** $2+2$ ni hisoblang. A) 3 B) 4\n\n## Javob\n\n$4$"}

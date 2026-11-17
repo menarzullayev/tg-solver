@@ -10,6 +10,7 @@ from matplotlib import font_manager
 
 from tgsolver import handwrite as hw
 from tgsolver import service
+from tgsolver.langcheck import LANG_FIX_SCHEMA
 from tgsolver.lint import lint_reply
 from tgsolver.service import REPAIR_SCHEMA, SOLVE_SCHEMA, TRIAGE_SCHEMA, VERIFY_SCHEMA, Service
 
@@ -64,12 +65,16 @@ class ProcessTest(unittest.TestCase):
         self.addCleanup(self.svc.store.db.close)
         self.svc.tg = FakeTg()
         self.svc.rt.is_live = lambda chat: True
-        self.systems, self.answers, self.repairs = {}, [], 0
+        self.systems, self.users, self.answers, self.repairs, self.lang_fixes = {}, {}, [], 0, 0
 
-    def fake_run(self, model, system, user, schema, images=(), timeout=0):
+    def fake_run(self, model, system, user, schema, images=(), timeout=0, **kw):
         if schema is TRIAGE_SCHEMA:
             return {"kind": "task", "reason": "", "reply_to_id": 11, "summary": "2+2"}
         self.systems[id(schema)] = system
+        self.users[id(schema)] = user
+        if schema is LANG_FIX_SCHEMA:
+            self.lang_fixes += 1
+            return {"message": self.answers.pop(0)}
         if schema is SOLVE_SCHEMA:
             return {"status": "solved", "problem_statement": "2+2", "final_answer": "4", "message": self.answers.pop(0),
                     "confidence": 0.99, "figures": [], "reading_changed": False}
@@ -85,24 +90,57 @@ class ProcessTest(unittest.TestCase):
         with mock.patch.object(service.llm, "run", self.fake_run):
             self.svc.process(self.svc.store.rows(chat, [11]))
 
-    def test_a_russian_group_is_told_to_write_russian(self):
+    def test_a_russian_group_is_told_to_write_russian_in_the_user_turn(self):
+        # DECISION-006 T7: the directive leaves the cached system prompt and rides in the user turn
         self.answers = [RU]
         self.run_in("ruchat")
-        self.assertIn("Write the whole message in Russian", self.systems[id(SOLVE_SCHEMA)])
+        self.assertNotIn("Write the whole message in Russian", self.systems[id(SOLVE_SCHEMA)])
+        self.assertIn("Reply language: Russian", self.users[id(SOLVE_SCHEMA)])
+        self.assertIn("Write the whole message in Russian", self.users[id(SOLVE_SCHEMA)])
         self.assertIn("answered in Russian by design", self.systems[id(VERIFY_SCHEMA)])
-        self.assertEqual(self.repairs, 0)
+        self.assertEqual((self.repairs, self.lang_fixes), (0, 0))
+
+    def test_the_system_prompt_is_the_same_for_every_language(self):
+        self.answers = [RU]
+        self.run_in("ruchat")
+        ru_system = self.systems[id(SOLVE_SCHEMA)]
+        self.answers = [UZ]
+        self.svc.store.add("uzchat", {"id": 11, "sender": f"G [id={HER}]", "date": datetime.now(timezone.utc).isoformat(),
+                                      "text": "2+2 ni hisoblab bering, iltimos"}, ME)
+        with mock.patch.object(service.llm, "run", self.fake_run):
+            self.svc.process(self.svc.store.rows("uzchat", [11]))
+        self.assertEqual(self.systems[id(SOLVE_SCHEMA)], ru_system)
 
     def test_other_groups_stay_in_uzbek(self):
         self.answers = [UZ]
         self.run_in("uzchat")
-        self.assertNotIn("Write the whole message in Russian", self.systems[id(SOLVE_SCHEMA)])
+        self.assertNotIn("Write the whole message in Russian", self.users[id(SOLVE_SCHEMA)])
         self.assertNotIn("in Russian by design", self.systems[id(VERIFY_SCHEMA)])
-        self.assertEqual(self.repairs, 0)
+        self.assertEqual((self.repairs, self.lang_fixes), (0, 0))
 
-    def test_an_uzbek_reply_in_a_russian_group_is_sent_back(self):
+    def test_an_uzbek_reply_in_a_russian_group_gets_one_language_fix(self):
         self.answers = [UZ, RU]
         self.run_in("ruchat")
-        self.assertEqual(self.repairs, 1)
+        self.assertEqual((self.lang_fixes, self.repairs), (1, 0))
+        self.assertIn("Reply language: Russian", self.systems[id(LANG_FIX_SCHEMA)])
+        self.assertEqual(self.svc.store.db.execute("SELECT outcome FROM jobs").fetchone()[0], "replied")
+        self.assertEqual(self.svc.lang.snapshot()["fix_ok"], 1)
+
+    def test_a_language_fix_that_does_not_help_makes_a_draft_not_a_post(self):
+        self.answers = [UZ, UZ, UZ]                                # solve, the language fix, the layout repair
+        self.run_in("ruchat")
+        self.assertEqual(self.lang_fixes, 1)                       # one call, no second try
+        out = self.svc.store.db.execute("SELECT outcome, detail FROM jobs").fetchone()
+        self.assertEqual(out["outcome"], "draft")
+        self.assertIn("tili/yozuvi", out["detail"])
+        self.assertEqual(self.svc.lang.snapshot()["unverified"], 1)
+
+    def test_langcheck_off_keeps_the_old_system_prompt_directive_and_repair(self):
+        self.svc.cfg["langcheck"] = False
+        self.answers = [UZ, RU]
+        self.run_in("ruchat")
+        self.assertIn("Write the whole message in Russian", self.systems[id(SOLVE_SCHEMA)])
+        self.assertEqual((self.repairs, self.lang_fixes), (1, 0))
         self.assertIn("Write the whole message in Russian", self.systems[id(REPAIR_SCHEMA)])
 
 

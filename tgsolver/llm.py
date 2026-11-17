@@ -9,6 +9,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import threading
 from pathlib import Path
 
 MEDIA_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
@@ -25,16 +26,34 @@ def media_type(data: bytes, suffix: str) -> str:
     return MEDIA_TYPES.get(suffix.lower(), "image/jpeg")
 
 
-# What the last run() spent, read by the caller right after it returns or raises.
+# What the last run() spent. `last_usage` is kept for single-threaded callers (product.py, tools/); the service runs
+# jobs on several threads (DECISION-006 T6) and reads `usage_here()`, which is per thread.
 last_usage = None
+_tls = threading.local()
+EFFORTS = ("low", "medium", "high", "xhigh", "max")   # `claude --help` of 2.1.318
+
+
+def record_usage(used):
+    """Remember what the call of THIS thread spent (and mirror it into the legacy global)."""
+    global last_usage
+    _tls.usage = used
+    last_usage = used
+
+
+def usage_here():
+    """What the last run() of the calling thread spent, or None (no result came back)."""
+    return getattr(_tls, "usage", None)
 
 
 class LLMError(RuntimeError):
     pass
 
 
-def run(model: str, system: str, text: str, schema: dict, images=(), timeout=600) -> dict:
-    global last_usage
+def run(model: str, system: str, text: str, schema: dict, images=(), timeout=600, effort=None,
+        max_budget_usd=None) -> dict:
+    """effort: low|medium|high|xhigh|max -> `--effort`; max_budget_usd -> `--max-budget-usd` (run-away guards,
+    DECISION-006 T1; both flags exist in `claude` 2.1.318). A budget stop or a timeout raises LLMError whose text
+    retry.classify_error reads as an infrastructure failure ("budget exceeded", "timeout after")."""
     content = []
     for path in images:
         path = Path(path)
@@ -55,6 +74,12 @@ def run(model: str, system: str, text: str, schema: dict, images=(), timeout=600
         # 32767-character Windows command line and every solve failed with WinError 206 (2026-11-09)
         "--system-prompt-file", "", "--json-schema", json.dumps(schema),
     ]
+    if effort:
+        if effort not in EFFORTS:     # the CLI would only warn and use its default: fail loudly instead
+            raise LLMError(f"{model}: unknown effort {effort!r}")
+        cmd += ["--effort", effort]
+    if max_budget_usd:
+        cmd += ["--max-budget-usd", f"{float(max_budget_usd):g}"]
     fd, prompt_file = tempfile.mkstemp(prefix="tgsolver_", suffix=".md")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -82,9 +107,12 @@ def run(model: str, system: str, text: str, schema: dict, images=(), timeout=600
     if result is None:
         raise LLMError(f"{model}: no result (rc={p.returncode}) {p.stderr[:300]}")
     usage = result.get("usage") or {}
-    last_usage = {"input": usage.get("input_tokens", 0), "cache_create": usage.get("cache_creation_input_tokens", 0),
+    record_usage({"input": usage.get("input_tokens", 0), "cache_create": usage.get("cache_creation_input_tokens", 0),
                   "cache_read": usage.get("cache_read_input_tokens", 0), "output": usage.get("output_tokens", 0),
-                  "cost": result.get("total_cost_usd") or 0}
+                  "cost": result.get("total_cost_usd") or 0})
+    if "budget" in str(result.get("subtype") or "") or result.get("terminal_reason") == "budget_exhausted":
+        raise LLMError(f"{model}: budget exceeded ({result.get('subtype')}): "
+                       f"{'; '.join(map(str, result.get('errors') or []))[:200]}")
     if result.get("is_error") or not isinstance(result.get("structured_output"), dict):
         raise LLMError(f"{model}: {str(result.get('result'))[:300]}")
     return result["structured_output"]

@@ -6,15 +6,20 @@
                                                     to Saved Messages, never to the group
 """
 import argparse
+import collections
+import contextlib
 import json
 import logging
 import sys
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from . import arith, bio, chem, control, dms, watch, figure, handwrite, housekeeping, lifecycle, llm, mirror, reactions, recent, stats
+from . import (arith, autofix, bio, chem, control, dms, watch, figure, handwrite, health, housekeeping, langcheck,
+               lifecycle, llm, mirror, reactions, recent, retry, stats)
 from .plaintext import plain
 from .disclosure import NOTES, language_of, with_note, with_warnings
 import re
@@ -58,6 +63,23 @@ VERIFY_SCHEMA = {"type": "object", "required": ["verdict", "independent_answer",
     "verdict": {"type": "string", "enum": ["correct", "incorrect", "unsure"]},
     "independent_answer": {"type": "string"}, "issues": {"type": "string"}}}
 MAX_FIGURES = 4
+# DECISION-006 T1 run-away guards, by stage: (--effort, --max-budget-usd). Overridable with config.json
+# "effort" / "budget_usd" (same keys), switched off as a whole with "llm_guards": false.
+DEFAULT_EFFORT = {"solve": "medium", "solve_assumed": "medium", "verify": "medium"}
+DEFAULT_BUDGET = {"triage": 0.05, "triage_text": 0.05, "solve": 1.0, "solve_assumed": 1.0, "verify": 0.6,
+                  "repair": 0.3, "lang_fix": 0.3}
+TIMEOUT_CAP = {"solve": 300, "verify": 180}      # seconds; min(config value, cap); config "timeout_caps" overrides
+TIMEOUT_BASE = {"repair": "solve", "solve_assumed": "solve", "lang_fix": "verify"}
+ASSUMED_NOTE = ("Note: this reply deliberately opens with a `**Taxmin.**` line that states the reading chosen because the "
+                "task was ambiguous. Check the solution under that stated reading, and set statement_matches to false "
+                "only if the stated reading is not a plausible reading of the task as written.\n\n")
+TAXMIN = "**Taxmin."                              # the visible first line of an assume-and-state answer
+ASSUME_DIRECTIVE = """
+
+Assume-and-state mode (the owner's decision): do NOT ask the person anything and do NOT return need_clarification.
+Choose the most plausible reading of the task, state it in the FIRST line of `message` as `**Taxmin.** ...`
+(one visible sentence naming the reading you chose, in the reply language), then solve the task completely under that
+reading. `status` must be "solved". The `**Taxmin.**` line comes before the **Shart.** section."""
 MAX_RICH_PHOTOS = 10         # pictures one rich message can hold (server limit)
 QUESTION_BAD = re.compile(r"[$\\`*]|https?://|t\.me/|@\w", re.I)   # goes out as plain text, with nothing a guard bot dislikes
 BOT_SENDER = re.compile(r"\(@\w*bot\)", re.I)   # Telegram requires a bot's username to end in "bot"
@@ -147,9 +169,28 @@ class Service:
         (self.data / "media").mkdir(parents=True, exist_ok=True)
         self.store = Store(self.data / "state.db")
         self.tg = McpClient(cfg["mcp_server"])
-        self.attempts = {}
-        self.reactions = reactions.Reactions(lambda tool, args: self.tg.call(tool, args),
-                                             enabled=cfg.get("reactions", True))
+        self.attempts = {}              # only used with config "retry_queue": false (the pre-R1 behaviour)
+        # DECISION-006 T6: jobs of different groups run on worker threads. What is shared, and how it is made safe:
+        #   store.db      one connection behind a lock (store.LockedDB)
+        #   self.tg       McpClient routes every reply to its own caller (mcp_client)
+        #   tg_lock       EVERY send, delete and reaction (so none overlap, and send_gap_seconds holds)
+        #   render_lock   matplotlib/PIL and handwrite's module lists are not thread-safe: drawing is serialised
+        #   llm usage     per thread (llm.usage_here)
+        #   self.rt       written only by owner commands; read-only for jobs (plain attribute reads)
+        self.workers = max(1, int(cfg.get("workers", 2)))
+        self.tg_lock = threading.RLock()
+        self.render_lock = threading.RLock()
+        self._tl = threading.local()
+        self.sched_lock = threading.Lock()
+        self.inflight = set()           # chats with a job thread running
+        self.pool = None
+        self.futures = []
+        self.counters = collections.Counter()
+        self.counter_lock = threading.Lock()
+        self.lang = langcheck.Counters()
+        retry.CONTENT_MAX_ATTEMPTS = int(cfg.get("max_attempts", retry.CONTENT_MAX_ATTEMPTS))
+        self.monitor = None             # health.Monitor, created by main()
+        self.reactions = reactions.Reactions(self.locked_call, enabled=cfg.get("reactions", True))
         self.reacting = {}             # (chat, last id of the batch) -> message carrying our reaction
         # 2026-11-10: read only the chats that had a new message (wait_for_events); polls when the
         # server has no event tools. config "events": false polls every chat as before
@@ -168,8 +209,57 @@ class Service:
         self.owners = {cfg.get("my_user_id"), *cfg.get("owner_ids", [])}
         (self.data / "figures").mkdir(exist_ok=True)
 
+    # ---------- shared-state helpers (T6) ----------
+    @property
+    def last_fallbacks(self):
+        return getattr(self._tl, "fallbacks", [])
+
+    @last_fallbacks.setter
+    def last_fallbacks(self, value):
+        self._tl.fallbacks = value
+
+    def locked_call(self, tool, args, **kw):
+        """A Telegram call that must not overlap another send, delete or reaction."""
+        with self.tg_lock:
+            return self.tg.call(tool, args, **kw)
+
+    def count(self, name, by=1):
+        with self.counter_lock:
+            self.counters[name] += by
+
+    def counters_line(self):
+        with self.counter_lock:
+            return "counters " + " ".join(f"{k}={v}" for k, v in sorted(self.counters.items()) if v)
+
+    def timeout(self, stage):
+        """Seconds for a stage: the configured one, never above the run-away cap (solve 300, verify 180)."""
+        base = TIMEOUT_BASE.get(stage, stage)
+        timeouts = self.cfg.get("timeouts", {})
+        value = timeouts.get(stage) or timeouts.get(base)
+        cap = {**TIMEOUT_CAP, **self.cfg.get("timeout_caps", {})}.get(base)
+        if value and cap:
+            return min(value, cap)
+        return value or cap or 600
+
+    def guards(self, stage):
+        """{'effort':..., 'max_budget_usd':...} for llm.run, by stage; {} when config "llm_guards" is false."""
+        if not self.cfg.get("llm_guards", True):
+            return {}
+        out = {}
+        effort = {**DEFAULT_EFFORT, **self.cfg.get("effort", {})}.get(stage)
+        budget = {**DEFAULT_BUDGET, **self.cfg.get("budget_usd", {})}.get(stage)
+        if effort:
+            out["effort"] = effort
+        if budget:
+            out["max_budget_usd"] = budget
+        return out
+
     def draw(self, specs, chat, target, paths):
         """Render the model's figure specs: {number: (png path, title)} for the ones that drew."""
+        with self.render_lock:                 # matplotlib is not thread-safe
+            return self._draw(specs, chat, target, paths)
+
+    def _draw(self, specs, chat, target, paths):
         out = {}
         for n, spec in enumerate([s for s in specs or [] if s.get("needed")][:MAX_FIGURES], 1):
             path = self.data / "figures" / f"{chat}_{target}_{n}.png"
@@ -283,13 +373,16 @@ class Service:
     def post(self, chat, tool, args, **kw):
         """One message to a chat, no sooner than the chat's config.json "send_gap_seconds" after the
         last attempt: a failed send may still have reached Telegram, so it starts the gap too."""
-        wait = self.last_send.get(chat, 0) + self.cfg.get("send_gap_seconds", {}).get(str(chat), 0) - time.time()
-        if wait > 0:
-            time.sleep(wait)
-        try:
-            return self.tg.call(tool, args, **kw)
-        finally:
-            self.last_send[chat] = time.time()
+        gap = self.cfg.get("send_gap_seconds", {}).get(str(chat), 0)
+        while True:
+            with self.tg_lock:                 # one send at a time, whatever the group
+                wait = self.last_send.get(chat, 0) + gap - time.time()
+                if wait <= 0:
+                    try:
+                        return self.tg.call(tool, args, **kw)
+                    finally:
+                        self.last_send[chat] = time.time()
+            time.sleep(wait)                   # the gap is waited outside the lock: other groups keep sending
 
     def send_files(self, chat, photos):
         """After an answer: the DXF of every site plan in it, as files AutoCAD opens."""
@@ -309,10 +402,11 @@ class Service:
         try:
             stem = self.data / "handwrite" / f"{str(chat).lstrip('@-')}_{key or 0}_{int(time.time())}"
             stem.parent.mkdir(exist_ok=True)
-            known = len(handwrite.FALLBACKS)
-            pages = handwrite.render(text, stem, date=datetime.now().strftime("%d.%m.%Y"),
-                                     figures=photos or {}, seed=int(key or 0) % 97)
-            self.last_fallbacks = handwrite.FALLBACKS[known:]
+            with self.render_lock:        # handwrite.FALLBACKS and matplotlib are shared, not thread-safe
+                known = len(handwrite.FALLBACKS)
+                pages = handwrite.render(text, stem, date=datetime.now().strftime("%d.%m.%Y"),
+                                         figures=photos or {}, seed=int(key or 0) % 97)
+                self.last_fallbacks = handwrite.FALLBACKS[known:]
             for raw in self.last_fallbacks:
                 log.warning("%s/%s: handwritten page shows a formula as plain text: %s", chat, key, raw[:120])
             return pages
@@ -373,7 +467,8 @@ class Service:
             raise McpError(f"{chat}: no handwritten pages and rich answers are removed here, nothing sent")
         if self.cfg.get("combine_pages", True):
             # every photo of an album counts as a message for flood guards: fewer, tiled pictures
-            pages = handwrite.combine(pages)
+            with self.render_lock:
+                pages = handwrite.combine(pages)
         listed = lambda: self.tg.call("list_messages", {"chat_id": chat, "limit": 30}).get("results", [])
         known = {m["id"] for m in listed()}
         for k in range(0, len(pages), 10):
@@ -506,32 +601,175 @@ class Service:
     def events_on(self):
         return self.cfg.get("events", True) and self.watch.enabled
 
-    def cycle(self):
+    # ---------- retry queue (R1) ----------
+    @contextlib.contextmanager
+    def retry_db(self):
+        """The persistent retry queue (data_dir/retry.db), opened for one operation: no handle stays open."""
+        db = retry.open_db(self.data / "retry.db")
+        try:
+            yield db
+        finally:
+            db.close()
+
+    def retry_status(self, chat, last_id):
+        """'pending' | 'done' | 'dropped' | 'stale' | None for the batch whose last message is `last_id`."""
+        with self.retry_db() as db:
+            return retry.status_of(db, (chat, last_id))
+
+    def retry_attempts(self, chat, last_id):
+        with self.retry_db() as db:
+            row = db.conn.execute("SELECT attempts FROM retry_queue WHERE chat=? AND last_msg_id=? AND kind='batch'",
+                                  (chat, last_id)).fetchone()
+        return row["attempts"] if row else 0
+
+    def stale_summary(self, now=None):
+        """At most one counts-only message an hour about requests that went stale after a 2 h infra outage."""
+        with self.retry_db() as db:
+            text = retry.summary_for_stale(db, now or time.time())
+        if text:
+            self.send(self.me, text)
+        return text
+
+    def finish_batch(self, batch, outcome, detail):
+        """End a request without running it: the messages are done, the reaction (if any) comes off."""
+        chat, ids = batch[0]["chat"], [r["id"] for r in batch]
+        self.store.finish(chat, batch[0]["sender_id"], ids, outcome, detail)
+        held = self.reacting.pop((chat, ids[-1]), None)
+        if held is not None:
+            self.reactions.finish(chat, held, answered=False)
+
+    def job_failed(self, batch, error):
+        """One job raised. R1: the error is classified and the retry is scheduled in the persistent queue
+        (infra: 1, 3, 10, 30 min ... up to 2 h, then 'stale'; content: the old bounded tries, then 'failed')."""
+        chat, ids = batch[0]["chat"], [r["id"] for r in batch]
+        key = (chat, ids[-1])
+        expected = isinstance(error, (llm.LLMError, McpError))
+        if not self.cfg.get("retry_queue", True):          # the pre-R1 behaviour, in memory
+            self.attempts[key] = self.attempts.get(key, 0) + 1
+            log.log(logging.WARNING if expected else logging.ERROR, "batch %s failed (attempt %s): %s",
+                    key, self.attempts[key], error, exc_info=not expected)
+            if isinstance(error, McpError):
+                self.tg.close()
+            if self.attempts[key] >= self.cfg["max_attempts"]:
+                self.finish_batch(batch, "failed", str(error))
+                self.report_failure(key, error)
+            return
+        with self.retry_db() as db:
+            dec = retry.record_failure(db, key, error, time.time())
+        self.count("job_failed_" + dec.error_class)
+        log.log(logging.WARNING if expected else logging.ERROR, "batch %s failed (%s, %s): %s",
+                key, dec.error_class, dec.action, error, exc_info=not expected)
+        if isinstance(error, McpError):
+            self.tg.close()
+        if dec.action == "retry_at":
+            self.count("retry_scheduled")
+            return                                           # stays 'new'; skipped by cycle() until due
+        if dec.action == "stale":
+            self.count("retry_stale")
+            self.finish_batch(batch, "stale", f"infra errors for 2 h: {str(error)[:200]}")
+            return                                           # the hourly summary tells the owner, once
+        self.count("retry_dropped")
+        self.finish_batch(batch, "failed", str(error))
+        self.report_failure(key, error)
+
+    def run_job(self, batch, run):
+        try:
+            run()
+        except Exception as e:      # any failure counts, so no request can loop forever
+            self.job_failed(batch, e)
+        else:
+            if self.cfg.get("retry_queue", True):
+                with self.retry_db() as db:
+                    for r in batch:
+                        retry.mark_done(db, (r["chat"], r["id"]))
+
+    def due_jobs(self, jobs):
+        """Jobs whose retry time has come (or that never failed). Pending ones wait; ones the queue gave up on
+        while they waited (2 h of infra errors) are closed as 'stale' without running."""
+        if not self.cfg.get("retry_queue", True):
+            return jobs
+        ready = []
+        with self.retry_db() as db:
+            due = {tuple(k[:2]) for k in retry.due(db, time.time())}
+            states = {(b[0]["chat"], b[-1]["id"]): retry.status_of(db, (b[0]["chat"], b[-1]["id"])) for b, _ in jobs}
+        for batch, run in jobs:
+            key = (batch[0]["chat"], batch[-1]["id"])
+            state = states[key]
+            if state == retry.PENDING and key not in due:
+                continue
+            if state == retry.STALE:
+                self.finish_batch(batch, "stale", "retry window over before it could run")
+                continue
+            ready.append((batch, run))
+        return ready
+
+    # ---------- scheduling (T6) ----------
+    def run_jobs(self, chat, jobs):
+        """The jobs of ONE chat, strictly in order (commands first, then batches by message id)."""
+        try:
+            for batch, run in jobs:
+                self.run_job(batch, run)
+        except BaseException:                  # a worker must end cleanly; its other chats go on
+            log.exception("%s: job thread failed", chat)
+        finally:
+            with self.sched_lock:
+                self.inflight.discard(chat)
+
+    def join(self):
+        """Wait for every job thread that is running."""
+        with self.sched_lock:
+            futures, self.futures = self.futures, []
+        for f in futures:
+            f.result()
+
+    def dispatch(self, groups, wait=True):
+        """groups: {chat: [(batch, run), ...]}. One worker thread per chat; at most `workers` run at once.
+        A chat that still has a thread running is left for a later cycle (its jobs stay 'new'), so one chat's
+        jobs never overlap and never run out of order. workers == 1 runs everything here, one after another."""
+        if self.workers <= 1:
+            for chat, jobs in groups.items():
+                self.run_jobs(chat, jobs)
+            return
+        if self.pool is None:
+            self.pool = ThreadPoolExecutor(max_workers=self.workers, thread_name_prefix="job")
+        for chat, jobs in groups.items():
+            with self.sched_lock:
+                if chat in self.inflight:
+                    continue
+                self.inflight.add(chat)
+                self.futures = [f for f in self.futures if not f.done()]
+                self.futures.append(self.pool.submit(self.run_jobs, chat, jobs))
+        if wait:
+            self.join()
+
+    def cycle(self, wait=True):
+        """One pass: read the chats, then hand the ready jobs to the workers. wait=False (the service loop)
+        returns at once while jobs run, so the next poll is not held up by a slow solve."""
         self.poll()
-        jobs = [([r], lambda r=r: self.command(r)) for r in self.store.commands()]
+        try:
+            self.stale_summary()
+        except Exception as e:                 # a notice must never stop the loop
+            log.warning("stale summary not sent: %s", e)
+        groups = collections.defaultdict(list)
+        for r in self.store.commands():
+            groups[r["chat"]].append(([r], lambda r=r: self.command(r)))
         if not self.rt.paused:                      # commands are deliberate and run even when paused
+            batches = []
             for b in self.store.ready_batches(self.cfg["settle_seconds"]):
                 if str(b[0]["sender_id"]) in self.rt.blocked:
                     self.store.finish(b[0]["chat"], b[0]["sender_id"], [r["id"] for r in b], "blocked")
                 else:
-                    jobs.append((b, lambda b=b: self.process(b)))
-        for batch, run in jobs:
-            key = (batch[0]["chat"], batch[-1]["id"])
-            try:
-                run()
-            except Exception as e:      # any failure counts, so no request can loop forever
-                self.attempts[key] = self.attempts.get(key, 0) + 1
-                expected = isinstance(e, (llm.LLMError, McpError))
-                log.log(logging.WARNING if expected else logging.ERROR,
-                        "batch %s failed (attempt %s): %s", key, self.attempts[key], e, exc_info=not expected)
-                if isinstance(e, McpError):
-                    self.tg.close()
-                if self.attempts[key] >= self.cfg["max_attempts"]:
-                    self.store.finish(key[0], batch[0]["sender_id"], [r["id"] for r in batch], "failed", str(e))
-                    held = self.reacting.pop(key, None)
-                    if held is not None:
-                        self.reactions.finish(key[0], held, answered=False)
-                    self.report_failure(key, e)
+                    batches.append(b)
+            for b in sorted(batches, key=lambda b: b[0]["id"]):
+                groups[b[0]["chat"]].append((b, lambda b=b: self.process(b)))
+        with self.sched_lock:
+            busy = set(self.inflight)
+        groups = {chat: self.due_jobs(jobs) for chat, jobs in groups.items() if chat not in busy}
+        groups = {chat: jobs for chat, jobs in groups.items() if jobs}
+        mine = groups.pop(self.me, None)            # Saved Messages: owner management commands run here, in order
+        if mine:
+            self.run_jobs(self.me, mine)
+        self.dispatch(groups, wait)
 
     def command(self, cmd):
         """Run one command of the owner: management ones from Saved Messages, the rest from a group."""
@@ -575,7 +813,8 @@ class Service:
         data = stats.compute(self.store.db, self.cfg, list(self.rt.chats), days)
         out = self.data / "stats"
         out.mkdir(exist_ok=True)
-        pictures = stats.render(data, out)
+        with self.render_lock:
+            pictures = stats.render(data, out)
         text = stats.text(data)
         reply_to = cmd["id"] if chat == self.me else None
         if str(chat) in map(str, self.cfg.get("pages_only", [])):
@@ -621,7 +860,7 @@ class Service:
     def cmd_undo(self, cmd, arg):
         """`.undo` as a reply to the service's answer: delete that answer, and nothing else."""
         for part in self.own_reply(cmd, "undo"):
-            res = self.tg.call("delete_message", {"chat_id": part["chat"], "message_id": part["msg_id"]})
+            res = self.locked_call("delete_message", {"chat_id": part["chat"], "message_id": part["msg_id"]})
             if "error" in str(res).lower():
                 raise McpError(f"could not delete {part['chat']}/{part['msg_id']}: {str(res)[:160]}")
             self.store.mark_deleted(part["chat"], part["msg_id"])
@@ -685,7 +924,7 @@ class Service:
             return
         self.deleted.add(key)
         try:
-            res = self.tg.call("delete_message", {"chat_id": cmd["chat"], "message_id": cmd["id"]})
+            res = self.locked_call("delete_message", {"chat_id": cmd["chat"], "message_id": cmd["id"]})
             failed = "error" in str(res).lower()          # the server reports failures as text
             log.log(logging.WARNING if failed else logging.INFO, "%s/%s command message %s: %s",
                     cmd["chat"], cmd["id"], "NOT deleted" if failed else "deleted", str(res)[:160])
@@ -775,13 +1014,15 @@ class Service:
         return self.cfg.get("languages", {}).get(str(chat), "uz")
 
     def ask(self, chat, msg_id, stage, model, *args):
-        """llm.run, with what the call spent written down even when it fails."""
-        llm.last_usage = None
+        """llm.run, with what the call spent written down even when it fails. Run-away guards (effort, budget)
+        come from the stage (T1); the usage read is per thread, so parallel jobs never book each other's cost."""
+        llm.record_usage(None)
         try:
-            return llm.run(model, *args)
+            return llm.run(model, *args, **self.guards(stage))
         finally:
-            if llm.last_usage:
-                self.store.add_usage(chat, msg_id, stage, model, llm.last_usage)
+            used = llm.usage_here()
+            if used:
+                self.store.add_usage(chat, msg_id, stage, model, used)
 
     def process(self, batch, to_saved=False, forced=False, owner_note="", target_id=None):
         """forced: the owner asked for this message by command, so age, earlier answers and a
@@ -802,10 +1043,13 @@ class Service:
                 self.store.finish(chat, sender_id, ids, outcome, detail, answer)
             held = self.reacting.pop((chat, ids[-1]), None)
             if held is not None:            # "done" on a posted answer, taken off on any other ending
-                self.reactions.finish(chat, held, outcome in ("replied", "confirmed"))
+                self.reactions.finish(chat, held, outcome in ("replied", "replied_assumed", "confirmed"))
 
         if not to_saved and not forced:
-            if time.time() - max(r["ts"] for r in batch) > cfg["max_age_minutes"] * 60:
+            # R1: a request that is waiting in the retry queue (infra errors) may be older than max_age_minutes:
+            # its own window is 2 h from the first failure (retry.STALE_AFTER), so the age gate must not end it earlier
+            retrying = cfg.get("retry_queue", True) and self.retry_status(chat, ids[-1]) == retry.PENDING
+            if not retrying and time.time() - max(r["ts"] for r in batch) > cfg["max_age_minutes"] * 60:
                 return done("stale")
             if self.store.answered_by_me(chat, ids):
                 return done("skipped_answered")
@@ -865,22 +1109,38 @@ class Service:
                         + "".join(f"\n<earlier_answer>\n{t[:6000]}\n</earlier_answer>" for t in earlier[-3:])
                         if earlier else "")
         trace["earlier_answers"] = len(earlier)
-        models, timeouts = cfg["models"], cfg["timeouts"]
+        models = cfg["models"]
 
         ask = lambda stage, *a: self.ask(chat, ids[-1], stage, *a)
-        language = self.language(chat)
-        fmt = self.fmt + WRITE_IN.get(language, "")
+        language = self.language(chat)                  # config "languages": 'uz' (follow the person) or 'ru'
+        lint_lang = "ru" if language == "ru" else "uz"  # which **Shart.** / **Условие.** headings lint accepts
+        expected, user_lang = None, ""
+        if cfg.get("langcheck", True):
+            # T7: the language directive goes in the USER turn, so the cached system prompt is the same for
+            # every language; a forced language from config "languages" overrides what the person wrote
+            res = langcheck.resolve_language(cfg.get("languages", {}).get(str(chat)),
+                                             [r["text"] for r in batch if r["text"]])
+            expected = res.lang
+            self.lang.note_resolved(res)
+            directive = langcheck.language_directive(expected)
+            if directive:
+                self.lang.bump("directive_added")
+                user_lang = "\n\n" + directive + WRITE_IN.get(language, "")
+            fmt = self.fmt
+            trace["language"] = {"expected": expected, "source": res.source, "confidence": res.confidence}
+        else:
+            fmt = self.fmt + WRITE_IN.get(language, "")
         triage = None
         if paths and not forced and not any(is_image(r["media"]) for r in batch):
             # text alone: most of it is chatter, so the author's earlier photos are sent only if needed
             first = ask("triage_text", models["triage"], prompt("triage") + FIRST_LOOK_NOTE,
                         f"{self.chat_text(context, batch, [])}{group_block}\n\nNEW message ids: {ids}",
-                        FIRST_LOOK_SCHEMA, (), timeouts["triage"])
+                        FIRST_LOOK_SCHEMA, (), self.timeout("triage"))
             if first["kind"] != "needs_image":
                 triage = first
         if triage is None:
             triage = ask("triage", models["triage"], prompt("triage"),
-                         f"{chat_text}\n\nNEW message ids: {ids}", TRIAGE_SCHEMA, paths, timeouts["triage"])
+                         f"{chat_text}\n\nNEW message ids: {ids}", TRIAGE_SCHEMA, paths, self.timeout("triage"))
         trace["triage"] = triage
         if triage["kind"] == "none":
             if not forced and not asked:
@@ -895,10 +1155,17 @@ class Service:
                 and not str(chat).lstrip("-").isdigit() and self.reactions.accept(chat, target)):
             self.reacting[(chat, ids[-1])] = target
 
-        solved = ask("solve", models["solve"], prompt("solve").replace("{format}", fmt),
-                         f"{chat_text}\n\nMode: {triage['kind']} (applies to the NEW messages). "
-                         f"Rough hint from triage, possibly wrong: {triage['summary']}{note}{earlier_text}",
-                         SOLVE_SCHEMA, paths, timeouts["solve"])
+        solve_system = prompt("solve").replace("{format}", fmt)
+        solve_user = (f"{chat_text}\n\nMode: {triage['kind']} (applies to the NEW messages). "
+                      f"Rough hint from triage, possibly wrong: {triage['summary']}{note}{earlier_text}{user_lang}")
+        solved = ask("solve", models["solve"], solve_system, solve_user, SOLVE_SCHEMA, paths, self.timeout("solve"))
+        assumed = False
+        if solved["status"] == "need_clarification" and not gone:
+            alt = self.assume_and_state(chat, ask, models["solve"], solve_system, solve_user, paths, triage,
+                                        to_saved=to_saved, earlier=earlier)
+            if alt is not None:
+                solved, assumed = alt, True
+                trace["assumed"] = True
         message = solved["message"]
         trace["solved"] = {k: v for k, v in solved.items() if k != "message"}
         figs = self.draw(solved["figures"], chat, target, paths) if solved["status"] == "solved" else {}
@@ -927,26 +1194,74 @@ class Service:
                        batch_ids=ids)
             return done("draft_" + solved["status"], answer=message)
 
-        problems = lint_reply(message, language)
+        # T7: the reply must be in the language and script the person (or the group's config) asked for
+        lang_reason = ""
+        if expected:
+            lp = langcheck.lint_language(message, expected)
+            self.lang.note_lint(lp)
+            if lp:
+                self.lang.bump("fix_called")
+                try:
+                    candidate = ask("lang_fix", models.get("lang_fix", "sonnet"), langcheck.lang_fix_system(expected),
+                                    langcheck.lang_fix_user(lp, message), langcheck.LANG_FIX_SCHEMA, (),
+                                    self.timeout("lang_fix"))["message"]
+                except llm.LLMError as e:
+                    log.warning("%s/%s: lang_fix failed: %s", chat, ids, e)
+                    candidate = None
+                lp = langcheck.lint_language(candidate, expected) if candidate else lp
+                if candidate and not lp:
+                    message = candidate
+                    self.lang.bump("fix_ok")
+                else:
+                    self.lang.bump("fix_failed")
+                    self.lang.bump("unverified")
+                    lang_reason = "javob tili/yozuvi mos emas: " + "; ".join(lp[:2])
+            trace["language"]["problems"] = lp
+            log.info("%s/%s: %s", chat, ids, self.lang.line())
+
+        problems = lint_reply(message, lint_lang)
+        self.count("replies_linted")
+        if problems and cfg.get("autofix", True):
+            # T4: deterministic layout fix first (no model, cannot change a value); the model only sees what is left
+            before = problems
+            fixed_text, changes = autofix.autofix(message)
+            after = lint_reply(fixed_text, lint_lang) if changes else before
+            if changes and len(after) <= len(before):
+                message, problems = fixed_text, after
+            else:
+                changes = []
+            st = autofix.autofix_stats(before, problems, changes)
+            for k in ("lint_failed_before", "fixed_by_autofix", "still_failing"):
+                self.count(k, st[k])
+            trace["autofix"] = st
+            log.info("%s/%s: autofix_stats %s", chat, ids, st)
+        elif problems:
+            self.count("lint_failed_before")
+            self.count("still_failing")
         if problems:
-            fixed = ask("repair", models["solve"],
-                            "Reformat a Telegram message so it fits a phone screen. Change layout only; "
-                            "never change any number, sign, wording of the result, or the maths. If the "
-                            "statement is missing or incomplete, write the **Shart.** section from the task "
-                            "given below.\n\n" + fmt,
-                            "Problems found:\n- " + "\n- ".join(problems) + f"\n\n<task>\n{solved['problem_statement']}"
-                            f"\n</task>\n\n<message>\n{message}\n</message>",
-                            REPAIR_SCHEMA, (), timeouts["solve"])
+            self.count("repair_called")
+            fixed = ask("repair", models.get("repair", "sonnet"),
+                        "Reformat a Telegram message so it fits a phone screen. Change layout only; "
+                        "never change any number, sign, wording of the result, or the maths. If the "
+                        "statement is missing or incomplete, write the **Shart.** section from the task "
+                        "given below.\n\n" + fmt,
+                        "Problems found:\n- " + "\n- ".join(problems) + f"\n\n<task>\n{solved['problem_statement']}"
+                        f"\n</task>\n\n<message>\n{message}\n</message>{user_lang}",
+                        REPAIR_SCHEMA, (), self.timeout("repair"))
             message = fixed["message"]
-            problems = lint_reply(message, language)
+            problems = lint_reply(message, lint_lang)
+            if not problems:
+                self.count("repair_fixed")
+        log.info("%s/%s: %s", chat, ids, self.counters_line())
 
         verdict = ask("verify", models["verify"], prompt("verify") + CHECK_IN.get(language, ""),
                           f"{chat_text}{note}{earlier_text}\n\nMode: {triage['kind']}\n<solution>\nTask as read: {solved['problem_statement']}\n"
                           f"Final answer: {solved['final_answer']}\n\n{message}\n</solution>\n\n"
+                          + (ASSUMED_NOTE if assumed else "")
                           + (f"The LAST {len(figs)} image(s) are the drawings that will be posted with the reply, "
                              f"in order: drawing 1{''.join(f', {n}' for n in list(figs)[1:])}." if figs
                              else "No drawing accompanies this reply; set figure_ok to true and bad_figures to []."),
-                          VERIFY_SCHEMA, paths + [p for p, _ in figs.values()], timeouts["verify"])
+                          VERIFY_SCHEMA, paths + [p for p, _ in figs.values()], self.timeout("verify"))
         if figs and not verdict["figure_ok"]:
             bad = [n for n in verdict.get("bad_figures") or [] if n in figs] or list(figs)
             log.info("%s/%s drawings rejected by the checker: %s", chat, target, bad)
@@ -971,21 +1286,23 @@ class Service:
         # DECISION-004): the reply is reformatted and goes out; a wrong value or reading still drafts
         if (verdict["verdict"] == "incorrect" and verdict.get("issue_kind") == "format"
                 and verdict.get("statement_matches", True)):
-            fixed = ask("repair", models["solve"],
+            fixed = ask("repair", models.get("repair", "sonnet"),
                         "Reformat a Telegram message as the checker asks. Change layout and the **Shart.** "
                         "section only; never change any number, sign, wording of the result, or the maths. "
                         "If the statement is missing or incomplete, write it completely from the task given "
                         "below.\n\n" + fmt,
                         f"Checker's remarks:\n{verdict['issues']}\n\n<task>\n{solved['problem_statement']}"
-                        f"\n</task>\n\n<message>\n{message}\n</message>",
-                        REPAIR_SCHEMA, (), timeouts["solve"])
+                        f"\n</task>\n\n<message>\n{message}\n</message>{user_lang}",
+                        REPAIR_SCHEMA, (), self.timeout("repair"))
             message = fixed["message"]
-            problems = lint_reply(message, language)
+            problems = lint_reply(message, lint_lang)
             trace["format_repaired"] = verdict["issues"]
             verdict = dict(verdict, verdict="correct")
         if solved.get("drawing_only") and not figs:
             # the person asked for the drawing (Milliy_Sertifikat_BMBA 1014645): without it there is no answer
             reason = "chizma so'ralgan, lekin chizma tekshiruvdan o'tmadi"
+        elif assumed and not message.lstrip().startswith(TAXMIN):
+            reason = "taxmin qatori yo'qolgan: taxminsiz javob guruhga yuborilmaydi"
         elif not verdict.get("statement_matches", True):
             reason = f"shart rasmga mos emas: {verdict['issues']}"
         elif solved.get("disputed") and not forced and thread_answers > cfg.get("max_rechecks", 3):
@@ -998,6 +1315,8 @@ class Service:
             reason = f"tekshiruv: {verdict['verdict']}. {verdict['issues']} (tekshiruvchi javobi: {verdict['independent_answer']})"
         elif solved["confidence"] < self.rt.min_confidence:
             reason = f"ishonch past: {solved['confidence']} (chegara {self.rt.min_confidence})"
+        elif lang_reason:
+            reason = lang_reason
         elif problems:
             reason = "format telefonga sig'maydi: " + "; ".join(problems[:3])
         elif to_saved:
@@ -1005,6 +1324,8 @@ class Service:
         elif not self.rt.is_live(chat):
             reason = "qoralama rejimi (tekshiruvdan o'tdi)"
 
+        if assumed and reason:
+            reason = f"taxmin bilan yechildi: {reason}"
         message = place_figures(message, {n: title for n, (_, title) in figs.items()})
         if warnings and not reason:
             message = with_warnings(message, warnings)
@@ -1024,7 +1345,39 @@ class Service:
             return done("draft", reason, message)
         self.store.record_sent(chat, sent, "reply", chat, target, ids, message, figures_text(photos))
         self.send_files(chat, photos)
+        if assumed:
+            self.count("assumed_posted")
+            log.info("%s/%s: assumed_posted (%s)", chat, ids, self.counters_line())
+            return done("replied_assumed", f"confidence={solved['confidence']}", message)
         return done("replied", f"confidence={solved['confidence']}", message)
+
+    def assume_and_state(self, chat, ask, model, system, user, paths, triage, to_saved, earlier):
+        """T8: the model could not decide (need_clarification). Instead of asking the group or only drafting, ONE
+        more solve call chooses the most plausible reading and states it in a visible first line `**Taxmin.** ...`.
+        Returns that solve result, or None when it must not (or could not) be done: the caller then keeps today's
+        behaviour (a question to the person, or a draft). The result still goes through lint, verify and every gate.
+        Not tried for: a checked solution, a replay, a chat that is not live, a request that already has an answer of
+        ours, or a chat that already got `max_assumed_per_hour` assumed answers in the last hour."""
+        cfg = self.cfg
+        if (not cfg.get("assume_and_state", True) or triage["kind"] != "task" or to_saved or earlier
+                or not self.rt.is_live(chat)):
+            return None
+        cap = cfg.get("max_assumed_per_hour", cfg.get("max_questions_per_hour", 3))
+        if self.store.outcomes_since(chat, "replied_assumed", time.time() - 3600) >= cap:
+            self.count("assumed_capped")
+            return None
+        self.count("assumed_tried")
+        try:
+            alt = ask("solve_assumed", model, system, user + ASSUME_DIRECTIVE, SOLVE_SCHEMA, paths,
+                      self.timeout("solve_assumed"))
+        except llm.LLMError as e:
+            log.warning("%s: assume-and-state call failed: %s", chat, e)
+            self.count("assumed_failed")
+            return None
+        if alt.get("status") != "solved" or not (alt.get("message") or "").lstrip().startswith(TAXMIN):
+            self.count("assumed_failed")
+            return None
+        return alt
 
     def confirm(self, chat, target, ids, text, solved, done, ask, chat_text, paths, language, to_saved):
         """The person asked whether their solution is right and it is (decision of 2026-11-08): a short
@@ -1034,7 +1387,7 @@ class Service:
                       f"{chat_text}\n\nMode: confirm\n<solution>\nTask as read: {solved['problem_statement']}\n"
                       f"Final answer: {solved['final_answer']}\n\n{text}\n</solution>\n\n"
                       "No drawing accompanies this reply; set figure_ok to true and bad_figures to [].",
-                      VERIFY_SCHEMA, paths, cfg["timeouts"]["verify"])
+                      VERIFY_SCHEMA, paths, self.timeout("verify"))
         if solved.get("reading_changed"):
             reason = "shart o'zgartirildi: model rasmdagi yozuvni boshqacha o'qib tekshirdi"
         elif verdict["verdict"] != "correct" or not verdict.get("statement_matches", True):
@@ -1057,6 +1410,17 @@ class Service:
         sent = self.send(chat, text, reply_to=target)
         self.store.record_sent(chat, sent, "reply", chat, target, ids, text, None)
         return done("confirmed", solved["final_answer"], text)
+
+    def health_tick(self, now=None):
+        """R2: once per poll. Alerts and the 09:00 (Tashkent) report go to drafts_chat as plain notices; a failure
+        here is logged and never breaks the loop. Returns the messages that were due."""
+        if self.monitor is None or not self.cfg.get("health", True):
+            return []
+        try:
+            return self.monitor.tick(now or time.time(), lambda text: self.send(self.me, text))
+        except Exception as e:
+            log.warning("health tick failed: %s", e)
+            return []
 
     def replay(self, chat, ids):
         my_id = self.cfg["my_user_id"]
@@ -1143,10 +1507,11 @@ def main():
     if not args.once:
         mirror.start(cfg, svc.data, svc.data / "state.db")   # its own thread and connections
     pruner = housekeeping.Pruner(svc.data, cfg)
+    svc.monitor = health.Monitor(svc.data, svc.data / "state.db", drafts_chat=svc.me)
     while True:
         failed = False
         try:
-            svc.cycle()
+            svc.cycle(wait=args.once)      # the loop does not wait for the job threads; --once does
         except McpError as e:
             log.warning("telegram connection: %s", e)
             svc.tg.close()
@@ -1159,6 +1524,7 @@ def main():
         except Exception:
             log.exception("housekeeping failed")
         life.heartbeat()
+        svc.health_tick()
         if args.once:
             life.end("--once done")
             break
