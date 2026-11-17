@@ -52,7 +52,7 @@ class Base(unittest.TestCase):
         self.question = QUESTION
         self.kind = "task"
 
-    def fake_run(self, model, system, user, schema, images=(), timeout=0):
+    def fake_run(self, model, system, user, schema, images=(), timeout=0, **kw):
         if schema is TRIAGE_SCHEMA:
             return {"kind": self.kind, "reason": "", "reply_to_id": 11, "summary": "s"}
         self.assertIs(schema, SOLVE_SCHEMA)
@@ -167,7 +167,7 @@ class AnswerToOurQuestionTest(Base):
         self.add(13, text="Sigirquyruq o'simlik", reply_to=reply_to)
         self.kind = "none"                                   # triage reads the answer alone as no task
 
-        def run(model, system, user, schema, images=(), timeout=0):
+        def run(model, system, user, schema, images=(), timeout=0, **kw):
             self.seen.append((schema, user))
             if schema is TRIAGE_SCHEMA or "kind" in schema.get("properties", {}):    # triage or its first look
                 return {"kind": self.kind, "reason": "an answer to a question", "reply_to_id": 13, "summary": "s"}

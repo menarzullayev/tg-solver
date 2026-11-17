@@ -93,7 +93,7 @@ class WithService(unittest.TestCase):
         self.calls = []
         self.first = "none"
 
-    def fake_run(self, model, system, user, schema, images=(), timeout=0):
+    def fake_run(self, model, system, user, schema, images=(), timeout=0, **kw):
         self.calls.append((schema, list(images), system))
         kind = self.first if schema is FIRST_LOOK_SCHEMA else "none"
         return {"kind": kind, "reason": "r", "reply_to_id": 11, "summary": "s"}
@@ -158,7 +158,7 @@ class FirstLookTest(WithService):
         self.add(11, "shu")
         calls = []
 
-        def stop_after_triage(model, system, user, schema, images=(), timeout=0):
+        def stop_after_triage(model, system, user, schema, images=(), timeout=0, **kw):
             calls.append((schema, list(images)))
             raise llm.LLMError("stop here")
 
@@ -169,8 +169,8 @@ class FirstLookTest(WithService):
 
 class CountingTest(WithService):
     def test_a_call_is_counted_even_when_it_fails(self):
-        def spends_then_fails(model, system, user, schema, images=(), timeout=0):
-            llm.last_usage = {"input": 1, "cache_create": 2, "cache_read": 3, "output": 4, "cost": 0.25}
+        def spends_then_fails(model, system, user, schema, images=(), timeout=0, **kw):
+            llm.record_usage({"input": 1, "cache_create": 2, "cache_read": 3, "output": 4, "cost": 0.25})
             raise llm.LLMError("no")
 
         with mock.patch.object(service.llm, "run", spends_then_fails), self.assertRaises(llm.LLMError):

@@ -5,6 +5,9 @@ the older tests answer every tool, wait_for_events included, with a send result,
 polling every chat as they were written for; event mode is tested in tests/test_watch.py. A test that
 wants event mode marks itself with @pytest.mark.events.
 """
+import subprocess
+from pathlib import Path
+
 import pytest
 
 from tgsolver import service
@@ -19,3 +22,40 @@ def _poll_every_chat(request, monkeypatch):
     if request.node.get_closest_marker("events"):
         return
     monkeypatch.setattr(service.Service, "events_on", lambda self: False)
+
+
+# The guard tests read the repo's config.json as their base settings. The owner edits that file in the working tree
+# (drafts_chat, groups, ...) without committing, which broke them. They now get the COMMITTED version
+# (`git show HEAD:config.json`); with no git, the file on disk.
+_ROOT = Path(__file__).resolve().parent.parent
+_CONFIG = (_ROOT / "config.json").resolve()
+
+
+def _committed_config():
+    try:
+        out = subprocess.run(["git", "-C", str(_ROOT), "show", "HEAD:config.json"], capture_output=True, timeout=20)
+        if out.returncode == 0 and out.stdout.strip():
+            return out.stdout.decode("utf-8")
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return None
+
+
+_COMMITTED = _committed_config()
+
+
+@pytest.fixture(autouse=True)
+def _committed_config_defaults(monkeypatch):
+    if _COMMITTED is None:
+        return
+    real = Path.read_text
+
+    def read_text(self, *args, **kw):
+        try:
+            if self.resolve() == _CONFIG:
+                return _COMMITTED
+        except OSError:
+            pass
+        return real(self, *args, **kw)
+
+    monkeypatch.setattr(Path, "read_text", read_text)

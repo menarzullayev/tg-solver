@@ -103,7 +103,8 @@ class FailureTest(SendTest):
         svc = self.failing_service(PermissionError("denied"))
         for _ in range(6):
             svc.cycle()
-        self.assertEqual(svc.attempts[("grp", 1)], 3)                  # not 6: it stopped retrying
+        self.assertEqual(svc.retry_attempts("grp", 1), 3)              # not 6: it stopped retrying
+        self.assertEqual(svc.retry_status("grp", 1), "dropped")
         self.assertEqual(svc.store.ready_batches(0), [])
         job = svc.store.db.execute("SELECT outcome, detail FROM jobs").fetchall()
         self.assertEqual([tuple(r) for r in job], [("failed", "denied")])

@@ -145,11 +145,13 @@ class CommandTest(unittest.TestCase):
         self.assertIn("reply qilib", args["text"])
         self.assertEqual(self.svc.store.commands(), [])
 
-    def test_missing_target_fails_after_max_attempts_and_is_reported(self):
+    def test_missing_target_is_given_up_at_once_and_reported(self):
+        # R1: "message not found" is a permanent error (retry.classify_error): one attempt, no retries
         self.give(self.msg(501, ME, ".solve", reply_to=77777))
         for _ in range(5):
             self.svc.cycle()
-        self.assertEqual(self.svc.attempts[("grp", 501)], 3)
+        self.assertEqual(self.svc.retry_attempts("grp", 501), 1)
+        self.assertEqual(self.svc.retry_status("grp", 501), "dropped")
         self.assertEqual(self.svc.store.commands(), [])
         notices = [a["text"] for t, a in self.tg.calls if t == "send_rich_message"]
         self.assertEqual(len(notices), 1)                  # told once, not on every cycle

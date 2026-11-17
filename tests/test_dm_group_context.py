@@ -50,7 +50,7 @@ class DmGroupContext(unittest.TestCase):
                                   (time.time() - ago, int(deleted), GROUP, task_id + 1))
         self.svc.store.db.commit()
 
-    def fake_run(self, model, system, user, schema, images=(), timeout=0):
+    def fake_run(self, model, system, user, schema, images=(), timeout=0, **kw):
         self.prompts.append(user)
         if schema is TRIAGE_SCHEMA or "kind" in schema.get("properties", {}):
             return {"kind": "none", "reason": "test", "reply_to_id": 0, "summary": "s"}
