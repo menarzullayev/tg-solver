@@ -100,7 +100,7 @@ def summary(svc, days=1, chat=None):
     out = {"replied": 0, "draft": 0, "ignored": 0, "failed": 0, "other": 0}
     for r in rows:
         o = r["outcome"]
-        key = "draft" if o.startswith("draft") else o if o in out else "other"
+        key = "draft" if o.startswith("draft") else "replied" if o == "replied_assumed" else o if o in out else "other"
         out[key] += 1
     out["total"] = len(rows)
     return out, rows

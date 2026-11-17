@@ -69,7 +69,7 @@ def compute(db, cfg, live_chats, days=None):
                              f"AND sender_id NOT IN ({ph})", c, *ours, *owners):
                 thanks += bool(THANKS.search(text or ""))
         cost = q("SELECT coalesce(sum(cost), 0) FROM usage WHERE chat=? AND ts>=?", c, since)[0][0]
-        tasks = oc["replied"] + oc["confirmed"] + oc["checked_ok"] + oc["asked"] + drafts
+        tasks = oc["replied"] + oc["replied_assumed"] + oc["confirmed"] + oc["checked_ok"] + oc["asked"] + drafts
         rows.append(dict(chat=c, live=c in live_chats, msgs=m[0], people=m[1], tasks=tasks, answers=len(answers),
                          alive=len(answers) - deleted, deleted=deleted, drafts=drafts, checked=oc["checked_ok"],
                          wait=statistics.median(waits) / 60 if waits else None, thanks=thanks, cost=cost))
