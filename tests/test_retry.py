@@ -15,7 +15,6 @@ INFRA_MSGS = [
     "FLOOD_WAIT_427",
     "[WinError 10054] connection reset by peer",
     "Connection refused",
-    "claude: timeout after 300s",
 ]
 
 
@@ -249,3 +248,40 @@ def test_a_budget_failure_is_dropped_at_once_and_never_retried(tmp_path):
     dec3 = retry.record_failure(db, ("grp", 8), RuntimeError("budget exceeded"), 2100.0)
     assert (dec3.action, dec3.error_class) == ("drop", "budget")
     assert retry.due(db, 99_999.0) == []
+
+
+@pytest.mark.parametrize("text", ["opus: timeout after 300s", "claude: timeout after 180s", "sonnet: timeout after 300s"])
+def test_llm_timeouts_are_their_own_class(text):
+    assert classify_error(text) == "timeout"
+    assert classify_error(RuntimeError(text)) == "timeout"
+
+
+@pytest.mark.parametrize("text", [
+    "send_file: Telegram MCP tool timed out after 55s (code: GEN-TIMEOUT)", "Connection timed out", "read timed out",
+])
+def test_transport_timeouts_stay_infra(text):
+    assert classify_error(text) == "infra"
+
+
+def test_an_llm_timeout_gets_one_retry_after_three_minutes_then_is_dropped(tmp_path):
+    from tgsolver import retry
+    db = retry.open_db(tmp_path / "t.db")
+    key = ("grp", 7)
+    d1 = retry.record_failure(db, key, RuntimeError("opus: timeout after 300s"), 1000.0)
+    assert (d1.action, d1.error_class, d1.when) == ("retry_at", "timeout", 1000.0 + retry.LLM_TIMEOUT_DELAY)
+    assert retry.due(db, 1000.0 + retry.LLM_TIMEOUT_DELAY - 1) == []
+    assert retry.due(db, 1000.0 + retry.LLM_TIMEOUT_DELAY) == [key]
+    d2 = retry.record_failure(db, key, RuntimeError("opus: timeout after 300s"), 1200.0)
+    assert (d2.action, d2.error_class) == ("drop", "timeout")
+    assert retry.status_of(db, key) == retry.DROPPED
+    assert retry.due(db, 99_999.0) == []
+
+
+def test_a_timeout_after_an_infra_failure_starts_its_own_count(tmp_path):
+    from tgsolver import retry
+    db = retry.open_db(tmp_path / "t.db")
+    key = ("grp", 9)
+    assert retry.record_failure(db, key, RuntimeError("server closed the connection"), 1000.0).action == "retry_at"
+    d = retry.record_failure(db, key, RuntimeError("opus: timeout after 300s"), 1100.0)
+    assert (d.action, d.error_class) == ("retry_at", "timeout")          # the timeout schedule starts over
+    assert retry.record_failure(db, key, RuntimeError("opus: timeout after 300s"), 1300.0).action == "drop"

@@ -104,3 +104,12 @@ Nothing was sent to Telegram and no real model was called in tests. The real `cl
 budget, only to read the shape of a budget-stop result. Live behaviour of two workers against the real shared MCP
 server (`mcp_share.py`) is untested: watch FloodWait counts and `retry_scheduled` / `job_failed_*` counters after the
 restart. The service must be restarted by the owner to load this change.
+
+## Retry limits by error class (updated 2026-11-17)
+| Class | Examples | Behaviour |
+|---|---|---|
+| infra | MCP/Telegram transport (server closed the connection, GEN-TIMEOUT, rate limit, not readable) | retry 1, 3, 10, 30 min, then every 30 min, stale after 2 h (one hourly summary) |
+| timeout | a `claude -p` call hit its own limit (`<model>: timeout after Ns`) | ONE retry after 180 s (`retry.LLM_TIMEOUT_DELAY`), then dropped + reported once (`retry.LLM_TIMEOUT_MAX_ATTEMPTS = 2`) |
+| budget | `--max-budget-usd` reached | never retried, dropped at once, reported once |
+| content | the model returned no usable answer | `max_attempts` (3) tries, then draft |
+| permanent | chat/message gone | dropped at once |

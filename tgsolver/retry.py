@@ -8,6 +8,10 @@ Error classes (see PATTERNS):
   content   the model could not produce a usable answer: old behaviour, CONTENT_MAX_ATTEMPTS
             tries (next poll), then drop to draft.
   permanent chat removed / message deleted: never retried.
+  timeout   a `claude -p` call ran into its own time limit (solve 300 s, verify 180 s): a task that heavy usually times
+            out again (M1: one task timed out on all three arms), and each try holds a worker for the whole limit.
+            LLM_TIMEOUT_MAX_ATTEMPTS tries in all (first run + one retry after LLM_TIMEOUT_DELAY), then dropped and
+            reported once. Transport timeouts (MCP "timed out after", GEN-TIMEOUT) stay infra.
   budget    the call hit its --max-budget-usd cap: the task is too expensive for the guard, so a retry would
             burn the same cap again (measured: one task cost $1.15 and $1.43 in two runs). Never retried,
             dropped at once (the owner gets the usual failure notice).
@@ -26,19 +30,20 @@ import sqlite3
 import threading
 from dataclasses import dataclass
 
-INFRA, CONTENT, PERMANENT, BUDGET = "infra", "content", "permanent", "budget"
+INFRA, CONTENT, PERMANENT, BUDGET, TIMEOUT = "infra", "content", "permanent", "budget", "timeout"
 
-# (class, regex). Checked in this order: budget, permanent, infra, content; anything unknown is content,
+# (class, regex). Checked in this order: budget, timeout, permanent, infra, content; anything unknown is content,
 # so an unclassified failure keeps the old bounded behaviour and can never retry forever.
 PATTERNS = [
     (BUDGET, r"budget exceeded|error_max_budget|maximum budget|budget_exhausted"),
+    (TIMEOUT, r"\b(opus|sonnet|haiku|claude)\b[^\n:]*: timeout after \d+(\.\d+)?\s*s"),
     (PERMANENT, r"chat not found|peer id invalid|CHANNEL_PRIVATE|USER_BANNED_IN_CHANNEL"
                 r"|(kicked|banned|removed) from (the )?(group|chat|channel)|chat (was )?(deleted|removed)"
                 r"|message (was )?deleted|message to (reply|be replied)[a-z ]* not found"
                 r"|MESSAGE_ID_INVALID|message not found"),
     (INFRA, r"not readable by this service|server closed the connection|timed out|GEN-TIMEOUT"
             r"|rate limit|flood[ _]?wait|WinError|connection (was )?(reset|refused|aborted)"
-            r"|shared server restarted|timeout after|temporarily unavailable"
+            r"|shared server restarted|temporarily unavailable"
             r"|service unavailable|overloaded|ConnectionError|BrokenPipe"),
     (CONTENT, r"draft_cannot_solve|cannot[_ ]solve|no solution|did not return a solution"
               r"|schema|structured_output|invalid json|not valid json|empty (answer|result|message)"),
@@ -49,13 +54,15 @@ INFRA_DELAYS = (60, 180, 600, 1800)     # after failure 1, 2, 3, 4; later failur
 INFRA_TAIL = 1800
 STALE_AFTER = 7200                      # seconds since first_failed
 CONTENT_MAX_ATTEMPTS = 3
+LLM_TIMEOUT_MAX_ATTEMPTS = 2            # first run + ONE retry (owner's decision 2026-11-17)
+LLM_TIMEOUT_DELAY = 180                 # seconds before that retry
 SUMMARY_INTERVAL = 3600                 # at most one stale summary per hour
 
 PENDING, DONE, DROPPED, STALE = "pending", "done", "dropped", "stale"
 
 
 def classify_error(exc_or_text):
-    """'infra' | 'content' | 'permanent' | 'budget' for an exception or a log/error text."""
+    """'infra' | 'content' | 'permanent' | 'budget' | 'timeout' for an exception or a log/error text."""
     if isinstance(exc_or_text, BaseException):
         text = f"{type(exc_or_text).__name__}: {exc_or_text}"
         if isinstance(exc_or_text, (TimeoutError, ConnectionError)):
@@ -135,6 +142,12 @@ def record_failure(db, key, error, now):
             text = str(error)[:300]
             if cls in (PERMANENT, BUDGET):
                 dec, status, nxt = Decision("drop", None, cls), DROPPED, None
+            elif cls == TIMEOUT:
+                if attempts >= LLM_TIMEOUT_MAX_ATTEMPTS:
+                    dec, status, nxt = Decision("drop", None, cls), DROPPED, None
+                else:
+                    nxt = now + LLM_TIMEOUT_DELAY
+                    dec, status = Decision("retry_at", nxt, cls), PENDING
             elif cls == CONTENT:
                 if attempts >= CONTENT_MAX_ATTEMPTS:
                     dec, status, nxt = Decision("drop", None, cls), DROPPED, None

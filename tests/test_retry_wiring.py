@@ -8,7 +8,7 @@ from tgsolver.mcp_client import McpError
 from tgsolver.service import Service
 from wiring import FakeLLM, FakeTg, GOOD_UZ, Base, make_config
 
-INFRA = llm.LLMError("opus: timeout after 300s")
+INFRA = llm.LLMError("claude: the shared server restarted; retry the call")
 
 
 class Clock:
@@ -163,6 +163,26 @@ class ContentAndPermanentTest(RetryBase):
         self.svc.cycle()
         self.assertEqual(self.state(), "dropped")
         self.assertEqual(self.outcomes(), ["failed"])
+
+    def test_an_llm_timeout_is_retried_once_then_failed_and_reported_once(self):
+        """DECISION-006: a call that ran into its time limit usually does it again; one retry, then give up."""
+        self.add(11)
+        self.llm.error = llm.LLMError("opus: timeout after 300s")
+        self.svc.cycle()
+        self.assertEqual(self.state(), "pending")                  # first failure: waits for the retry
+        self.assertEqual(self.outcomes(), [])
+        self.svc.cycle()                                           # not due yet: skipped
+        self.assertEqual(self.svc.retry_attempts("grp", 11), 1)
+        self.clock.sleep(retry.LLM_TIMEOUT_DELAY + 1)
+        self.llm.error = llm.LLMError("opus: timeout after 300s")   # the fake's error is one-shot: the retry times out too
+        self.svc.cycle()                                           # the one retry fails again
+        self.assertEqual(self.state(), "dropped")
+        self.assertEqual(self.outcomes(), ["failed"])
+        for _ in range(3):                                         # nothing runs it again
+            self.clock.sleep(4000)
+            self.svc.cycle()
+        self.assertEqual(self.outcomes(), ["failed"])
+        self.assertEqual(len([t for t in self.tg.texts("me") if "bajarilmadi" in t]), 1)
 
     def test_a_budget_stop_is_dropped_at_once_reported_once_and_never_retried(self):
         """The cap exists so a task cannot burn money; retrying it would burn the same cap again (M1: $1.15, then $1.43)."""

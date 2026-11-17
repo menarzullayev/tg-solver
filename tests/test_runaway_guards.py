@@ -60,14 +60,14 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(retry.classify_error(err), retry.BUDGET)
         self.assertEqual(llm.usage_here()["cost"], 0.07)          # what it spent is still booked
 
-    def test_a_timeout_is_an_infra_error_too(self):
+    def test_a_timeout_is_a_timeout_error_with_one_retry(self):
         def boom(cmd, **k):
             raise subprocess.TimeoutExpired(cmd, 300)
 
         with mock.patch.object(llm.subprocess, "run", side_effect=boom):
             with self.assertRaises(llm.LLMError) as cm:
                 llm.run("opus", "s", "t", {}, timeout=300)
-        self.assertEqual(retry.classify_error(cm.exception), retry.INFRA)
+        self.assertEqual(retry.classify_error(cm.exception), retry.TIMEOUT)
 
 
 class ServiceGuardsTest(Base):
