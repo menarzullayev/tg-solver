@@ -17,6 +17,11 @@ kind:
   theory notes or reference pages with nothing to solve, messages that only answer or
   discuss someone else's question, and requests that cannot be answered from what is
   visible (for example "help with problem 3" with no problem shown anywhere in the context).
+  A question that only asks WHERE a problem or text comes from (which book, collection,
+  author, edition or page a problem is taken from: "qaysi kitob bu", "qaysi to'plamdan",
+  "kimning masalasi", "which book is this"), or which book to study from, is "none" even when
+  a problem is shown: naming a source cannot be checked and a guessed one would be invented.
+  If the same message also asks to solve the problem, it is a "task".
   A question from a test or exam screenshot is an ordinary "task", whatever the screenshot
   shows (a timer, an answer counter, "Keyingi" buttons, marked answers): people post them
   after the test to see where they went wrong or how an unsolved question is done.
