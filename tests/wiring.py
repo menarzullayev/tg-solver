@@ -79,6 +79,7 @@ class FakeLLM:
         self.solve, self.solve_assumed, self.repair, self.lang_fix = [], [], [], []
         self.verify = {"verdict": "correct", "independent_answer": "4", "issues": "", "figure_ok": True,
                        "bad_figures": [], "statement_matches": True, "contradicts_earlier": False, "issue_kind": "none"}
+        self.verify_queue = []             # verdict dicts returned first (one per verify call), then self.verify
         self.error = None                  # an exception to raise on the next solve
         self.error_always = None           # ... or on every solve
 
@@ -119,6 +120,8 @@ class FakeLLM:
                 raise item
             return {"message": item}
         if name == "verify":
+            if self.verify_queue:
+                return dict(self.verify_queue.pop(0))
             return dict(self.verify)
         raise AssertionError(f"unexpected schema {schema!r}")
 

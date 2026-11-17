@@ -1024,7 +1024,8 @@ class Service:
             if used:
                 self.store.add_usage(chat, msg_id, stage, model, used)
 
-    def process(self, batch, to_saved=False, forced=False, owner_note="", target_id=None):
+    def process(self, batch, to_saved=False, forced=False, owner_note="", target_id=None, solve_model=None,
+                escalated=False):
         """forced: the owner asked for this message by command, so age, earlier answers and a
         "not a task" triage do not stop it. Verification and the confidence gate still apply."""
         cfg = self.cfg
@@ -1109,7 +1110,22 @@ class Service:
                         + "".join(f"\n<earlier_answer>\n{t[:6000]}\n</earlier_answer>" for t in earlier[-3:])
                         if earlier else "")
         trace["earlier_answers"] = len(earlier)
-        models = cfg["models"]
+        models = dict(cfg["models"])
+        # DECISION-006 / M1 arm C: models.solve is tried first (sonnet); when the checker (opus) does not confirm it,
+        # or it cannot solve, the SAME request is run again from the start with models.escalate (opus). `escalated`
+        # marks that second pass, so it can never loop. Off when models.escalate is missing or equals models.solve.
+        if solve_model:
+            models["solve"] = solve_model
+        escalate_to = models.get("escalate")
+        first_pass = bool(escalate_to) and not escalated and models["solve"] != escalate_to
+        if escalated:
+            trace["escalated"] = True
+
+        def escalate(why):
+            self.count("escalated_" + why)
+            log.info("%s/%s: escalating to %s (%s)", chat, ids, escalate_to, why)
+            return self.process(batch, to_saved, forced, owner_note, target_id, solve_model=escalate_to,
+                                escalated=True)
 
         ask = lambda stage, *a: self.ask(chat, ids[-1], stage, *a)
         language = self.language(chat)                  # config "languages": 'uz' (follow the person) or 'ru'
@@ -1166,6 +1182,8 @@ class Service:
             if alt is not None:
                 solved, assumed = alt, True
                 trace["assumed"] = True
+        if first_pass and solved["status"] == "cannot_solve":
+            return escalate("cannot_solve")
         message = solved["message"]
         trace["solved"] = {k: v for k, v in solved.items() if k != "message"}
         figs = self.draw(solved["figures"], chat, target, paths) if solved["status"] == "solved" else {}
@@ -1266,6 +1284,11 @@ class Service:
             bad = [n for n in verdict.get("bad_figures") or [] if n in figs] or list(figs)
             log.info("%s/%s drawings rejected by the checker: %s", chat, target, bad)
             figs = {n: f for n, f in figs.items() if n not in bad}
+
+        if first_pass and not (verdict["verdict"] == "incorrect" and verdict.get("issue_kind") == "format"
+                               and verdict.get("statement_matches", True)):
+            if verdict["verdict"] != "correct" or not verdict.get("statement_matches", True):
+                return escalate("unconfirmed")      # the cheap first pass was not confirmed: opus solves it
 
         chem_problems = chem.check(message)         # arithmetic: atoms, charge and molar masses
         # 2026-11-10: every plain-number equality re-computed, and Chargaff's rule for DNA

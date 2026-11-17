@@ -113,3 +113,12 @@ restart. The service must be restarted by the owner to load this change.
 | budget | `--max-budget-usd` reached | never retried, dropped at once, reported once |
 | content | the model returned no usable answer | `max_attempts` (3) tries, then draft |
 | permanent | chat/message gone | dropped at once |
+
+## Solver policy C (owner's decision 2026-11-17, after M1)
+`models.solve = "sonnet"`, `models.escalate = "opus"`, `models.verify = "opus"` (config.json, live, uncommitted like the owner's other edits).
+The first pass is sonnet (effort medium); if the opus checker does not confirm it (verdict not `correct`, or the statement does not match;
+a format-only complaint does not count), or sonnet returns `cannot_solve`, the SAME request is run again from the start with opus
+(`Service.process(..., solve_model=escalate, escalated=True)`; the second pass never escalates again). One job row is written, by the pass
+that finishes it; every call of both passes is booked in `usage`. Counters: `escalated_unconfirmed`, `escalated_cannot_solve`.
+Roll back: set `"solve": "opus"` and delete `"escalate"` (no restart needed beyond the usual one). M1 numbers: reference match 78% vs 86%
+(math 5/15 vs 8/15), cost -34%; watch the escalation rate and the owner's `.undo`/`.fix` per subject.
