@@ -289,12 +289,18 @@ class Service:
 
     FORBIDDEN = ("ChannelForbidden", "ChatForbidden")
 
+    def is_me(self, chat):
+        """True for the drafts chat. The config may hold a numeric supergroup id (an int) while the database
+        and the commands read from it carry chat ids as text, so `chat == self.me` was always false there
+        (2026-11-16: `.send` raised KeyError('send') in the owner's drafts group)."""
+        return str(chat) == str(self.me)
+
     def check_access(self, chat, error):
         """A watched group that cannot be read: if Telegram says the account was removed (or the group is
         gone), stop watching it and tell the owner (owner decision of 2026-11-09: the account had been
         removed from Kimyo_Sertifikat_Chat for a day before anyone noticed). Any other error, such as a
         network fault, leaves the group watched."""
-        if chat == self.me or chat not in self.rt.chats:
+        if self.is_me(chat) or chat not in self.rt.chats:
             return
         checked = getattr(self, "access_checked", {})
         self.access_checked = checked
@@ -422,7 +428,7 @@ class Service:
         photos = dict(photos or {})
         pages = self.handwritten_pages(chat, text, photos, key or reply_to)
         # the group's last solved problems under every group answer (2026-11-09); not in drafts or DMs
-        group = chat != self.me and chat in self.rt.chats and self.cfg.get("recent_block", True)
+        group = not self.is_me(chat) and chat in self.rt.chats and self.cfg.get("recent_block", True)
         # the block lives only where links survive: guard bots deleted it everywhere else, plain URLs
         # and hidden links alike (tests of 2026-11-09), so those groups get no block at all
         with_recent = group and recent.links_ok(self.cfg, chat)
@@ -439,7 +445,7 @@ class Service:
         rest = pages[len(inline):]
         # with the pages on top, the message shows the answer and keeps the full text collapsed
         # (owner decision of 2026-11-09); a draft in Saved Messages stays whole for review
-        shown = recent.short_answer(text) if inline and chat != self.me and self.cfg.get("short_answers", True) else text
+        shown = recent.short_answer(text) if inline and not self.is_me(chat) and self.cfg.get("short_answers", True) else text
         if with_recent:
             block = recent.rich_block(self.cfg, chat, ids)
             text, shown = recent.with_block(text, block), recent.with_block(shown, block)
@@ -530,6 +536,22 @@ class Service:
         return (f"{head}\n\n> {reason}\n\n[Asl xabar]({link}) · yuborish: shu xabarga `.send` deb reply qiling, "
                 f"izoh bilan tuzatish: `.send izoh`\n\n")
 
+    UNSOLVED = {"cannot_solve": "yechib bo'lmadi", "need_clarification": "aniqlashtirish kerak"}
+
+    def unsolved_note(self, chat, msg_id, status, text):
+        """Owner decision of 2026-11-17: "cannot solve" and "needs clarification" are not answers. They used to be
+        posted as drafts, so 8 of the 12 drafts in the owner's drafts group were "there is no task here" (one of
+        them empty) and `.send` would have posted such an explanation in a group. The owner gets one short notice
+        instead; nothing is stored as a draft, so there is nothing for `.send` to post."""
+        dm = str(chat).lstrip("-").isdigit()
+        link = f"tg://openmessage?user_id={chat}&message_id={msg_id}" if dm else f"https://t.me/{chat}/{msg_id}"
+        excerpt = " ".join((text or "").split())
+        excerpt = excerpt[:300] + ("…" if len(excerpt) > 300 else "")
+        note = f"ℹ️ **{'lichka' if dm else chat}** · {self.UNSOLVED.get(status, status)}"
+        if excerpt:
+            note += f"\n\n> {excerpt}"
+        self.send(self.me, f"{note}\n\n[Asl xabar]({link}) · qayta yechish: `.solve izoh`")
+
     def draft(self, chat, msg_id, reason, text, photo=None, batch_ids=(), photos=None):
         photos = dict(photos or {})
         if photo:
@@ -553,7 +575,7 @@ class Service:
         for chat in chats:
             if chat not in due:
                 continue
-            mine = chat == self.me                  # Saved Messages: only commands matter there
+            mine = self.is_me(chat)                 # Saved Messages: only commands matter there
             dm = chat in private                    # a student's private chat (owner decision of 2026-11-09)
             scope = control.ME_COMMANDS if mine else set() if dm else control.GROUP_COMMANDS
             last = self.store.last_seen(chat)
@@ -779,7 +801,7 @@ class Service:
             self.cmd_stat(cmd, arg)
             self.store.update(chat, cmd["id"], status="me")
             return
-        if chat == self.me:
+        if self.is_me(chat):
             if name == "send":
                 answer = self.cmd_send(cmd, arg)
             else:
@@ -802,13 +824,14 @@ class Service:
         """`.stat [N|bugun]` in Saved Messages or any watched group: the full statistics where it was
         written (owner decision of 2026-11-09), a short text and two pictures. In a group the command
         message is removed; in a page-only group the text goes as the album's caption."""
-        chat = cmd["chat"]
-        if chat != self.me:
+        mine = self.is_me(cmd["chat"])
+        chat = self.me if mine else cmd["chat"]         # the drafts chat goes out as the config writes it (an int)
+        if not mine:
             self.delete_command(cmd)
         try:
             days = stats.parse_period(arg)
         except ValueError:
-            self.send(self.me, "Yozilishi: `.stat`, `.stat 7` yoki `.stat bugun`", reply_to=cmd["id"] if chat == self.me else None)
+            self.send(self.me, "Yozilishi: `.stat`, `.stat 7` yoki `.stat bugun`", reply_to=cmd["id"] if mine else None)
             return
         data = stats.compute(self.store.db, self.cfg, list(self.rt.chats), days)
         out = self.data / "stats"
@@ -816,7 +839,7 @@ class Service:
         with self.render_lock:
             pictures = stats.render(data, out)
         text = stats.text(data)
-        reply_to = cmd["id"] if chat == self.me else None
+        reply_to = cmd["id"] if mine else None
         if str(chat) in map(str, self.cfg.get("pages_only", [])):
             args = {"chat_id": chat, "file_paths": [str(p) for p in pictures], "caption": text}
             if len(pictures) > 1:
@@ -874,6 +897,13 @@ class Service:
         d = parts[0]
         chat, target = d["origin_chat"], d["target_id"]
         ids = [int(i) for i in d["batch_ids"].split(",")]
+        # a draft of an older build that is only the model's "nothing to solve" explanation, or has no text at
+        # all, is not an answer: it must never reach a group (owner decision of 2026-11-17)
+        job = self.store.db.execute("SELECT outcome FROM jobs WHERE chat=? AND msg_ids=? ORDER BY job DESC LIMIT 1",
+                                    (chat, d["batch_ids"])).fetchone()
+        if not (d["text"] or "").strip() or (job and job["outcome"] in ("draft_cannot_solve", "draft_need_clarification")):
+            return ("Bu qoralama javob emas (yechib bo'lmadi yoki aniqlashtirish matni), guruhga yuborilmaydi. "
+                    "Qayta yechish: asl xabarga `.solve izoh` deb reply qiling.")
         if arg:
             self.process(self.store.rows(chat, ids), forced=True,
                          owner_note=self.correction(d["text"], arg), target_id=target)
@@ -919,7 +949,7 @@ class Service:
         key = (cmd["chat"], cmd["id"])
         mine = cmd["sender_id"] in self.owners and cmd["status"] == "cmd"
         parsed = control.parse_command(cmd["text"])
-        if not self.cfg.get("delete_command", True) or key in self.deleted or not mine or cmd["chat"] == self.me \
+        if not self.cfg.get("delete_command", True) or key in self.deleted or not mine or self.is_me(cmd["chat"]) \
                 or parsed is None or parsed[0] not in control.GROUP_COMMANDS:
             return
         self.deleted.add(key)
@@ -1208,8 +1238,11 @@ class Service:
                     return done("asked", question, message)
                 except McpError as e:
                     log.warning("%s/%s: %s", chat, target, e)
-            self.draft(chat, target, f"model holati: {solved['status']}", place_figure(message, False),
-                       batch_ids=ids)
+            if solved["status"] in self.UNSOLVED:
+                self.unsolved_note(chat, target, solved["status"], message)
+            else:
+                self.draft(chat, target, f"model holati: {solved['status']}", place_figure(message, False),
+                           batch_ids=ids)
             return done("draft_" + solved["status"], answer=message)
 
         # T7: the reply must be in the language and script the person (or the group's config) asked for

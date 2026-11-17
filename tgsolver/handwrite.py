@@ -116,6 +116,19 @@ REWRITE = [
     (r"\\bmod(?![a-z])", r"\\ \\mathrm{mod}\\ "), (r"\\&", "&"),
     # mathtext has no \mathbb with a custom font set (oliy_matematika_tv 2746169): the Unicode letters
     (r"\\mathbb\s*(?:\{\s*([A-Z])\s*\}|([A-Z]))", lambda m: DOUBLE_STRUCK[m.group(1) or m.group(2)]),
+    # 2026-11-17 (Milliy_Sertifikat_BMBA 1018468: `\iff` and `\lt` made a correct proof a draft; 4 more such drafts
+    # since 2026-11-08): logic, comparison and arrow macros that mathtext cannot parse
+    (r"\\iff(?![a-zA-Z])", r"\\Longleftrightarrow"), (r"\\impliedby(?![a-zA-Z])", r"\\Longleftarrow"),
+    (r"\\implies(?![a-zA-Z])", r"\\Longrightarrow"),
+    (r"\\lt(?![a-zA-Z])", "<"), (r"\\gt(?![a-zA-Z])", ">"),
+    (r"\\land(?![a-zA-Z])", r"\\wedge"), (r"\\lor(?![a-zA-Z])", r"\\vee"), (r"\\lnot(?![a-zA-Z])", r"\\neg"),
+    (r"\\xrightarrow\{([^{}]*)\}", r"\\overset{\1}{\\longrightarrow}"),
+    # \buildrel\frown\over{KM} (an arc over letters, Milliy_Sertifikat_BMBA 2418)
+    (r"\\buildrel\s*(\\[a-zA-Z]+|[^\s\\])\s*\\over\s*(?:\{([^{}]*)\}|(\S))",
+     lambda m: r"\overset{" + m.group(1) + "}{" + (m.group(2) if m.group(2) is not None else m.group(3)) + "}"),
+    (r"\\(mathrm|mathbf|mathit|mathsf|mathcal)\s+([A-Za-z0-9])", r"\\\1{\2}"),      # A^{\mathrm T}
+    (r"\\textbf\{", r"\\mathbf{"), (r"\\textit\{", r"\\mathit{"), (r"\\textrm\{", r"\\mathrm{"),
+    (r"\\hspace\*?\{[^{}]*\}", r"\\ "),
 ]
 ONE = r"(\\[a-zA-Z]+|\{[^{}]*\}|[0-9a-zA-Z])"     # one argument: a command, a group or a single character
 
