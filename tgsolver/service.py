@@ -158,6 +158,30 @@ def clean_question(text):
     return text if 10 <= len(text) <= 300 and not QUESTION_BAD.search(text) else None
 
 
+def unwrap_json_message(solved):
+    """(solved, changed). A model may put its whole structured answer, `{"message": "...", "figures": []}`, into the
+    `message` field (2026-11-17, Sonnet, oliy_matematika_tv 2746448: the draft was raw JSON, the format check and the
+    repair both failed on it). Only a JSON object with a non-empty string `message` is opened; any other text,
+    including a real answer that happens to start with "{", is left as it is."""
+    text = solved.get("message")
+    if not isinstance(text, str):
+        return solved, False
+    stripped = text.strip()
+    if not (stripped.startswith("{") and stripped.endswith("}")):
+        return solved, False
+    try:
+        obj = json.loads(stripped)
+    except ValueError:
+        return solved, False
+    inner = obj.get("message") if isinstance(obj, dict) else None
+    if not isinstance(inner, str) or not inner.strip():
+        return solved, False
+    out = dict(solved, message=inner)
+    if not solved.get("figures") and isinstance(obj.get("figures"), list):
+        out["figures"] = obj["figures"]
+    return out, True
+
+
 def prompt(name):
     return (ROOT / "prompts" / f"{name}.md").read_text(encoding="utf-8")
 
@@ -1212,6 +1236,10 @@ class Service:
             if alt is not None:
                 solved, assumed = alt, True
                 trace["assumed"] = True
+        solved, unwrapped = unwrap_json_message(solved)
+        if unwrapped:
+            self.count("unwrapped_json")
+            log.info("%s/%s: the model wrapped its answer in JSON inside `message`; opened", chat, ids)
         if first_pass and solved["status"] == "cannot_solve":
             return escalate("cannot_solve")
         message = solved["message"]
