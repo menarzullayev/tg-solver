@@ -15,7 +15,6 @@ INFRA_MSGS = [
     "FLOOD_WAIT_427",
     "[WinError 10054] connection reset by peer",
     "Connection refused",
-    "claude: budget exceeded",
     "claude: timeout after 300s",
 ]
 
@@ -225,3 +224,28 @@ def test_second_connection_sees_wal_data(tmp_path):
     record_failure(a, K, "timed out", T0)
     assert due(b, T0 + 60) == [K]
     a.close(); b.close()
+
+
+@pytest.mark.parametrize("text", [
+    "claude: budget exceeded", "opus: budget exceeded (error_max_budget_usd): Reached maximum budget ($1)",
+    "error_max_budget_usd", "terminal_reason budget_exhausted",
+])
+def test_budget_messages_are_their_own_class_never_infra(text):
+    assert classify_error(text) == "budget"
+    assert classify_error(RuntimeError(text)) == "budget"
+
+
+def test_a_budget_failure_is_dropped_at_once_and_never_retried(tmp_path):
+    from tgsolver import retry
+    db = retry.open_db(tmp_path / "r.db")
+    key = ("grp", 7)
+    dec = retry.record_failure(db, key, RuntimeError("opus: budget exceeded (error_max_budget_usd)"), 1000.0)
+    assert (dec.action, dec.error_class) == ("drop", "budget")
+    assert retry.due(db, 10_000.0) == []
+    assert retry.status_of(db, key) == retry.DROPPED
+    # the same message after an earlier infra failure of the same key starts the budget story over and still drops
+    dec2 = retry.record_failure(db, ("grp", 8), RuntimeError("timeout after 300s"), 2000.0)
+    assert dec2.action == "retry_at"
+    dec3 = retry.record_failure(db, ("grp", 8), RuntimeError("budget exceeded"), 2100.0)
+    assert (dec3.action, dec3.error_class) == ("drop", "budget")
+    assert retry.due(db, 99_999.0) == []

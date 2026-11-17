@@ -53,11 +53,11 @@ class CommandLineTest(unittest.TestCase):
         self.assertIsInstance(out, llm.LLMError)
         self.assertNotIn("cmd", seen)
 
-    def test_a_budget_stop_is_an_infra_error_the_retry_queue_understands(self):
+    def test_a_budget_stop_is_a_budget_error_the_retry_queue_never_retries(self):
         _, err = run_with(BUDGET, max_budget_usd=0.05)
         self.assertIsInstance(err, llm.LLMError)
         self.assertIn("budget exceeded", str(err))
-        self.assertEqual(retry.classify_error(err), retry.INFRA)
+        self.assertEqual(retry.classify_error(err), retry.BUDGET)
         self.assertEqual(llm.usage_here()["cost"], 0.07)          # what it spent is still booked
 
     def test_a_timeout_is_an_infra_error_too(self):

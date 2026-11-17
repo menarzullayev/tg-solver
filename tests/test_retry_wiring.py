@@ -164,6 +164,22 @@ class ContentAndPermanentTest(RetryBase):
         self.assertEqual(self.state(), "dropped")
         self.assertEqual(self.outcomes(), ["failed"])
 
+    def test_a_budget_stop_is_dropped_at_once_reported_once_and_never_retried(self):
+        """The cap exists so a task cannot burn money; retrying it would burn the same cap again (M1: $1.15, then $1.43)."""
+        self.add(11)
+        self.llm.error = llm.LLMError("opus: budget exceeded (error_max_budget_usd): Reached maximum budget ($1)")
+        self.svc.cycle()
+        self.assertEqual(self.state(), "dropped")
+        self.assertEqual(self.outcomes(), ["failed"])
+        calls_after_first = self.llm.calls if hasattr(self.llm, "calls") else None
+        for _ in range(4):                       # later cycles must not run the task again
+            self.clock.sleep(4000)
+            self.svc.cycle()
+        self.assertEqual(self.outcomes(), ["failed"])
+        if calls_after_first is not None:
+            self.assertEqual(self.llm.calls, calls_after_first)
+        self.assertEqual(len([t for t in self.tg.texts("me") if "bajarilmadi" in t]), 1)
+
     def test_retry_queue_false_restores_the_in_memory_behaviour(self):
         self.svc.cfg["retry_queue"] = False
         self.add(11)

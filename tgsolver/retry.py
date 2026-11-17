@@ -8,6 +8,9 @@ Error classes (see PATTERNS):
   content   the model could not produce a usable answer: old behaviour, CONTENT_MAX_ATTEMPTS
             tries (next poll), then drop to draft.
   permanent chat removed / message deleted: never retried.
+  budget    the call hit its --max-budget-usd cap: the task is too expensive for the guard, so a retry would
+            burn the same cap again (measured: one task cost $1.15 and $1.43 in two runs). Never retried,
+            dropped at once (the owner gets the usual failure notice).
 
 API (all functions take the handle returned by open_db):
   record_failure(db, key, error, now) -> Decision(action, when, error_class)
@@ -23,18 +26,19 @@ import sqlite3
 import threading
 from dataclasses import dataclass
 
-INFRA, CONTENT, PERMANENT = "infra", "content", "permanent"
+INFRA, CONTENT, PERMANENT, BUDGET = "infra", "content", "permanent", "budget"
 
-# (class, regex). Checked in this order: permanent, infra, content; anything unknown is content,
+# (class, regex). Checked in this order: budget, permanent, infra, content; anything unknown is content,
 # so an unclassified failure keeps the old bounded behaviour and can never retry forever.
 PATTERNS = [
+    (BUDGET, r"budget exceeded|error_max_budget|maximum budget|budget_exhausted"),
     (PERMANENT, r"chat not found|peer id invalid|CHANNEL_PRIVATE|USER_BANNED_IN_CHANNEL"
                 r"|(kicked|banned|removed) from (the )?(group|chat|channel)|chat (was )?(deleted|removed)"
                 r"|message (was )?deleted|message to (reply|be replied)[a-z ]* not found"
                 r"|MESSAGE_ID_INVALID|message not found"),
     (INFRA, r"not readable by this service|server closed the connection|timed out|GEN-TIMEOUT"
             r"|rate limit|flood[ _]?wait|WinError|connection (was )?(reset|refused|aborted)"
-            r"|shared server restarted|budget exceeded|timeout after|temporarily unavailable"
+            r"|shared server restarted|timeout after|temporarily unavailable"
             r"|service unavailable|overloaded|ConnectionError|BrokenPipe"),
     (CONTENT, r"draft_cannot_solve|cannot[_ ]solve|no solution|did not return a solution"
               r"|schema|structured_output|invalid json|not valid json|empty (answer|result|message)"),
@@ -51,7 +55,7 @@ PENDING, DONE, DROPPED, STALE = "pending", "done", "dropped", "stale"
 
 
 def classify_error(exc_or_text):
-    """'infra' | 'content' | 'permanent' for an exception or a log/error text."""
+    """'infra' | 'content' | 'permanent' | 'budget' for an exception or a log/error text."""
     if isinstance(exc_or_text, BaseException):
         text = f"{type(exc_or_text).__name__}: {exc_or_text}"
         if isinstance(exc_or_text, (TimeoutError, ConnectionError)):
@@ -129,7 +133,7 @@ def record_failure(db, key, error, now):
                     attempts = 0                              # the schedule of the new class starts over
             attempts += 1
             text = str(error)[:300]
-            if cls == PERMANENT:
+            if cls in (PERMANENT, BUDGET):
                 dec, status, nxt = Decision("drop", None, cls), DROPPED, None
             elif cls == CONTENT:
                 if attempts >= CONTENT_MAX_ATTEMPTS:
