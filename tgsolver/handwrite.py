@@ -932,9 +932,28 @@ def ensure_marks(markdown, limit=6):
     return "\n".join(out)
 
 
+WARNING_QUOTE = re.compile(r"^>\s*⚠️?\s*(.+)$", re.M)
+ASSUMPTION = re.compile(r"^\*\*Taxmin\.\*\*\s*(.+)$", re.M)
+
+
+def banner_up(markdown):
+    """The reading assumption ("**Taxmin.** ...") and the gate warnings ("> ⚠️ ...") move to the top of the
+    first page as one blue warning paragraph, above the title (DECISION-010): the reader meets them before the
+    solution, not after it. Without any, the text is unchanged."""
+    found = [m.group(1).strip() for m in ASSUMPTION.finditer(markdown)]
+    found += [m.group(1).strip() for m in WARNING_QUOTE.finditer(markdown)]
+    if not found:
+        return markdown
+    body = ASSUMPTION.sub("", WARNING_QUOTE.sub("", markdown))
+    body = re.sub(r"\n{3,}", "\n\n", body).lstrip()
+    text = " ".join(t.replace("!!", "!") for t in found)
+    label = "Taxmin: " if ASSUMPTION.search(markdown) else ""
+    return f"!!{label}{text}!!" + chr(10) * 2 + body
+
+
 def prepare(markdown):
     """The text as the hand-drawn styles draw it."""
-    return ensure_marks(quote_statement(markdown))
+    return ensure_marks(quote_statement(banner_up(markdown)))
 
 
 @contextlib.contextmanager

@@ -498,6 +498,11 @@ class Service:
         if with_recent:
             block = recent.rich_block(self.cfg, chat, ids)
             text, shown = recent.with_block(text, block), recent.with_block(shown, block)
+        if not self.is_me(chat) and self.cfg.get("reaction_ask", True) and NOTES[language_of(text)] in text:
+            # DECISION-010: a rich answer closes with the invitation too (after the AI note, so the note is
+            # still the last quote that short_answer and with_block look for; not in drafts)
+            ask = "\n\n" + REACTION_ASK[language_of(text)]
+            text, shown = text.rstrip() + ask, shown.rstrip() + ask
         sent = None
         if inline:
             base = max(photos, default=0)

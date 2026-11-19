@@ -10,8 +10,8 @@
 2. Footer of a hand-drawn page: the long closing quote is replaced by one short line beside the signature, in the language of the answer (`disclosure.FOOTER_NOTES`): "AI (Claude) yordamida tayyorlandi · xato topsangiz, javob ostida yozing · @menarzullayev"; the font shrinks until the line fits the page. Rich messages and captions keep the full note (and its "mustaqil tekshiruv" wording). Plain (grid) pages keep the quote.
 3. Caption of pages-only groups: a closing line inviting a reaction (`disclosure.REACTION_ASK`: "Foydali bo'lsa, 👍 bosing", Cyrillic and Russian forms); config `reaction_ask` (default true); only added together with the AI note.
 
-## Still open (second round)
-- Rich group structure, the draft card in Saved, the place of "Taxmin." and the warnings (top of the page instead of the bottom).
+4. Second round (same day): the reading assumption ("**Taxmin.**") and the gate warnings (the quoted warning lines) move to the TOP of the first page as one blue warning paragraph above the title (`handwrite.banner_up`, hand-drawn styles only); rich messages keep them in the text. The rich message (oliy_matematika_tv, DMs) keeps its structure and also closes with the reaction ask, after the AI note, not in drafts.
+5. Drafts: the owner finds the NUMBER of drafts more important than the card's look; the card stays as it is; analysis of what still lands in Saved is a separate topic.
 
 ## Notes
 - Tests: `FooterTest` in `tests/test_handwrite_style.py`; conftest resets the handwrite flags after every test (Service() sets them).

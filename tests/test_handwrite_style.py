@@ -322,3 +322,51 @@ class FooterTest(unittest.TestCase):
         before = hw.FOOTER_NOTE
         self.texts(self.noted(), STYLE="sepia")
         self.assertEqual(hw.FOOTER_NOTE, before)
+
+
+
+class BannerTest(unittest.TestCase):
+    """DECISION-010: the assumption and the gate warnings go to the top of the first page."""
+    WARN = "> ⚠️ Avtomatik hisob tekshiruvi bir tenglikni tasdiqlay olmadi."
+
+    def test_a_warning_quote_becomes_a_top_paragraph(self):
+        out = hw.banner_up("# T\n\nDemak, 5.\n\n" + self.WARN + "\n\n> Yechim AI.\n")
+        self.assertTrue(out.startswith("!!Avtomatik hisob tekshiruvi"))
+        self.assertNotIn("⚠", out)
+        self.assertIn("> Yechim AI.", out)                                    # the AI note quote stays where it was
+
+    def test_the_assumption_is_labelled_and_leaves_its_place(self):
+        out = hw.banner_up("# T\n\n**Taxmin.** x^2 deb o'qildi.\n\n**Shart.** Yeching.\n")
+        self.assertTrue(out.startswith("!!Taxmin: x^2 deb o'qildi.!!"))
+        self.assertNotIn("**Taxmin.**", out)
+        self.assertIn("**Shart.**", out)
+
+    def test_both_share_one_paragraph(self):
+        out = hw.banner_up("# T\n\n**Taxmin.** A.\n\nDemak, 5.\n\n" + self.WARN + "\n")
+        first = out.split("\n\n")[0]
+        self.assertEqual(first.count("!!"), 2)
+        self.assertIn("A.", first)
+        self.assertIn("Avtomatik", first)
+
+    def test_nothing_changes_without_them(self):
+        text = "# T\n\nDemak, 5.\n\n> Yechim AI.\n"
+        self.assertEqual(hw.banner_up(text), text)
+
+    def test_exclamations_inside_the_text_cannot_break_the_tag(self):
+        out = hw.banner_up("# T\n\n> ⚠️ Diqqat!! xato bo'lishi mumkin.\n")
+        self.assertEqual(out.split("\n\n")[0].count("!!"), 2)
+
+    def test_the_banner_is_drawn_blue_with_a_bar_in_the_margin(self):
+        text = "# 1-masala\n\n**Shart.** 2+3.\n\nDemak, ==5==.\n\n" + self.WARN + "\n\n## Javob\n\n5\n"
+        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(hw, "STYLE", "sepia"):
+            img = Image.open(hw.render(text, Path(tmp) / "b")[0]).convert("RGB")
+            x0, x1 = int(hw.LEFT * 150 / 25.4) - 60, int(hw.LEFT * 150 / 25.4) - 5
+            rows = [y for y in range(img.height) if any(img.getpixel((x, y))[2] > 140 and img.getpixel((x, y))[0] < 90
+                                                          for x in range(x0, x1))]
+            self.assertTrue(rows)
+            self.assertLess(min(rows), 400)                                   # at the top of the page, not at the end
+
+    def test_plain_style_leaves_the_warning_quote_at_the_end(self):
+        text = "# T\n\nDemak, 5.\n\n" + self.WARN + "\n"
+        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(hw, "STYLE", "grid"):
+            self.assertEqual(len(hw.render(text, Path(tmp) / "g")), 1)

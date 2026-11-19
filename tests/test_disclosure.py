@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest import mock
 
 from tgsolver import disclosure, handwrite as hw, service
-from tgsolver.disclosure import NOTES, language_of, with_note
+from tgsolver.disclosure import NOTES, REACTION_ASK, language_of, with_note
 from tests.test_guards import GROUP, GuardTest
 
 UZ = "# Misol\n\n**Shart.** $2+2$ ni toping.\n\n## Javob\n\n$4$"
@@ -47,7 +47,9 @@ class PostedAnswerTest(GuardTest):
 
     def test_a_posted_answer_ends_with_the_note(self):
         self.assertEqual(self.run_request(), [GROUP])
-        self.assertTrue(self.posted()[-1].rstrip().endswith(NOTES["uz"]))
+        # the note, then the invitation to react (DECISION-010)
+        self.assertTrue(self.posted()[-1].rstrip().endswith(NOTES["uz"] + "\n\n" + REACTION_ASK["uz"]))
+        self.assertIn(NOTES["uz"], self.posted()[-1])
 
     def test_the_note_can_be_switched_off(self):
         self.svc.cfg["ai_note"] = False

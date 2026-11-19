@@ -109,7 +109,9 @@ class SendTest(unittest.TestCase):
         self.svc.send_answer("safe", ANSWER, reply_to=7)
         text = self.calls[-1][1]["text"]
         self.assertIn("#yechimlar", text)
-        self.assertTrue(text.rstrip().endswith(NOTES["uz"]))
+        # the block sits before the note, the reaction ask (DECISION-010) after it
+        self.assertTrue(text.rstrip().endswith(NOTES["uz"] + "\n\n" + REACTION_ASK["uz"]))
+        self.assertLess(text.index("#yechimlar"), text.index(NOTES["uz"]))
 
     def test_a_page_only_group_gets_the_caption(self):
         with mock.patch.object(self.svc, "handwritten_pages", return_value=[Path("p1.png"), Path("p2.png")]), \
@@ -128,6 +130,27 @@ class SendTest(unittest.TestCase):
         text = self.calls[-1][1]["text"]
         self.assertNotIn("#yechimlar", text)
         self.assertNotIn("yechilgan masalalar", text)
+
+    def test_a_rich_answer_closes_with_the_reaction_ask_after_the_note(self):
+        self.svc.cfg["pages_only"] = []
+        self.svc.send_answer("guarded", ANSWER, reply_to=7)
+        text = self.calls[-1][1]["text"]
+        self.assertTrue(text.rstrip().endswith(NOTES["uz"] + chr(10) * 2 + REACTION_ASK["uz"]))
+
+    def test_the_reaction_ask_can_be_switched_off_in_a_rich_answer(self):
+        self.svc.cfg["pages_only"] = []
+        self.svc.cfg["reaction_ask"] = False
+        self.svc.send_answer("guarded", ANSWER, reply_to=7)
+        self.assertNotIn(REACTION_ASK["uz"], self.calls[-1][1]["text"])
+
+    def test_a_rich_answer_without_the_note_gets_no_ask(self):
+        self.svc.cfg["pages_only"] = []
+        self.svc.send_answer("guarded", ANSWER.split("> ")[0], reply_to=7)
+        self.assertNotIn(REACTION_ASK["uz"], self.calls[-1][1]["text"])
+
+    def test_drafts_get_no_ask(self):
+        self.svc.send_answer("me", ANSWER, reply_to=7)
+        self.assertNotIn(REACTION_ASK["uz"], self.calls[-1][1]["text"])
 
     def test_drafts_get_no_block(self):
         self.svc.send_answer("me", ANSWER, reply_to=7)
