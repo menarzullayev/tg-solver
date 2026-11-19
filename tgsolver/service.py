@@ -520,14 +520,39 @@ class Service:
                 sent = self.send(chat, f"{prefix}{marks}\n\n{shown}", reply_to=reply_to,
                                  photos={**photos, **{base + i: p for i, p in enumerate(inline, 1)}})
             except McpError as e:
-                log.warning("%s/%s: answer with handwritten pages failed, sending it without them: %s",
-                            chat, reply_to, e)
-                rest = pages
+                # a call that timed out may still have been delivered (kimyodan_masalalar_guruh 2643860, 2026-11-20):
+                # sending the fallback then hit the group's slowmode, failed the whole job and solved the task a second time
+                sent = self.find_sent(chat, reply_to)
+                if sent:
+                    log.warning("%s/%s: the send failed (%s) but the answer is in the chat: %s", chat, reply_to, e, sent)
+                else:
+                    log.warning("%s/%s: answer with handwritten pages failed, sending it without them: %s",
+                                chat, reply_to, e)
+                    rest = pages
         if sent is None:
             sent = self.send(chat, f"{prefix}{text}", reply_to=reply_to, photos=photos)
         if rest:
             self.send_pages(chat, rest, reply_to=sent[0] if sent and sent[0] else reply_to)
         return sent
+
+    def find_sent(self, chat, reply_to, window=240):
+        """[id] of our own message in `chat` that replies to `reply_to` and is at most `window` seconds old, else None:
+        what a send that timed out left behind. Any failure to look is "not found"."""
+        if not reply_to:
+            return None
+        try:
+            res = self.tg.call("list_messages", {"chat_id": chat, "limit": 15})
+            found = res.get("results", []) if isinstance(res, dict) else []
+        except Exception:
+            return None
+        for m in found:
+            try:
+                age = time.time() - datetime.fromisoformat(m["date"]).timestamp()
+            except (KeyError, ValueError, TypeError):
+                continue
+            if m.get("out") and m.get("reply_to") == reply_to and 0 <= age <= window:
+                return [m["id"]]
+        return None
 
     def send_pages_only(self, chat, pages, reply_to=None, caption=""):
         """For groups whose guard bot removes rich messages: the pages as albums and nothing else.
@@ -874,7 +899,10 @@ class Service:
                 answer = control.handle_me(self, cmd, name, arg)
             self.store.update(chat, cmd["id"], status="me")
             if answer:
-                self.send(self.me, answer, reply_to=cmd["id"])
+                try:
+                    self.send(self.me, answer, reply_to=cmd["id"])
+                except McpError as e:        # the command has run: a failed confirmation must not run it again
+                    log.warning("command .%s: the answer could not be sent: %s", name, e)
             log.info("command .%s %s -> %s", name, arg[:60], " ".join((answer or "(no answer)").split())[:400])
             return
         self.delete_command(cmd)
