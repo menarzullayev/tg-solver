@@ -11,6 +11,8 @@ BAD = {"verdict": "incorrect", "independent_answer": "5", "issues": "the final a
 UNSURE = dict(BAD, verdict="unsure")
 MISREAD = dict(BAD, verdict="incorrect", statement_matches=False, issue_kind="statement")
 FORMAT_ONLY = dict(BAD, issue_kind="format", issues="the Shart. section is incomplete")
+STEP_ONLY = dict(BAD, issue_kind="step", issues="a table row is wrong, the answer is right")
+OK = dict(BAD, verdict="correct", issue_kind="none", issues="")
 
 
 class EscalationTest(Base):
@@ -64,6 +66,21 @@ class EscalationTest(Base):
         self.process()
         self.assertEqual([m for n, m in self.stages() if n == "solve"], ["sonnet"])
         self.assertEqual(self.svc.counters["escalated_unconfirmed"], 0)
+
+    def test_a_step_error_is_mended_by_the_repairer_not_re_solved_by_opus(self):
+        # DECISION-011: the answer is right, one row is wrong: repair + a second check, no second solve
+        self.llm.verify_queue = [STEP_ONLY, OK]
+        self.process()
+        self.assertEqual([m for n, m in self.stages() if n == "solve"], ["sonnet"])
+        self.assertEqual(self.job()["outcome"], "replied")
+        self.assertEqual(self.svc.counters["escalated_unconfirmed"], 0)
+        self.assertEqual(self.svc.counters["step_repaired"], 1)
+
+    def test_a_step_error_the_repair_cannot_mend_is_escalated_to_opus(self):
+        self.llm.verify_queue = [STEP_ONLY, BAD, OK]
+        self.process()
+        self.assertEqual([m for n, m in self.stages() if n == "solve"], ["sonnet", "opus"])
+        self.assertEqual(self.svc.counters["escalated_unconfirmed"], 1)
 
     def test_every_sonnet_call_is_booked_in_usage_even_when_the_pass_is_abandoned(self):
         fake = self.llm

@@ -69,8 +69,17 @@ contradicts_earlier: true when the request carries `<earlier_answer>` blocks and
 issue_kind: "none" when the verdict is "correct". "format" only when the final answer and every
   value, step and claim in the reply are right and the sole problem is the presentation: the
   **Shart.** section leaves out or shortens part of the task (a lost option list, a question not
-  copied), a missing heading, the layout. "answer" for everything else: a wrong value, a wrong
-  reading of the task, a wrong method, a wrong claim about a posted solution, a missing part of the
-  answer. When in doubt, "answer".
+  copied), a missing heading, the layout. "step" only when the final answer is right, the reading
+  of the task is right and the method is right, and the only mistake is ONE local thing: an
+  intermediate value, a row of a comparison table, a side remark that is false but is not used
+  for the answer (DECISION-011: such a reply is corrected and checked again, not stopped). "answer"
+  for everything else: a wrong value that reaches the answer, a wrong reading of the task, a
+  wrong method, a wrong claim about a posted solution, a missing part of the answer. When in
+  doubt, "answer".
+statement_difference_matters: only meaningful when statement_matches is false. true when the
+  difference changes a given value, a condition or the question, so the reply solves another
+  problem. false when it is cosmetic (a coefficient written into a printed equation, a reworded
+  sentence, a dropped word that no step uses) and every result is the same under the written
+  task. When statement_matches is true, set it to false.
 independent_answer: your own final answer, plain text.
 issues: empty string when correct; otherwise what is wrong and where.

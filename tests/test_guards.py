@@ -510,3 +510,111 @@ class CalcGateTest(GuardTest):
         self.solve["message"] = self.WRONG
         self.verify.update(verdict="incorrect", issue_kind="answer", issues="2+2 is 4")
         self.assertEqual(self.run_request(), ["me"])
+
+
+class StepRepairTest(GuardTest):
+    """DECISION-011 (owner, 2026-11-20): the final answer is right and one step is wrong: the step is corrected and the
+    reply is checked again; only a reply the second check confirms is posted."""
+
+    FIXED = "**Shart.** $2+2$ ni hisoblang.\n\nQadam tuzatildi: jadval qatori to'g'ri.\n\n## Javob\n\n$4$"
+
+    def setUp(self):
+        super().setUp()
+        self.verdicts = []          # one verdict per verify call, in order; then self.verify
+        self.verify_calls = 0
+        self.repairs = []
+
+    def fake_run(self, model, system, user, schema, images=(), timeout=0, **kw):
+        if schema is service.REPAIR_SCHEMA:
+            self.repairs.append((system, user))
+            return {"message": self.FIXED}
+        if schema is VERIFY_SCHEMA:
+            self.verify_calls += 1
+            if self.verdicts:
+                return dict(self.verdicts.pop(0))
+        return super().fake_run(model, system, user, schema, images, timeout)
+
+    def step(self, **kw):
+        return dict(self.verify, verdict="incorrect", issue_kind="step", issues="row A2B5 of the table is wrong", **kw)
+
+    def test_a_confirmed_correction_is_posted(self):
+        self.verdicts = [self.step(), dict(self.verify, issue_kind="none")]
+        self.assertEqual(self.run_request(), [GROUP])
+        self.assertIn("Qadam tuzatildi", self.svc.tg.texts())
+        self.assertEqual(self.verify_calls, 2)
+        self.assertIn("row A2B5 of the table is wrong", self.repairs[0][1])        # the repairer is told what is wrong
+        self.assertIn("ONE mistake", self.repairs[0][0])
+
+    def test_a_correction_the_second_check_rejects_goes_to_saved(self):
+        self.verdicts = [self.step(), dict(self.verify, verdict="incorrect", issue_kind="answer")]
+        self.assertEqual(self.run_request(), ["me"])
+        self.assertNotIn("Qadam tuzatildi", self.svc.tg.texts())
+
+    def test_the_second_check_must_be_fully_correct(self):
+        self.verdicts = [self.step(), dict(self.verify, verdict="unsure", issue_kind="none")]
+        self.assertEqual(self.run_request(), ["me"])
+
+    def test_a_wrong_answer_is_never_repaired_as_a_step(self):
+        self.verdicts = [dict(self.verify, verdict="incorrect", issue_kind="answer")]
+        self.assertEqual(self.run_request(), ["me"])
+        self.assertEqual(self.repairs, [])
+        self.assertEqual(self.verify_calls, 1)
+
+    def test_a_mismatched_statement_is_not_repaired_as_a_step(self):
+        self.verdicts = [self.step(statement_matches=False)]
+        self.assertEqual(self.run_request(), ["me"])
+        self.assertEqual(self.repairs, [])
+
+    def test_the_repair_can_be_switched_off(self):
+        self.svc.cfg["step_repair"] = False
+        self.verdicts = [self.step()]
+        self.assertEqual(self.run_request(), ["me"])
+        self.assertEqual(self.repairs, [])
+
+    def test_a_correct_reply_costs_no_second_check(self):
+        self.assertEqual(self.run_request(), [GROUP])
+        self.assertEqual(self.verify_calls, 1)
+        self.assertEqual(self.repairs, [])
+
+    def test_the_schema_knows_the_step_kind(self):
+        self.assertIn("step", VERIFY_SCHEMA["properties"]["issue_kind"]["enum"])
+        self.assertIn("statement_difference_matters", VERIFY_SCHEMA["required"])
+
+
+class CosmeticStatementTest(GuardTest):
+    """DECISION-011: a statement that differs from the photo in a way that changes no result goes out with the reading
+    warning; a difference that matters still drafts."""
+
+    def mismatch(self, matters):
+        self.verify.update(statement_matches=False, statement_difference_matters=matters,
+                           issues="Shart writes 4Fe(OH)3 where the book prints Fe(OH)3")
+
+    def test_a_cosmetic_difference_is_posted_with_the_warning(self):
+        self.mismatch(False)
+        self.assertEqual(self.run_request(), [GROUP])
+        self.assertIn("Rasmdagi shartni to'liq aniq o'qib bo'lmadi", self.svc.tg.texts())
+
+    def test_a_difference_that_matters_goes_to_saved(self):
+        self.mismatch(True)
+        self.assertEqual(self.run_request(), ["me"])
+
+    def test_a_missing_flag_is_treated_as_mattering(self):
+        self.verify.update(statement_matches=False)
+        self.assertEqual(self.run_request(), ["me"])
+
+    def test_a_cosmetic_difference_with_a_wrong_verdict_still_drafts(self):
+        self.mismatch(False)
+        self.verify.update(verdict="incorrect", issue_kind="answer")
+        self.assertEqual(self.run_request(), ["me"])
+
+    def test_it_can_be_switched_off(self):
+        self.svc.cfg["cosmetic_statement_ok"] = False
+        self.mismatch(False)
+        self.assertEqual(self.run_request(), ["me"])
+
+    def test_the_helper(self):
+        v = {"verdict": "correct", "statement_matches": False, "statement_difference_matters": False}
+        self.assertTrue(service.cosmetic_difference(v, {}))
+        self.assertFalse(service.cosmetic_difference(dict(v, statement_matches=True), {}))
+        self.assertFalse(service.cosmetic_difference(dict(v, statement_difference_matters=True), {}))
+        self.assertFalse(service.cosmetic_difference(dict(v, verdict="unsure"), {}))

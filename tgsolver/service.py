@@ -55,9 +55,11 @@ SOLVE_SCHEMA = {"type": "object",
                     "message": {"type": "string"}, "confidence": {"type": "number"},
                     "question": {"type": "string"}}}
 VERIFY_SCHEMA = {"type": "object", "required": ["verdict", "independent_answer", "issues", "figure_ok", "bad_figures",
-                                            "statement_matches", "contradicts_earlier", "issue_kind"],
+                                            "statement_matches", "contradicts_earlier", "issue_kind",
+                                            "statement_difference_matters"],
                  "properties": {
-    "issue_kind": {"type": "string", "enum": ["none", "format", "answer"]},
+    "issue_kind": {"type": "string", "enum": ["none", "format", "step", "answer"]},
+    "statement_difference_matters": {"type": "boolean"},
     "statement_matches": {"type": "boolean"}, "contradicts_earlier": {"type": "boolean"},
     "figure_ok": {"type": "boolean"}, "bad_figures": {"type": "array", "items": {"type": "integer"}},
     "verdict": {"type": "string", "enum": ["correct", "incorrect", "unsure"]},
@@ -180,6 +182,13 @@ def unwrap_json_message(solved):
     if not solved.get("figures") and isinstance(obj.get("figures"), list):
         out["figures"] = obj["figures"]
     return out, True
+
+
+def cosmetic_difference(verdict, cfg):
+    """DECISION-011: the checker says the statement differs from the photo but the difference changes no result, and the
+    solution is otherwise correct."""
+    return bool(not verdict.get("statement_matches", True) and verdict.get("verdict") == "correct"
+                and verdict.get("statement_difference_matters") is False and cfg.get("cosmetic_statement_ok", True))
 
 
 def prompt(name):
@@ -1364,22 +1373,26 @@ class Service:
                 self.count("repair_fixed")
         log.info("%s/%s: %s", chat, ids, self.counters_line())
 
-        verdict = ask("verify", models["verify"], prompt("verify") + CHECK_IN.get(language, ""),
-                          f"{chat_text}{note}{earlier_text}\n\nMode: {triage['kind']}\n<solution>\nTask as read: {solved['problem_statement']}\n"
-                          f"Final answer: {solved['final_answer']}\n\n{message}\n</solution>\n\n"
-                          + (ASSUMED_NOTE if assumed else "")
-                          + (f"The LAST {len(figs)} image(s) are the drawings that will be posted with the reply, "
-                             f"in order: drawing 1{''.join(f', {n}' for n in list(figs)[1:])}." if figs
-                             else "No drawing accompanies this reply; set figure_ok to true and bad_figures to []."),
-                          VERIFY_SCHEMA, paths + [p for p, _ in figs.values()], self.timeout("verify"))
+        def check(text):
+            """The independent verification of `text` (run again after a step repair, DECISION-011)."""
+            return ask("verify", models["verify"], prompt("verify") + CHECK_IN.get(language, ""),
+                       f"{chat_text}{note}{earlier_text}\n\nMode: {triage['kind']}\n<solution>\nTask as read: {solved['problem_statement']}\n"
+                       f"Final answer: {solved['final_answer']}\n\n{text}\n</solution>\n\n"
+                       + (ASSUMED_NOTE if assumed else "")
+                       + (f"The LAST {len(figs)} image(s) are the drawings that will be posted with the reply, "
+                          f"in order: drawing 1{''.join(f', {n}' for n in list(figs)[1:])}." if figs
+                          else "No drawing accompanies this reply; set figure_ok to true and bad_figures to []."),
+                       VERIFY_SCHEMA, paths + [p for p, _ in figs.values()], self.timeout("verify"))
+        verdict = check(message)
         if figs and not verdict["figure_ok"]:
             bad = [n for n in verdict.get("bad_figures") or [] if n in figs] or list(figs)
             log.info("%s/%s drawings rejected by the checker: %s", chat, target, bad)
             figs = {n: f for n, f in figs.items() if n not in bad}
 
-        if first_pass and not (verdict["verdict"] == "incorrect" and verdict.get("issue_kind") == "format"
+        if first_pass and not (verdict["verdict"] == "incorrect" and verdict.get("issue_kind") in ("format", "step")
                                and verdict.get("statement_matches", True)):
-            if verdict["verdict"] != "correct" or not verdict.get("statement_matches", True):
+            if verdict["verdict"] != "correct" or (not verdict.get("statement_matches", True)
+                                                   and not cosmetic_difference(verdict, cfg)):
                 return escalate("unconfirmed")      # the cheap first pass was not confirmed: opus solves it
 
         chem_problems = chem.check(message)         # arithmetic: atoms, charge and molar masses
@@ -1396,6 +1409,12 @@ class Service:
             warnings.append("calc")
         if solved.get("reading_changed"):
             warnings.append("reading")
+        # DECISION-011: the statement differs from the photo but the difference changes no result (a coefficient
+        # added to a printed equation): the reply goes out with the reading warning instead of drafting
+        cosmetic = cosmetic_difference(verdict, cfg)
+        if cosmetic and "reading" not in warnings:
+            warnings.append("reading")
+            trace["cosmetic_statement"] = verdict["issues"]
         trace["warnings"] = warnings
         # the checker's only complaint is the presentation (an incomplete **Shart.**, cases 117 and 164 of
         # DECISION-004): the reply is reformatted and goes out; a wrong value or reading still drafts
@@ -1413,12 +1432,37 @@ class Service:
             problems = lint_reply(message, lint_lang)
             trace["format_repaired"] = verdict["issues"]
             verdict = dict(verdict, verdict="correct")
+        # DECISION-011 (owner, 2026-11-20): the final answer is right and one intermediate value, table row or side
+        # claim is wrong: the step is corrected and the reply checked again; only a reply the second check
+        # confirms goes out, otherwise it drafts as before
+        if (verdict["verdict"] == "incorrect" and verdict.get("issue_kind") == "step"
+                and verdict.get("statement_matches", True) and cfg.get("step_repair", True)):
+            self.count("step_repair_called")
+            fixed = ask("repair", models.get("repair", "sonnet"),
+                        "Correct ONE mistake in a Telegram solution as the checker describes. Change only the wrong "
+                        "step, table row or remark; keep every other number, sign, step and the final answer exactly "
+                        "as they are, and keep the layout.\n\n" + fmt,
+                        f"Checker's remarks:\n{verdict['issues']}\n\n<task>\n{solved['problem_statement']}"
+                        f"\n</task>\n\n<message>\n{message}\n</message>{user_lang}",
+                        REPAIR_SCHEMA, (), self.timeout("repair"))
+            again = check(fixed["message"])
+            trace["step_repair"] = {"remarks": verdict["issues"], "after": again["verdict"], "kind": again.get("issue_kind")}
+            if (again["verdict"] == "correct" and again.get("statement_matches", True)
+                    and not (figs and not again["figure_ok"])):
+                self.count("step_repaired")
+                message = fixed["message"]
+                problems = lint_reply(message, lint_lang)
+                verdict = again
+            elif first_pass:
+                return escalate("unconfirmed")      # the cheap pass could not be mended: opus solves it
+            else:
+                verdict = dict(verdict, issues=f"{verdict['issues']} (tuzatish tekshiruvdan o'tmadi: {again['verdict']})")
         if solved.get("drawing_only") and not figs:
             # the person asked for the drawing (Milliy_Sertifikat_BMBA 1014645): without it there is no answer
             reason = "chizma so'ralgan, lekin chizma tekshiruvdan o'tmadi"
         elif assumed and not message.lstrip().startswith(TAXMIN):
             reason = "taxmin qatori yo'qolgan: taxminsiz javob guruhga yuborilmaydi"
-        elif not verdict.get("statement_matches", True):
+        elif not verdict.get("statement_matches", True) and not cosmetic:
             reason = f"shart rasmga mos emas: {verdict['issues']}"
         elif solved.get("disputed") and not forced and thread_answers > cfg.get("max_rechecks", 3):
             # owner decision of 2026-11-09: one answer is re-checked at most 3 times, then the owner decides
