@@ -908,6 +908,16 @@ def quote_statement(markdown):
     after = markdown[m.start():]
     cut = STEP_START.search(after, 5)
     stmt, rest = (after[:cut.start()], after[cut.start():]) if cut else (after, "")
+    # the statement is its paragraph plus the display formulas, option lines and lists that follow it; the first
+    # prose paragraph after that is the solution (a reply whose steps carry no "1." marker had its whole first solution
+    # set as a grey quote: oliy_matematika_tv 2746453, 2026-11-20)
+    blocks_ = stmt.split("\n\n")
+    keep = 1
+    while keep < len(blocks_) and re.match(r"\s*(?:\$\$|<|!\[|>|[•*-]\s|[A-Da-d1-9][.)]\s)", blocks_[keep]):
+        keep += 1
+    stmt, rest = "\n\n".join(blocks_[:keep]), "\n\n".join(blocks_[keep:]) + rest if keep < len(blocks_) else rest
+    if keep < len(blocks_):
+        rest = "\n\n" + rest
     lines = []
     for ln in stmt.split("\n"):
         if not ln.strip() or ln.lstrip().startswith(("<", "$$", ">", "![")):

@@ -86,6 +86,22 @@ class PrepareTest(unittest.TestCase):
         self.assertIn("\n**1. Qadam.** Yechamiz.", out)
         self.assertNotIn("> **1.", out)
 
+    def test_the_first_solution_paragraph_is_not_quoted_when_the_steps_have_no_marker(self):
+        # oliy_matematika_tv 2746453: "Maxrajni ko'paytuvchilarga ajratamiz" came after the Shart and was set in grey
+        out = hw.quote_statement("# T\n\n## 1-masala\n\n**Shart.** Qator yig'indisini toping: $S=1$.\n\n"
+                                 "Maxrajni ajratamiz: $4n=1$.\n\n$$a=b$$\n\nDemak, 5.\n")
+        self.assertIn("> **Shart.** Qator", out)
+        self.assertIn("\nMaxrajni ajratamiz: $4n=1$.", out)
+        self.assertNotIn("> Maxrajni", out)
+        self.assertIn("\n$$a=b$$\n", out)
+
+    def test_display_formulas_and_options_after_the_shart_stay_with_it(self):
+        out = hw.quote_statement("# T\n\n**Shart.** Hisoblang:\n\n$$x^2=4$$\n\nA) 1\n\nB) 2\n\nYechamiz: $x=2$.\n")
+        self.assertIn("\n$$x^2=4$$\n", out)                        # formulas are never quoted, they stay in place
+        self.assertIn("> A) 1", out)
+        self.assertIn("> B) 2", out)
+        self.assertNotIn("> Yechamiz", out)
+
     def test_text_without_a_statement_is_unchanged(self):
         self.assertEqual(hw.quote_statement("# T\n\n**1. Qadam.** Yechamiz.\n"), "# T\n\n**1. Qadam.** Yechamiz.\n")
 
