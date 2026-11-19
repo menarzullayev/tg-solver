@@ -35,6 +35,9 @@ _state = {"data_dir": None, "key_file": None, "daily_budget": DEFAULT_DAILY_BUDG
 
 
 def configure(data_dir, key_file=None, daily_budget=None):
+    import logging
+    for name in ("httpx", "httpx2", "httpcore", "anthropic"):     # one INFO line per request would drown service.log
+        logging.getLogger(name).setLevel(logging.WARNING)
     with _lock:
         _state.update(data_dir=Path(data_dir), key_file=Path(key_file) if key_file else None,
                       daily_budget=DEFAULT_DAILY_BUDGET if daily_budget is None else float(daily_budget), client=None)
