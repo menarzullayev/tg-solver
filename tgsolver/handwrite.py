@@ -946,12 +946,30 @@ WARNING_QUOTE = re.compile(r"^>\s*⚠️?\s*(.+)$", re.M)
 ASSUMPTION = re.compile(r"^\*\*Taxmin\.\*\*\s*(.+)$", re.M)
 
 
+INVITATION = re.compile(r"(?:Xato topsangiz|Shart boshqacha|Хато топсангиз|"
+                        r"Шарт бошқача|Если найдёте|"
+                        r"Если условие другое)")
+
+
+def warning_head(text):
+    """A gate warning without its closing invitation ("Xato topsangiz, javob ostida yozing"): what the gate found and,
+    for a reading warning, how the photo was read; the footer already invites the reader to write."""
+    keep = []
+    for sentence in re.split(r"\.\s+(?=[A-ZА-ЯЎҚҒҲ])", text.strip()):
+        if INVITATION.match(sentence):
+            break
+        keep.append(sentence.rstrip("."))
+    return ". ".join(keep) or text.strip()
+
+
 def banner_up(markdown):
     """The reading assumption ("**Taxmin.** ...") and the gate warnings ("> ⚠️ ...") move to the top of the
     first page as one blue warning paragraph, above the title (DECISION-010): the reader meets them before the
     solution, not after it. Without any, the text is unchanged."""
     found = [m.group(1).strip() for m in ASSUMPTION.finditer(markdown)]
-    found += [m.group(1).strip() for m in WARNING_QUOTE.finditer(markdown)]
+    # a gate warning keeps only its first sentence (with what the gate could not confirm): the rest of it, "Xato
+    # topsangiz, javob ostida yozing", is the footer's job
+    found += [warning_head(m.group(1)) for m in WARNING_QUOTE.finditer(markdown)]
     if not found:
         return markdown
     body = ASSUMPTION.sub("", WARNING_QUOTE.sub("", markdown))

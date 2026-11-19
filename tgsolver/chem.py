@@ -268,7 +268,19 @@ def check(message):
         value = re.match(r"\s*=\s*(\d+(?:(?:[.,]|\{,\})\d+)?)", src[i:])
         if not value:
             continue
-        got = float(value.group(1).replace("{,}", ".").replace(",", "."))
+        number = value.group(1)
+        # "M(Ba(NO_3)_2) = 137 + 2\cdot14 + 6\cdot16 = 261": the first number is a term, the molar mass is the value
+        # after the last "=" of the chain; a sum that never reaches one is not judged (2026-11-20, Kimyo_masala_yech1m
+        # 283652: three right molar masses read as 137, 40 and 3 stopped a right answer with a warning)
+        if re.match(r"\s*(?:[+\-−×*/]|\\cdot|\\times)", src[i + value.end():]):
+            chain = re.split(r"[$\n;]", src[i:i + 160])[0]
+            parts = chain.split("=")
+            last = parts[-1] if len(parts) > 2 else ""
+            tail = re.match(r"\s*(\d+(?:(?:[.,]|\{,\})\d+)?)\s*(?![\d+\-−×*/.,]|\\cdot|\\times)", last)
+            if not tail:
+                continue
+            number = tail.group(1)
+        got = float(number.replace("{,}", ".").replace(",", "."))
         if _clean(formula).strip() in unknown:     # "M(Y)" of an unknown metal Y, not yttrium
             continue
         try:

@@ -79,11 +79,16 @@ def split_note(text):
     return text, lang
 
 
-def with_warnings(text, kinds):
-    """The reply with one warning quote per gate that let it through ("reading", "chem"), before the AI note."""
+def with_warnings(text, kinds, details=None):
+    """The reply with one warning quote per gate that let it through ("reading", "chem"), before the AI note.
+    `details` ({kind: [what the gate could not confirm]}) names the first two (owner's choice of 2026-11-20)."""
     lang = language_of(text)
     for kind in kinds:
         warning = WARNINGS[kind][lang]
+        found = [re.sub(r"[_{}]", "", str(x)) for x in (details or {}).get(kind) or []][:2]
+        if found and ". " in warning:
+            head, _, tail = warning.partition(". ")
+            warning = f"{head}: {'; '.join(found)}. {tail}"
         if warning not in text:
             text = text.rstrip() + "\n\n> " + warning
     return text

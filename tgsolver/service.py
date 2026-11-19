@@ -1505,7 +1505,7 @@ class Service:
             reason = f"taxmin bilan yechildi: {reason}"
         message = place_figures(message, {n: title for n, (_, title) in figs.items()})
         if warnings and not reason:
-            message = with_warnings(message, warnings)
+            message = with_warnings(message, warnings, {"chem": chem_problems, "calc": calc_problems})
         elif warnings:                          # stopped by another gate as well: the draft says both
             reason = f"{reason} (ham: {', '.join(warnings)})"
         if cfg.get("ai_note", True):            # drafts carry it too, so a draft sent by hand has it
