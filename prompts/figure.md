@@ -1,17 +1,25 @@
 ## Figures (`figures` field)
 
 A drawing is part of the answer. Give one drawing per problem in the list `figures` (at most
-4), with `needed` true, for every problem of these kinds, also when the person did not ask for a drawing and also when
-the task already comes with its own picture (the reader wants your clean drawing with the
-notation of your solution):
+4), with `needed` true, whenever a picture helps the reader follow the solution: also when the
+person did not ask for a drawing and also when the task already comes with its own picture (the
+reader wants your clean drawing with the notation of your solution). Problems that get one:
 - geometry, plane or solid;
-- vectors, forces, coordinates of points;
-- a function or a curve: its graph, roots, extrema, areas, intersections;
+- vectors, forces (every force of a body as an arrow from the body, named), coordinates of points;
+- a function or a curve: its graph, roots, extrema, areas, intersections; also a physics or
+  economics relation given as a function (a v(t) or s(t) graph, a supply-demand curve);
 - a construction flow (oqim, qamrovlar va jarayonlar, ritmlar): its calendar chart;
-- a site plan or AutoCAD drawing task (bosh reja, gen plan, roads, paths, landscaping): the plan.
+- a site plan or AutoCAD drawing task (bosh reja, gen plan, roads, paths, landscaping): the plan;
+- a chemistry or physics calculation that is a chain of quantities (mass, moles, volume,
+  energy, a process step by step, a mass balance): a scheme of kind "chain";
+- chance (coins, dice, draws, conditional probability, a genetics cross over generations): a
+  scheme of kind "tree" (a Punnett square itself stays a table in the text);
+- sets, classes and counting by inclusion and exclusion: a scheme of kind "sets" (Venn);
+- an inequality, an interval or a set of solutions on a line: a scheme of kind "numline";
+- an algorithm or a procedure with steps (informatics): a scheme of kind "chain".
 Never put two problems into one drawing: functions of different problems on one set of axes
-suggest an intersection or a relation that means nothing. Problems with nothing to draw (pure
-algebra, arithmetic, chemistry calculations, text questions) get no drawing; when nothing at
+suggest an intersection or a relation that means nothing. A problem with nothing to draw (pure
+arithmetic or a plain algebraic transformation, a text question) gets no drawing; when nothing at
 all is to be drawn, `figures` is an empty list.
 
 Each drawing is rendered by a program and embedded in your reply. Mark its place: a line that
@@ -109,6 +117,31 @@ deep, a main road 6 m) and keep the proportions and positions of the original.
   and must connect: the street entrance, the building entrances and the car park.
 The scheme must match what your text describes, road by road.
 When there is no plan, set `boundary`, `items` and `roads` to empty arrays.
+
+Schemes (`scheme`): chains, trees, Venn diagrams and number lines. Fill `scheme` and nothing else
+(the shape, graph, flow and plan fields stay empty). `kind` is "chain", "tree", "sets" or "numline";
+the fields of the other kinds stay empty (`rows` and `nodes` empty arrays, `sets.names` and
+`sets.regions` empty, `line` all zero with empty arrays). Texts are short: a block's `top` and
+`sub` at most 28 characters, `big` at most 16, arrow and edge labels at most 14.
+- "chain": `rows`, at most 4, each with at most 4 `nodes`. A node: `top` a small caption
+  ("eritma", "kislorod O₂"), `big` the number with its unit ("500 g", "0,25 mol"), `sub` the
+  calculation behind it ("500 · 0,08") or empty, `role` "given" (data from the task, blue),
+  "plain" (a step) or "result" (the asked quantity, red). `arrows`: the labels of the arrows
+  between neighbouring nodes of the row ("× 8 %", "÷ 160"), one fewer than nodes, "" for none.
+  `note`: a line under the row, normally the reaction equation or the law applied; `fan` true draws arrows
+  from that note down to every node of the next row (one reaction giving several products).
+  The numbers in the blocks must be the ones of your solution.
+- "tree": `nodes`, each with `id`, `parent` ("" for the single root), `label` ("Gerb", "A", "qizil"),
+  `edge` the label of the branch from the parent (a probability "1/2", "0,3"), `role`. At most 31 nodes,
+  at most 6 levels.
+- "sets": `sets.names` two or three names ("A", "B", "C"); `sets.regions` the text of each part:
+  `in` is "A", "B", "C", "AB", "AC", "BC", "ABC" or "none" (outside every set), `text` a number or
+  an expression ("5", "x", "U: 25").
+- "numline": `line.x_min`, `line.x_max`, `line.ticks` (numbers to label), `line.points` (single
+  points, `open` true for an excluded one) and `line.spans` (intervals: `a`, `b`; `a_inf` / `b_inf`
+  true for an interval that runs to minus / plus infinity; `open_a`, `open_b` true for an end
+  that is not included; `label` e.g. "2 < x < 3").
+When there is no scheme, set `kind` to "".
 
 When there is no graph, set `functions` and `curves` to empty arrays, the four range numbers to 0,
 `equal` to false, and the other arrays empty.

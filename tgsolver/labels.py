@@ -10,6 +10,13 @@ import math
 
 import numpy as np
 
+PAPER = "white"             # "none": a transparent picture, for the hand-drawn figures of the notebook pages
+
+
+def save_kwargs():
+    """savefig arguments of every renderer: a white picture, or a transparent one for the notebook paper."""
+    return {"facecolor": PAPER, "transparent": PAPER == "none"}
+
 from .graph import label_anchor
 
 DIRECTIONS = 16

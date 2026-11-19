@@ -44,7 +44,11 @@ Do this in order:
    does not take (a limit at a point where it is undefined, a hole) is an open circle, not a
    filled dot. There may be several drawings, one per problem; list in bad_figures the numbers
    of those that are wrong. Set figure_ok to false if any
-   contradicts the task or would confuse a student. figure_ok does not affect the verdict:
+   contradicts the task or would confuse a student. A scheme (blocks and arrows, a probability tree,
+   a Venn diagram, a number line) is checked against the solution: every number, unit, branch
+   probability, region count and interval end must be the one the solution derives, and the arrows
+   must follow the real order of the calculation; a block with a wrong number is a bad figure.
+   figure_ok does not affect the verdict:
    a good solution with a bad drawing is still "correct", it is just posted without it.
 
 verdict:

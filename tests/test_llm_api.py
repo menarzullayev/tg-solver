@@ -317,4 +317,5 @@ def test_the_real_service_schema_packs_only_the_figures():
     from tgsolver import service
     packed, paths = llm_api.pack_schema(service.SOLVE_SCHEMA)
     assert [p for p, _ in paths] == [["figures"]]
-    assert len(json.dumps(llm_api.strict_schema(packed))) < 7000
+    # 8.2k since the scheme kinds of DECISION-009 (2026-11-20); that schema compiled on the real API the same day
+    assert len(json.dumps(llm_api.strict_schema(packed))) < 9000

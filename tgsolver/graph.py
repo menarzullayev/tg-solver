@@ -8,6 +8,8 @@ import math
 
 import numpy as np
 
+from . import labels as paper
+
 MAX_EXPR_LEN = 120
 MAX_FUNCTIONS, MAX_MARKS, MAX_LINES, MAX_FILLS, MAX_CURVES = 6, 20, 8, 4, 6
 COLORS = ["#C00000", "#2E75B6", "#2E7D32", "#7B3FA0", "#D98200", "#00838F"]
@@ -343,6 +345,6 @@ def render(spec: dict, P: dict, out_path):
         ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.07), ncol=3, fontsize=10, frameon=False)
     if spec.get("title"):
         ax.set_title(spec["title"], fontsize=11, color=INK, wrap=True, pad=14)
-    fig.savefig(out_path, bbox_inches="tight", facecolor="white")
+    fig.savefig(out_path, bbox_inches="tight", **paper.save_kwargs())
     plt.close(fig)
     return "graph"

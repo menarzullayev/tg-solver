@@ -43,3 +43,11 @@ No 100 % guarantee: Telegram downscales a photo to 2560 px on the long side, the
 
 - Hand-drawn figures inside the notebook (next topic, 2026-11-20).
 - Measure after a day live: how many replies carry model tags vs the fallback; deleted/disputed pages.
+
+## Figures in the notebook (2026-11-20, owner)
+
+Decisions: style A (graphite + coloured pencil, sketch mode); every task a picture explains gets one ("chizma mumkin bo'lgan hammasi"): chemistry mole chains and mass balances, physics forces and graphs, genetics and probability trees, sets (Venn), number lines, algorithms; the existing geometry/graph/flow figures are redrawn by hand; placement = where the model puts `{{figure n}}`, next to the step; one model call, the existing verifier checks the drawing, a bad one is dropped silently (the answer goes out without it).
+
+Implementation (same day): `figure.render_hand()` = `render()` with matplotlib `path.sketch`, transparent picture (`labels.PAPER = "none"`), recolour to the pencil palette (`figure.HAND_INK`); site plans stay exact. `tgsolver/scheme.py`: kinds `chain`, `tree`, `sets`, `numline` (data only, validated, limits on counts and text length). `Service._draw` also writes `<name>_hand.png`; `Service.page_figures` gives the pages the pencil version, the rich message keeps the clean one. Prompts: `figure.md` (scope + scheme fields), `verify.md` (schemes are checked against the solution).
+Live check: the larger SOLVE_SCHEMA (packed figures, 8.2k) compiled on the Messages API (haiku, 10 s).
+Not measured yet: how often the model draws a scheme, and how often the verifier rejects one; look at it after a day live.

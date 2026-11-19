@@ -9,7 +9,7 @@ import math
 
 import numpy as np
 
-from . import labels, flow, graph, plan
+from . import labels, flow, graph, plan, scheme
 
 MAX_POINTS, MAX_SEGMENTS, MAX_CIRCLES, MAX_FACES, MAX_SURFACES = 40, 80, 10, 12, 6
 MAX_ANGLES = 12
@@ -18,7 +18,7 @@ INK, RED, BLUE = "#1F3864", "#C00000", "#2E75B6"
 FIGURE_SCHEMA = {
     "type": "object",
     "required": ["needed", "title", "points", "segments", "circles", "faces", "surfaces", "angles", "graph",
-                 "flow", "plan", "source_image", "source_points"],
+                 "flow", "plan", "scheme", "source_image", "source_points"],
     "properties": {
         "needed": {"type": "boolean"},
         "title": {"type": "string"},
@@ -46,6 +46,7 @@ FIGURE_SCHEMA = {
         "graph": graph.GRAPH_SCHEMA,
         "flow": flow.FLOW_SCHEMA,
         "plan": plan.PLAN_SCHEMA,
+        "scheme": scheme.SCHEME_SCHEMA,
         "source_image": {"type": "integer"},
         "source_points": {"type": "array", "items": {
             "type": "object", "required": ["name", "u", "v"],
@@ -76,6 +77,12 @@ def validate(spec: dict) -> dict:
         try:
             flow.validate(spec["flow"])
         except flow.FlowError as e:
+            raise FigureError(str(e)) from None
+        return {}
+    if scheme.is_scheme(spec):
+        try:
+            scheme.validate(spec["scheme"])
+        except scheme.SchemeError as e:
             raise FigureError(str(e)) from None
         return {}
     pts = spec.get("points") or []
@@ -272,6 +279,8 @@ def render(spec: dict, out_path, image_size=None) -> str:
         return plan.render(spec, out_path)
     if flow.is_flow(spec):
         return flow.render(spec, out_path)
+    if scheme.is_scheme(spec):
+        return scheme.render(spec, out_path)
     if is_graph(spec):
         try:
             return graph.render(spec, P, out_path)
@@ -355,8 +364,52 @@ def render(spec: dict, out_path, image_size=None) -> str:
     if spec.get("title"):
         ax.set_title(spec["title"], fontsize=11, color=INK, wrap=True)
     labels.place(fig, ax, requests)
-    fig.savefig(out_path, bbox_inches="tight", facecolor="white")
+    fig.savefig(out_path, bbox_inches="tight", **labels.save_kwargs())
     plt.close(fig)
+    return how
+
+
+
+# DECISION-009 (2026-11-20): the figures of the notebook pages are drawn like by hand, in pencil, on the sepia paper
+HAND_SKETCH = (1.1, 90, 3)                     # matplotlib "path.sketch": amplitude, length, randomness
+HAND_INK = {"ink": "#3b2a1a", "red": "#a61b1b", "blue": "#1f5fa8"}     # graphite, and the colours of the marks
+_SOURCE_INK = {"ink": INK, "red": RED, "blue": BLUE, "label": "#C00000"}
+
+
+def hand_ink(path):
+    """Recolour a figure picture from the clean palette to the pencil one, and let the paper show through where
+    a label box was white. Colours that belong to no palette entry (the curves of a graph) are kept."""
+    import numpy as np
+    from PIL import Image
+    a = np.array(Image.open(path).convert("RGBA"))
+    rgb = a[..., :3].astype(float)
+    src = {"ink": _SOURCE_INK["ink"], "red": _SOURCE_INK["red"], "blue": _SOURCE_INK["blue"]}
+    rgbs = {k: np.array([int(v[i:i + 2], 16) for i in (1, 3, 5)], float) for k, v in src.items()}
+    out = rgb.copy()
+    for key, colour in rgbs.items():
+        near = np.linalg.norm(rgb - colour, axis=-1) < 60
+        out[near] = [int(HAND_INK[key][i:i + 2], 16) for i in (1, 3, 5)]
+    a[..., :3] = out.astype(np.uint8)
+    a[..., 3] = np.where(np.linalg.norm(rgb - 255.0, axis=-1) < 70, 0, a[..., 3])
+    Image.fromarray(a).save(path)
+
+
+def render_hand(spec: dict, out_path, image_size=None) -> str:
+    """The same figure as `render`, sketched in pencil on a transparent picture. A site plan stays exact:
+    it is an AutoCAD-style drawing, and a wobbly road is a wrong road."""
+    import matplotlib.pyplot as plt
+    from . import handwrite
+    if plan.is_plan(spec):
+        return render(spec, out_path, image_size)
+    handwrite._setup()                                  # the notebook fonts for the labels
+    old = labels.PAPER
+    labels.PAPER = "none"
+    try:
+        with plt.rc_context({"path.sketch": HAND_SKETCH}):
+            how = render(spec, out_path, image_size)
+    finally:
+        labels.PAPER = old
+    hand_ink(out_path)
     return how
 
 

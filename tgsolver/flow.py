@@ -8,6 +8,8 @@ drawing always agrees with the arithmetic of the method, whatever the reply says
 """
 import math
 
+from . import labels as paper
+
 MAX_SECTIONS, MAX_PROCESSES = 12, 12
 COLOURS = ["#4e79a7", "#f28e2b", "#59a14f", "#e15759", "#76b7b2", "#edc948",
            "#b07aa1", "#ff9da7", "#9c755f", "#bab0ac", "#86bcb6", "#d37295"]
@@ -151,6 +153,6 @@ def render(spec, out_path) -> str:
     bottom = axes[-1][0]
     bottom.set_xlim(-span * 0.06, span * 1.18)
     bottom.set_xlabel("vaqt, kun")
-    fig.savefig(out_path, bbox_inches="tight")
+    fig.savefig(out_path, bbox_inches="tight", **paper.save_kwargs())
     plt.close(fig)
     return "flow"

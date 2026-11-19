@@ -302,6 +302,14 @@ class Service:
                     except Exception as e:
                         log.warning("%s/%s figure %s: no DXF: %s", chat, target, n, e)
                 log.info("%s/%s figure %s drawn (%s view)", chat, target, n, how)
+                hand = path.with_name(path.stem + "_hand.png")
+                hand.unlink(missing_ok=True)
+                if handwrite.hand() and how != "plan":        # the notebook pages get the pencil version (DECISION-009)
+                    try:
+                        figure.render_hand(spec, hand, size)
+                    except Exception as e:                     # the clean picture still goes out
+                        log.warning("%s/%s figure %s: no pencil version: %s", chat, target, n, e)
+                        hand.unlink(missing_ok=True)
                 out[n] = (path, spec.get("title", ""))
             except Exception as e:  # a bad drawing must never block the answer
                 log.warning("%s/%s figure %s skipped: %s", chat, target, n, e)
@@ -428,6 +436,15 @@ class Service:
                                                                 "(YOL_OQI, YOL, TROTUAR), 1 birlik = 1 m"})
                 log.info("%s: sent DXF %s: %s", chat, dxf.name, str(res)[:120])
 
+    @staticmethod
+    def page_figures(photos):
+        """The pictures for the notebook pages: the pencil version of a figure where there is one."""
+        out = {}
+        for n, p in (photos or {}).items():
+            hand = Path(p).with_name(Path(p).stem + "_hand.png")
+            out[n] = hand if hand.exists() else p
+        return out
+
     def handwritten_pages(self, chat, text, photos=None, key=None):
         """The answer as handwritten notebook pages (PNG paths); [] when switched off or on any error."""
         self.last_fallbacks = []
@@ -439,7 +456,7 @@ class Service:
             with self.render_lock:        # handwrite.FALLBACKS and matplotlib are shared, not thread-safe
                 known = len(handwrite.FALLBACKS)
                 pages = handwrite.render(text, stem, date=datetime.now().strftime("%d.%m.%Y"),
-                                         figures=photos or {}, seed=int(key or 0) % 97)
+                                         figures=self.page_figures(photos), seed=int(key or 0) % 97)
                 self.last_fallbacks = handwrite.FALLBACKS[known:]
             for raw in self.last_fallbacks:
                 log.warning("%s/%s: handwritten page shows a formula as plain text: %s", chat, key, raw[:120])
