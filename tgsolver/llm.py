@@ -49,11 +49,41 @@ class LLMError(RuntimeError):
     pass
 
 
+# "cli" (claude -p, the default) or "api" (Messages API, DECISION-008). Set by configure() from config.json.
+MODE = "cli"
+FALLBACK_CLI = False
+
+
+def configure(cfg, data_dir):
+    """config.json "llm": "cli"|"api"; "llm_fallback_cli": try claude -p when the API call fails; "api_key_file";
+    "api_daily_budget_usd" (default 15). Called by Service.__init__, so tests and tools stay on the CLI by default."""
+    global MODE, FALLBACK_CLI
+    MODE = cfg.get("llm", "cli")
+    if MODE not in ("cli", "api"):
+        raise LLMError(f"config llm must be 'cli' or 'api', got {MODE!r}")
+    FALLBACK_CLI = bool(cfg.get("llm_fallback_cli", False))
+    if MODE == "api":
+        from . import llm_api
+        llm_api.configure(data_dir, cfg.get("api_key_file"), cfg.get("api_daily_budget_usd"))
+
+
 def run(model: str, system: str, text: str, schema: dict, images=(), timeout=600, effort=None,
         max_budget_usd=None) -> dict:
     """effort: low|medium|high|xhigh|max -> `--effort`; max_budget_usd -> `--max-budget-usd` (run-away guards,
     DECISION-006 T1; both flags exist in `claude` 2.1.318). A budget stop or a timeout raises LLMError whose text
     retry.classify_error reads as an infrastructure failure ("budget exceeded", "timeout after")."""
+    if MODE == "api":
+        from . import llm_api
+        try:
+            return llm_api.run(model, system, text, schema, images, timeout, effort, max_budget_usd)
+        except LLMError:
+            if not FALLBACK_CLI:
+                raise
+    return run_cli(model, system, text, schema, images, timeout, effort, max_budget_usd)
+
+
+def run_cli(model: str, system: str, text: str, schema: dict, images=(), timeout=600, effort=None,
+            max_budget_usd=None) -> dict:
     content = []
     for path in images:
         path = Path(path)

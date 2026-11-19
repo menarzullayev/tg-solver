@@ -226,6 +226,7 @@ class Service:
         self.fmt = prompt("format") + "\n" + prompt("figure")
         self.rt = control.Runtime(self.data / "runtime.json", cfg)
         self.me = cfg.get("drafts_chat", "me")
+        llm.configure(cfg, self.data)                     # "llm": "api" switches every call to the Messages API (DECISION-008)
         handwrite.SIGNATURE = cfg.get("page_signature", handwrite.SIGNATURE)    # "" draws no signature
         handwrite.set_layout(cfg.get("page_layout", "a4"))                        # a4, a5 or phone
         self.dms = dms.DMWatch(self)

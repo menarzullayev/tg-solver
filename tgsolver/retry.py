@@ -40,7 +40,8 @@ PATTERNS = [
     (PERMANENT, r"chat not found|peer id invalid|CHANNEL_PRIVATE|USER_BANNED_IN_CHANNEL"
                 r"|(kicked|banned|removed) from (the )?(group|chat|channel)|chat (was )?(deleted|removed)"
                 r"|message (was )?deleted|message to (reply|be replied)[a-z ]* not found"
-                r"|MESSAGE_ID_INVALID|message not found"),
+                r"|MESSAGE_ID_INVALID|message not found"
+                r"|api key rejected|credit balance is too low"),
     (INFRA, r"not readable by this service|server closed the connection|timed out|GEN-TIMEOUT"
             r"|rate limit|flood[ _]?wait|WinError|connection (was )?(reset|refused|aborted)"
             r"|shared server restarted|temporarily unavailable"
