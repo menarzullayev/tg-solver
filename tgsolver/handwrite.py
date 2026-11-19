@@ -5,15 +5,20 @@ maths, $$display$$ blocks, <details>, <table bordered compact>, lists, ![figure]
 Matplotlib's mathtext draws the formulas; it has no matrices, so pmatrix/vmatrix are laid
 out here cell by cell, and the TeX it does not know is rewritten first (normalize).
 """
+import contextlib
+import itertools
 import math
 import random
 import re
 from pathlib import Path
 
 import matplotlib
+import numpy as np
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib import font_manager
+from matplotlib.collections import LineCollection
+from matplotlib.patches import Ellipse
 
 # Prose: MV Boli (owner's choice of 2026-11-10 from the prototype page, over Patrick Hand of 2026-11-04).
 # MV Boli has no Cyrillic, so Cyrillic letters come from Comic Sans MS (chosen the same day); Comic Sans
@@ -43,6 +48,22 @@ LAYOUTS = {"a4": (210.0, 297.0, 12.0, 180.0, 10.0, 285.0),
 LAYOUT = "a4"
 MARK = "#c8f0b4"                             # the green marker over a key result
 PAGE_NUMBERS = True                          # "1/3" in the corner of every page of a longer answer
+
+# DECISION-009 (2026-11-20): aged paper, hand-drawn marks, open notebook. Off by default; config "page_style" /
+# "page_spread" switch them on (service.py), so the squared pages above stay what the module draws on its own.
+STYLE = "grid"                               # "grid" (squared school notebook) or "sepia" (aged paper)
+SPREAD = False                               # True: two pages side by side in one picture (an open notebook)
+SPREAD_SCALES = (1.0, 0.9, 0.8, 0.7, 0.6)    # font scales tried until the answer fits one spread
+SPREAD_FALLBACK = 0.7                        # longer than that: several spreads at this scale
+SPREAD_TALL = 1.45                           # page height / A4: two pages side by side stay within Telegram's 2560 px
+MARKS_PER_SPREAD = 8                         # hand-drawn marks (not the answer frame) on one open notebook
+RESULT, FORMULA, WARNING = "#7fc96e", "#d9731a", "#1f5fa8"     # marker, wavy underline, warning ink
+PALETTES = {
+    "grid": dict(bg="#fdfcf6", ink="#1d3f8f", red="#c62828", mark="#c8f0b4", quote="#5f6b7a", sig="#66707d",
+                 grid="#a9c8e8", margin="#e57373"),
+    "sepia": dict(bg="#f0dfb8", ink="#4a2a10", red="#8b1a1a", mark="#7fc96e", quote="#7a6240", sig="#7a6240",
+                  grid="#c9ad78", margin="#e57373"),
+}
 
 
 def set_layout(name):
@@ -256,19 +277,53 @@ def arrays_to_matrices(tex):
 
 
 # ---------- boxes: measured pieces placed on a line ----------
+def hand(style=None):
+    """True for the styles whose marks are drawn by hand (DECISION-009)."""
+    return (style or STYLE) == "sepia"
+
+
+def paper_grid(page):
+    for x in range(0, int(W) + 1, int(CELL)):
+        page.ax.axvline(x, color=GRID, lw=0.45, zorder=0)
+    for y in range(0, int(H) + 1, int(CELL)):
+        page.ax.axhline(y, color=GRID, lw=0.45, zorder=0)
+    page.ax.axvline(RIGHT + 3, color=MARGIN, lw=1.1, zorder=1)
+
+
+def paper_sepia(page):
+    """Aged paper: a darker vignette, a few stains and faint rules every line and a half."""
+    ax = page.ax
+    yy, xx = np.mgrid[0:200, 0:140]
+    r = np.sqrt(((xx - 70) / 70.0) ** 2 + ((yy - 100) / 100.0) ** 2)
+    rgba = np.zeros((200, 140, 4))
+    rgba[..., 0], rgba[..., 1], rgba[..., 2] = 0.42, 0.26, 0.10
+    rgba[..., 3] = np.clip((r - 0.45) * 0.62, 0, 0.7) ** 1.3
+    ax.imshow(rgba, extent=(0, W, H, 0), zorder=0.5, aspect="auto", interpolation="bilinear")
+    rnd = random.Random(8)                                  # the same stains on every page
+    for _ in range(26):
+        ax.add_patch(Ellipse((rnd.uniform(0, W), rnd.uniform(0, H)), rnd.uniform(8, 38), rnd.uniform(8, 38),
+                             color="#9c6b2e", alpha=rnd.uniform(0.03, 0.08), zorder=0.4, lw=0))
+    step = 1.5 * CELL
+    n = int((H - TOP - step) / step) + 1
+    ax.add_collection(LineCollection([[(0, TOP + step - 1.0 + i * step), (W, TOP + step - 1.0 + i * step)] for i in range(n)],
+                                     colors=GRID, linewidths=0.5, alpha=0.5, zorder=0.6))
+
+
+PAPERS = {"grid": paper_grid, "sepia": paper_sepia}
+
+
 class Page:
     def __init__(self, date=""):
         self.fig = plt.figure(figsize=(W / 25.4, H / 25.4), dpi=DPI)
         self.ax = self.fig.add_axes([0, 0, 1, 1])
         self.ax.set_xlim(0, W); self.ax.set_ylim(H, 0); self.ax.axis("off")
-        self.fig.patch.set_facecolor("#fdfcf6")
-        for x in range(0, int(W) + 1, int(CELL)):
-            self.ax.axvline(x, color=GRID, lw=0.45, zorder=0)
-        for y in range(0, int(H) + 1, int(CELL)):
-            self.ax.axhline(y, color=GRID, lw=0.45, zorder=0)
-        self.ax.axvline(RIGHT + 3, color=MARGIN, lw=1.1, zorder=1)
+        self.bg = PALETTES[STYLE]["bg"]
+        self.fig.patch.set_facecolor(self.bg)
+        PAPERS[STYLE](self)
+        self.index, self.marks = 0, {}                   # set by the Writer: page number, marks drawn per spread
         if date:
-            self.ax.text(RIGHT - 1, TOP - 2, baseline_dots(date), fontsize=16, color=INK, ha="right", va="baseline")
+            self.ax.text(RIGHT - 1, TOP - 2, baseline_dots(date), fontsize=16 * TEXT / 17, color=INK, ha="right",
+                         va="baseline")
         if SIGNATURE:
             self.signature(SIGNATURE)
         self.renderer = self.fig.canvas.get_renderer()
@@ -279,10 +334,10 @@ class Page:
         y = (BOTTOM + H) / 2 + 1.0
         t = self.ax.text(RIGHT - 1, y, text, fontsize=10, color=SIGNATURE_INK, ha="right", va="center",
                          fontfamily="DejaVu Sans", zorder=3,
-                         bbox=dict(boxstyle="round,pad=0.2", fc="#fdfcf6", ec="none"))
+                         bbox=dict(boxstyle="round,pad=0.2", fc=self.bg, ec="none"))
         width = t.get_window_extent(self.fig.canvas.get_renderer()).width * MM
         cx, r = RIGHT - 1 - width - 3.2, 2.3
-        self.ax.add_patch(plt.Circle((cx, y), r + 0.6, color="#fdfcf6", zorder=2))
+        self.ax.add_patch(plt.Circle((cx, y), r + 0.6, color=self.bg, zorder=2))
         self.ax.add_patch(plt.Circle((cx, y), r, color=TELEGRAM_BLUE, zorder=3))
         # the paper plane: a white arrow-head pointing right and slightly up (y grows downwards here)
         plane = [(cx - 1.35, y + 0.15), (cx + 1.45, y - 1.05), (cx + 0.7, y + 1.25), (cx - 0.05, y + 0.55)]
@@ -299,10 +354,45 @@ class Page:
         return bb.width * MM, bb.height * MM
 
 
+def _rng(x, y):
+    """The same wobble for the same place on every run: a page rendered twice looks the same."""
+    return random.Random(int(x * 97) * 7919 + int(y * 31))
+
+
+def pen_line(ax, pts, colour, lw, rnd, amp=0.18, alpha=1.0, z=3.2):
+    """A hand-drawn stroke through `pts` (mm): every point off by a fraction of a millimetre."""
+    xs, ys = zip(*pts)
+    ax.plot([x + rnd.uniform(-amp, amp) for x in xs], [y + rnd.uniform(-amp, amp) for y in ys], color=colour, lw=lw,
+            zorder=z, solid_capstyle="round", alpha=alpha)
+
+
+def pen_marker(ax, x, y, w, h, colour, rnd):
+    """A highlighter stroke: uneven edges, rounded ends and a second thinner pass that is darker where it overlaps."""
+    n = max(4, int(w / 2))
+    top = [(x + w * i / n, y + rnd.uniform(-0.25, 0.25)) for i in range(n + 1)]
+    bot = [(x + w * i / n, y + h + rnd.uniform(-0.25, 0.25)) for i in range(n, -1, -1)]
+    pts = [(x - 0.6, y + h * 0.5)] + top + [(x + w + 0.7, y + h * 0.5)] + bot
+    ax.add_patch(plt.Polygon(pts, closed=True, color=colour, alpha=0.52, zorder=2, lw=0))
+    ax.add_patch(plt.Rectangle((x + w * 0.05, y + h * 0.22), w * 0.9, h * 0.5, color=colour, alpha=0.16, zorder=2, lw=0))
+
+
+def pen_wave(ax, x0, x1, y, colour, rnd):
+    xs = [x0 + i * 0.4 for i in range(int((x1 - x0) / 0.4) + 1)]
+    phase = rnd.uniform(0, 6.28)
+    ax.plot(xs, [y + 0.5 * math.sin(2 * math.pi * (x - x0) / 3.4 + phase) + rnd.uniform(-0.06, 0.06) for x in xs],
+            color=colour, lw=1.25, zorder=3.2, solid_capstyle="round")
+
+
+_deco_ids = itertools.count(1)
+
+
 class Text:
     mark = False                                 # a key result: drawn over a green marker stroke
+    deco = None                                  # DECISION-009: "result", "formula" or "warning", drawn by hand
+    deco_id = 0                                  # boxes of one tag share it, so a tag counts once against the cap
 
-    def __init__(self, page, s, size, colour=INK):
+    def __init__(self, page, s, size, colour=None):
+        colour = INK if colour is None else colour
         s = baseline_dots(s)
         self.s, self.size, self.colour = s, size, colour
         try:
@@ -315,8 +405,37 @@ class Text:
             # plain words: one height for the font, so a word with g or y does not make its line taller
             self.h = page.measure("Ag", size)[1]
 
+    def allowed(self, page):
+        """A hand-drawn mark counts once against MARKS_PER_SPREAD; the ones over the cap are left as plain text."""
+        spread = page.index // 2 if SPREAD else page.index
+        seen = page.marks.setdefault(spread, set())
+        if self.deco_id in seen:
+            return True
+        if len(seen) >= MARKS_PER_SPREAD:
+            return False
+        seen.add(self.deco_id)
+        return True
+
+    def decorate(self, page, x, cy):
+        ax, rnd = page.ax, _rng(x, cy)
+        if self.deco == "result":
+            pen_marker(ax, x - 0.8, cy - 0.42 * self.h, self.w + 1.6 + SPACE * 0.6, 0.84 * self.h, MARK, rnd)
+        elif self.deco == "formula":
+            pen_wave(ax, x - 0.3, x + self.w + 0.3 + SPACE * 0.4, cy + 0.54 * self.h, FORMULA, rnd)
+        elif self.deco == "warning":
+            seen = page.__dict__.setdefault("_warned", set())
+            if round(cy) not in seen:                          # one bar and one "!" per line, however many words
+                seen.add(round(cy))
+                half = MIN_LINE / 2 - 0.3
+                pen_line(ax, [(LEFT - 3.0, cy - half), (LEFT - 3.0, cy + half)], WARNING, 2.2, rnd, amp=0.12)
+                ax.text(LEFT - 7.6, cy + 0.2, "!", fontsize=19 * TEXT / 17, color=WARNING, fontweight="bold", ha="center",
+                        va="center", fontfamily="DejaVu Sans", zorder=3.3, rotation=rnd.uniform(-6, 6))
+
     def draw(self, page, x, cy, rnd):
-        if self.mark:
+        if hand():
+            if self.deco and self.allowed(page):
+                self.decorate(page, x, cy)
+        elif self.mark:
             page.ax.add_patch(plt.Rectangle((x - 0.8, cy - 0.42 * self.h), self.w + 1.6 + SPACE * 0.6,
                                             0.84 * self.h, color=MARK, zorder=2, lw=0))
         page.ax.text(x, cy, self.s, fontsize=self.size, color=self.colour, ha="left", va="center",
@@ -335,7 +454,8 @@ class Gap:
 
 
 class Matrix:
-    def __init__(self, page, kind, body, size, colour=INK):
+    def __init__(self, page, kind, body, size, colour=None):
+        colour = INK if colour is None else colour
         self.kind, _, bar = kind.partition("|")
         self.bar = int(bar or 0)
         self.size, self.colour = size, colour
@@ -378,8 +498,9 @@ class Matrix:
                 xx += self.colw[j] + self.gap
 
 
-def math_boxes(page, tex, size, colour=INK):
+def math_boxes(page, tex, size, colour=None):
     """A formula as boxes: matrices drawn by hand, everything between them by mathtext."""
+    colour = INK if colour is None else colour
     out, pos = [], 0
     tex = arrays_to_matrices(tex)
     for m in MATRIX.finditer(tex):
@@ -398,17 +519,33 @@ INLINE = re.compile(r"(?<!\$)\$(?!\$)([^$\n]+?)\$(?!\$)")
 
 
 MARKED = re.compile(r"==(.+?)==")
+# DECISION-009 tags. "++formula++" and "!!warning!!" are stricter than "==": an opening tag must follow a space (or the
+# start) and be followed by a non-space, and a closing one must follow a non-space, so "i++ and j++" in an
+# informatics answer and "Ajoyib!!" are left alone.
+TAGS = re.compile(r"==(?P<result>.+?)==|(?<![\w+])\+\+(?=\S)(?P<formula>.+?)(?<=\S)\+\+(?![\w+])"
+                  r"|(?<![\w!])!!(?=\S)(?P<warning>.+?)(?<=\S)!!(?![\w!])")
 
 
-def inline_boxes(page, text, size, colour=INK):
-    """Words and inline formulas of a paragraph, each a box to be wrapped. A key result written as
-    ==...== is drawn over a green marker stroke."""
-    if MARKED.search(text):
+def strip_tags(text):
+    """The reply text without the notebook tags: for a message, where "==" and "++" would show as they are."""
+    return TAGS.sub(lambda m: m.group("result") or m.group("formula") or m.group("warning"), text)
+
+
+def inline_boxes(page, text, size, colour=None):
+    """Words and inline formulas of a paragraph, each a box to be wrapped. ==result== is drawn over a green
+    marker, ++formula++ under a wavy line, !!warning!! in blue with a bar in the margin (hand-drawn styles)."""
+    colour = INK if colour is None else colour
+    if TAGS.search(text):
         out, pos = [], 0
-        for m in MARKED.finditer(text):
+        for m in TAGS.finditer(text):
             out += inline_boxes(page, text[pos:m.start()], size, colour)
-            for b in inline_boxes(page, m.group(1), size, colour):
-                b.mark = True
+            kind = m.lastgroup
+            tag_id = next(_deco_ids)
+            ink = WARNING if kind == "warning" and hand() else colour
+            for b in inline_boxes(page, m.group(kind), size, ink):
+                if hasattr(b, "deco"):
+                    b.deco, b.deco_id = kind, tag_id
+                    b.mark = kind == "result"
                 out.append(b)
             pos = m.end()
         return out + inline_boxes(page, text[pos:], size, colour)
@@ -464,7 +601,7 @@ def blocks(markdown):
 
 
 class Writer:
-    def __init__(self, out_stem, date="", figures=None, seed=1, answer_on_new_page=False):
+    def __init__(self, out_stem, date="", figures=None, seed=1, answer_on_new_page=False, dry=False):
         _setup()
         self.out_stem, self.date, self.figures = Path(out_stem), date, figures or {}
         self.rnd = random.Random(seed)
@@ -473,6 +610,8 @@ class Writer:
         self.answer_top = None
         self.answer_split = False                  # the boxed answer ran over a page break
         self.answer_on_new_page = answer_on_new_page
+        self.dry = dry                             # lay the pages out only, to count them: nothing is saved
+        self.marks = {}                            # hand-drawn marks per spread, shared by the pages
         self.new_page()
 
     def new_page(self):
@@ -480,6 +619,7 @@ class Writer:
         if self.page:
             self.finish_page()
         self.page = Page(self.date if not self.finished else "")
+        self.page.index, self.page.marks = len(self.finished), self.marks
         self.y = TOP + CELL
         if in_answer:                              # the box goes on around the rest of the answer
             self.answer_split = True
@@ -493,6 +633,11 @@ class Writer:
     def save_all(self):
         """Number the pages of a longer answer ("2/3", with the problem's title from page 2 on) and save."""
         total = len(self.finished)
+        if self.dry:
+            for page in self.finished:
+                plt.close(page.fig)
+            self.pages = [None] * total
+            return
         for n, page in enumerate(self.finished, 1):
             if PAGE_NUMBERS and total > 1:
                 page.ax.text(RIGHT - 1, TOP - 2 + (5 if n == 1 and self.date else 0), f"{n}/{total}",
@@ -540,20 +685,44 @@ class Writer:
             self.last_right = max(getattr(self, "last_right", 0), x)
             self.last_bottom = cy + h / 2              # where the ink of this line ends
 
-    def quote(self, text):
-        """A grey note with a bar on its left, like a Telegram quote."""
+    def quote(self, text, tight=False):
+        """A grey note with a bar on its left, like a Telegram quote. `tight`: the closing note and the
+        compacted statement of the hand-drawn styles use closer lines."""
+        global MIN_LINE
         self.y += PARA_GAP
         page, top = self.page, self.y
-        self.line(inline_boxes(self.page, text, QUOTE, QUOTE_INK), indent=CELL)
+        old = MIN_LINE
+        if tight:
+            MIN_LINE = 1.15 * CELL
+        try:
+            self.line(inline_boxes(self.page, text, QUOTE, QUOTE_INK), indent=CELL)
+        finally:
+            MIN_LINE = old
         if self.page is page:                   # the bar is skipped when the note ran onto a new page
             self.page.ax.plot([LEFT + CELL / 3] * 2, [top + 1.0, self.y - 1.0], color=QUOTE_INK, lw=1.6)
 
     def close_answer(self):
         if self.answer_top is not None and self.page:
             right = min(RIGHT, getattr(self, "last_right", RIGHT))
-            self.page.ax.add_patch(plt.Rectangle((LEFT - 2, self.answer_top), right - LEFT + 3,
-                                                 self.y - self.answer_top, fill=False, ec=RED, lw=1.2, zorder=3))
+            if hand():
+                self.answer_frame(self.page, LEFT - 2, self.answer_top, right + 1.0, self.y)
+            else:
+                self.page.ax.add_patch(plt.Rectangle((LEFT - 2, self.answer_top), right - LEFT + 3,
+                                                     self.y - self.answer_top, fill=False, ec=RED, lw=1.2, zorder=3))
         self.answer_top = None
+
+    def answer_frame(self, page, x0, y0, x1, y1):
+        """The answer in a hand-drawn red frame, corners overshooting, with a red star in the margin."""
+        ax, rnd = page.ax, _rng(x0, y0)
+        j = lambda: rnd.uniform(-0.2, 0.2)
+        sides = [[(x0 - 0.9, y0 + j()), (x1 + 0.7, y0 + j())], [(x1 + j(), y0 - 0.6), (x1 + j(), y1 + 0.8)],
+                 [(x1 + 0.5, y1 + j()), (x0 - 0.7, y1 + j())], [(x0 + j(), y1 + 0.6), (x0 + j(), y0 - 0.8)]]
+        for a, b in sides:
+            pts = [a, ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), b]
+            pen_line(ax, pts, RED, 1.5, rnd, amp=0.16)
+            pen_line(ax, pts, RED, 0.8, rnd, amp=0.22, alpha=0.7)
+        ax.text(LEFT - 7.4, y0 + 2.6, "★", fontsize=17 * TEXT / 17, color=RED, ha="center", va="center",
+                fontfamily="DejaVu Sans", zorder=3.3, rotation=rnd.uniform(-8, 8))
 
     def fitted(self, tex, colour):
         """The formula's boxes at the largest size (MATH or less) that fits one line, and their width."""
@@ -637,7 +806,7 @@ class Writer:
 
     def write(self, markdown):
         self.title = next((p for k, p in blocks(markdown) if k == "head1"), "")
-        self.title = re.sub(r"\$[^$]*\$|\*\*|==", "", self.title).strip()   # the page header has no formula
+        self.title = re.sub(r"\$[^$]*\$|\*\*", "", strip_tags(self.title)).strip()   # the page header has no formula
         answer = False
         merged = []                     # consecutive display formulas travel together
         for kind, payload in blocks(markdown):
@@ -669,7 +838,7 @@ class Writer:
             if kind == "quote":
                 self.close_answer()             # the note is not part of the boxed answer
                 answer = False
-                self.quote(payload)
+                self.quote(payload, tight=hand())
                 continue
             colour = RED if answer else INK
             if kind == "displays":
@@ -712,16 +881,139 @@ def combine(pages, per_image=4, columns=2):
     return out
 
 
+
+
+# ---------- DECISION-009: prepared text, paper context, open notebook ----------
+STATEMENT = re.compile(r"\*\*(?:Shart|Условие|Шарт)")
+STEP_START = re.compile(r"\n(?=(?:#{2,3} |\*\*(?:Berilgan|Topish|Yechish|Reja|Belgilash|Hisob|Qadam|\d)|\d+[.)]\s))")
+LEAD = re.compile(r"^((?:Demak|Демак|Значит|Итак|Следовательно),\s+)(.+?)(\.(?=\s|$)|$)")
+
+
+def quote_statement(markdown):
+    """The statement (prose lines after **Shart.**) as a grey quote, which the hand-drawn styles set smaller and
+    closer: it is a copy of the task, not the work. Display formulas, tables and images stay as they are."""
+    m = STATEMENT.search(markdown)
+    if not m:
+        return markdown
+    after = markdown[m.start():]
+    cut = STEP_START.search(after, 5)
+    stmt, rest = (after[:cut.start()], after[cut.start():]) if cut else (after, "")
+    lines = []
+    for ln in stmt.split("\n"):
+        if not ln.strip() or ln.lstrip().startswith(("<", "$$", ">", "![")):
+            lines.append(ln)
+        else:
+            lines.append("> " + re.sub(r"^\s*[-*]\s+", "• ", ln))
+    return markdown[:m.start()] + "\n".join(lines) + rest
+
+
+def ensure_marks(markdown, limit=6):
+    """A model that tagged no result gets the obvious ones: the first sentence of a "Demak, ..." line that has a
+    number or formula in it (DECISION-009). Nothing is added when the model marked any result itself."""
+    if "==" in markdown:
+        return markdown
+    out, added = [], 0
+    for ln in markdown.split("\n"):
+        m = LEAD.match(ln) if added < limit and not ln.startswith((">", "|", "<", "$$")) else None
+        if m and re.search(r"\d|\$", m.group(2)) and "++" not in ln and "!!" not in ln:
+            ln = f"{m.group(1)}=={m.group(2)}=={m.group(3)}{ln[m.end():]}"
+            added += 1
+        out.append(ln)
+    return "\n".join(out)
+
+
+def prepare(markdown):
+    """The text as the hand-drawn styles draw it."""
+    return ensure_marks(quote_statement(markdown))
+
+
+@contextlib.contextmanager
+def paper(style, scale=1.0, tall=1.0):
+    """Palette (and, for scale/tall other than 1, font size and page height) of one render. Module state is shared,
+    so the caller holds the render lock; everything is put back afterwards."""
+    names = ("STYLE", "INK", "RED", "MARK", "QUOTE_INK", "SIGNATURE_INK", "GRID", "MARGIN", "H", "BOTTOM", "CELL",
+             "TEXT", "MATH", "HEAD1", "HEAD2", "QUOTE", "MIN_LINE", "GRAIN", "PAIR_GAP", "PARA_GAP", "HEAD_GAP")
+    g = globals()
+    saved = {n: g[n] for n in names}
+    try:
+        pal = PALETTES[style]
+        g.update(STYLE=style, INK=pal["ink"], RED=pal["red"], MARK=pal["mark"], QUOTE_INK=pal["quote"],
+                 SIGNATURE_INK=pal["sig"], GRID=pal["grid"], MARGIN=pal["margin"])
+        g["H"] = saved["H"] * tall
+        g["BOTTOM"] = saved["BOTTOM"] + g["H"] - saved["H"]
+        g["CELL"] = saved["CELL"] * scale
+        for n in ("TEXT", "MATH", "HEAD1", "HEAD2", "QUOTE"):
+            g[n] = saved[n] * scale
+        g.update(MIN_LINE=1.5 * g["CELL"], GRAIN=g["CELL"] / 2, PAIR_GAP=4 * g["CELL"], PARA_GAP=g["CELL"] / 2,
+                 HEAD_GAP=g["CELL"])
+        yield
+    finally:
+        g.update(saved)
+
+
+def spread_image(paths, out):
+    """Pages side by side in one picture, a shadow along the fold: an open notebook."""
+    from PIL import Image, ImageColor, ImageDraw
+    ims = [Image.open(p).convert("RGB") for p in paths]
+    w, h = ims[0].size
+    bg = ImageColor.getrgb(PALETTES[STYLE]["bg"])
+    sheet = Image.new("RGB", (w * len(ims), h), bg)
+    for k, im in enumerate(ims):
+        sheet.paste(im, (k * w, 0))
+    if len(ims) == 2:
+        d = ImageDraw.Draw(sheet)
+        for x in range(w - 16, w + 16):
+            a = 1 - abs(x - w) / 16
+            d.line([(x, 0), (x, h)], fill=tuple(int(c - 90 * a) for c in bg))
+    sheet.save(out)
+    return Path(out)
+
+
+def render_spread(markdown, out_stem, date="", figures=None, seed=1):
+    """An open notebook: the answer on two pages side by side in one picture, at the largest font scale of
+    SPREAD_SCALES that fits. Longer than that at the smallest scale: several spreads at SPREAD_FALLBACK."""
+    markdown = prepare(markdown) if hand() else markdown
+    mark = len(FALLBACKS)
+    chosen = SPREAD_FALLBACK
+    for s in SPREAD_SCALES:
+        with paper(STYLE, s, SPREAD_TALL):
+            count = len(_render_pages(markdown, out_stem, date, figures, seed, dry=True))
+        del FALLBACKS[mark:]                           # the real render below reports the same formulas once
+        if count <= 2:
+            chosen = s
+            break
+    with paper(STYLE, chosen, SPREAD_TALL):
+        pages = _render_pages(markdown, out_stem, date, figures, seed, two_pass=False)
+        if len(pages) == 1:
+            return pages
+        stem = Path(out_stem)
+        out = [spread_image(pages[k:k + 2], stem.with_name(f"{stem.name}_spread{k // 2 + 1}.png"))
+               for k in range(0, len(pages), 2)]
+    for p in pages:
+        Path(p).unlink(missing_ok=True)
+    return out
+
+
 def render(markdown, out_stem, date="", figures=None, seed=1):
-    """Write the reply as notebook pages; return the PNG paths, one per page.
+    """Write the reply as notebook pages; return the PNG paths, one per page (one per open notebook with SPREAD)."""
+    if SPREAD:
+        return render_spread(markdown, out_stem, date, figures, seed)
+    if hand():
+        with paper(STYLE):
+            return _render_pages(prepare(markdown), out_stem, date, figures, seed)
+    return _render_pages(markdown, out_stem, date, figures, seed)
+
+
+def _render_pages(markdown, out_stem, date="", figures=None, seed=1, dry=False, two_pass=True):
+    """The pages of the reply as PNG paths (or only counted, with `dry`).
 
     The boxed answer is kept on one page: when it ran over a page break ("b) 840 kJ" alone on the last
     page, icc_kimyo_guruh 2649826, 2026-11-12), the pages are written again with the answer starting a new
     page. An answer longer than a page still breaks, with the box drawn on every page it covers."""
     mark = len(FALLBACKS)
-    first = Writer(out_stem, date, figures, seed)
+    first = Writer(out_stem, date, figures, seed, dry=dry)
     pages = first.write(markdown)
-    if not first.answer_split:
+    if dry or not two_pass or not first.answer_split:
         return pages
     del FALLBACKS[mark:]                            # the second pass reports the same formulas again
     second = Writer(out_stem, date, figures, seed, answer_on_new_page=True)

@@ -7,6 +7,8 @@ tarqatmang!"): a test on 2026-11-09 kept the links in 5 of 13 groups. Only group
 """
 import re
 
+from . import handwrite
+
 HASHTAG = "#yechimlar"
 TITLE = "📚 Shu guruhda yaqinda yechilgan masalalar"
 SUMMARY = "📚 Yaqinda yechilgan masalalar"     # a collapsed section title holds at most 32 characters
@@ -77,7 +79,7 @@ def answer_line(text):
 
 def plain(tex):
     """Markdown with $...$ formulas -> readable plain text for a caption."""
-    s = re.sub(r"\*\*|__|`|==", "", tex)
+    s = re.sub(r"\*\*|__|`", "", handwrite.strip_tags(tex))
     s = s.replace("$$", "").replace("$", "")
     s = re.sub(r"\\(?:mathrm|text|operatorname|mathbf|textbf)\{([^{}]*)\}", r"\1", s)
     s = re.sub(r"\\[dt]?frac\{([^{}]*)\}\{([^{}]*)\}", r"\1/\2", s)
@@ -129,8 +131,9 @@ FULL_SUMMARY = "📄 To'liq yechim matni"
 
 
 def unmark(text):
-    """The ==key result== markers are for the notebook pages; in a message they would show as '=='."""
-    return re.sub(r"==(.+?)==", r"\1", text)
+    """The ==result==, ++formula++ and !!warning!! tags are for the notebook pages; in a message they would show
+    as they are."""
+    return handwrite.strip_tags(text)
 
 
 def short_answer(text):

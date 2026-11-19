@@ -229,6 +229,9 @@ class Service:
         llm.configure(cfg, self.data)                     # "llm": "api" switches every call to the Messages API (DECISION-008)
         handwrite.SIGNATURE = cfg.get("page_signature", handwrite.SIGNATURE)    # "" draws no signature
         handwrite.set_layout(cfg.get("page_layout", "a4"))                        # a4, a5 or phone
+        style = cfg.get("page_style", handwrite.STYLE)                            # grid or sepia (DECISION-009)
+        handwrite.STYLE = style if style in handwrite.PALETTES else handwrite.STYLE
+        handwrite.SPREAD = bool(cfg.get("page_spread", handwrite.SPREAD))         # an open notebook: 2 pages, 1 picture
         self.dms = dms.DMWatch(self)
         # accounts that may give commands: the one the service runs as, and the owner's others
         self.owners = {cfg.get("my_user_id"), *cfg.get("owner_ids", [])}
@@ -496,8 +499,9 @@ class Service:
         The tools do not return album ids, so ours are read back from the chat."""
         if not pages:
             raise McpError(f"{chat}: no handwritten pages and rich answers are removed here, nothing sent")
-        if self.cfg.get("combine_pages", True):
+        if self.cfg.get("combine_pages", True) and not handwrite.SPREAD:
             # every photo of an album counts as a message for flood guards: fewer, tiled pictures
+            # (an open notebook is already two pages in one picture)
             with self.render_lock:
                 pages = handwrite.combine(pages)
         listed = lambda: self.tg.call("list_messages", {"chat_id": chat, "limit": 30}).get("results", [])
