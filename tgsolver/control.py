@@ -14,7 +14,7 @@ from . import folders
 
 GROUP_COMMANDS = {"solve", "fix", "undo", "stat", "stats"}
 ME_COMMANDS = {"pause", "resume", "status", "live", "add", "list", "del", "conf", "stat", "stats", "help",
-               "block", "unblock", "send"}
+               "block", "unblock", "send", "solve"}
 MAX_ARG_CHARS = 500
 _COMMAND = re.compile(r"\.([a-z]+)(?:\s+(.*))?\Z", re.S | re.I)
 
@@ -31,6 +31,7 @@ Saved Messages da yoziladi:
 `.stat [kun|bugun]` — to'liq statistika: guruhlar jadvali va kunlar grafigi
 `.block @user` / `.unblock @user` — odamga javob bermaslik
 `.send [izoh]` — qoralamaga reply: uni guruhga yuborish
+`.solve https://t.me/guruh/123 [ko'rsatma]` — guruhga hech narsa yozmasdan, shu xabarni yechish
 
 Guruhda, xabarga reply qilib yoziladi:
 
@@ -52,6 +53,18 @@ def parse_command(text):
     if name not in GROUP_COMMANDS | ME_COMMANDS:
         return None
     return name, (m.group(2) or "").strip()[:MAX_ARG_CHARS]
+
+
+_LINK = re.compile(r"^(?:https?://)?(?:t\.me/)?@?([A-Za-z][A-Za-z0-9_]{2,31})[/\s]+(\d+)\S*\s*(.*)\Z", re.S | re.I)
+
+
+def parse_message_link(arg):
+    """(chat, message id, note) from "https://t.me/guruh/123 izoh", "t.me/guruh/123" or "@guruh 123 izoh"; None
+    for anything else (a private t.me/c/... link included)."""
+    m = _LINK.match((arg or "").strip())
+    if not m:
+        return None
+    return m.group(1), int(m.group(2)), m.group(3).strip()
 
 
 def chat_name(raw):

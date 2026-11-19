@@ -868,6 +868,8 @@ class Service:
         if self.is_me(chat):
             if name == "send":
                 answer = self.cmd_send(cmd, arg)
+            elif name == "solve":
+                answer = self.cmd_solve_link(arg)
             else:
                 answer = control.handle_me(self, cmd, name, arg)
             self.store.update(chat, cmd["id"], status="me")
@@ -977,6 +979,22 @@ class Service:
         self.store.record_sent(chat, sent, "reply", chat, target, ids, d["text"], figures_text(photos))
         self.store.finish(chat, 0, ids, "replied", "sent from a draft on command", d["text"])
         return f"Guruhga yuborildi: https://t.me/{chat}/{target}"
+
+    def cmd_solve_link(self, arg):
+        """`.solve https://t.me/group/123 [instruction]` written in Saved Messages: the same as `.solve` as a reply in the
+        group, without writing anything there (owner request of 2026-11-20). Only a watched group."""
+        link = control.parse_message_link(arg)
+        if link is None:
+            return "Yozilishi: `.solve https://t.me/guruh/123 [ko'rsatma]`"
+        chat, target, note = link
+        watched = {str(c).lower(): c for c in self.rt.chats}
+        if chat.lower() not in watched:
+            return f"`{chat}` kuzatiladigan guruhlar ro'yxatida yo'q (`.list`)."
+        chat = watched[chat.lower()]
+        log.info("%s/%s command from Saved: solve, note=%r", chat, target, note)
+        self.cmd_solve({"chat": chat, "id": 0, "reply_to": target}, note)
+        return (f"Yechish bajarildi: https://t.me/{chat}/{target}. Natija tekshiruvdan o'tsa guruhga ketdi, "
+                f"aks holda qoralama sifatida shu yerga keladi.")
 
     def cmd_solve(self, cmd, note):
         """`.solve [instruction]` written by the owner as a reply: solve the replied-to message now."""
