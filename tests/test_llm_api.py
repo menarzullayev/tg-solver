@@ -270,3 +270,51 @@ def test_without_the_fallback_the_error_surfaces(api, monkeypatch):
     monkeypatch.setattr(llm, "run_cli", lambda *a, **k: pytest.fail("the CLI must not run"))
     with pytest.raises(LLMError, match="rate limit"):
         run()
+
+
+# ---------- big nested items (the figure spec) ----------
+BIG = {"type": "object", "required": ["a", "b"], "properties": {
+    "a": {"type": "string"}, "b": {"type": "array", "items": {"type": "object", "required": ["k" + str(i) for i in range(60)],
+                                                              "properties": {"k" + str(i): {"type": "string"} for i in range(60)}}}}}
+OUTER = {"type": "object", "required": ["status", "figures"], "properties": {
+    "status": {"type": "string"}, "figures": {"type": "array", "items": BIG}, "tags": {"type": "array", "items": {"type": "string"}}}}
+
+
+def test_big_array_items_are_packed_into_json_strings_with_the_schema_in_the_description():
+    packed, paths = llm_api.pack_schema(OUTER)
+    assert [p for p, _ in paths] == [["figures"]]
+    assert packed["properties"]["figures"]["items"]["type"] == "string"
+    assert '"required"' in packed["properties"]["figures"]["items"]["description"]
+    assert packed["properties"]["tags"]["items"] == {"type": "string"}            # small items stay
+    assert OUTER["properties"]["figures"]["items"]["type"] == "object"            # the original is not touched
+
+
+def test_small_schemas_are_not_packed():
+    assert llm_api.pack_schema(SCHEMA)[1] == []
+
+
+def test_packed_items_are_decoded_and_checked_against_the_original_schema():
+    _, paths = llm_api.pack_schema(OUTER)
+    good = json.dumps({"a": "x", "b": [{"k" + str(i): "v" for i in range(60)}]})
+    out = llm_api.unpack({"status": "ok", "figures": [good]}, paths, "opus")
+    assert out["figures"][0]["a"] == "x"
+    with pytest.raises(LLMError, match="invalid json inside figures"):
+        llm_api.unpack({"status": "ok", "figures": ["{not json"]}, paths, "opus")
+    with pytest.raises(LLMError, match="schema mismatch inside figures"):
+        llm_api.unpack({"status": "ok", "figures": [json.dumps({"a": 1})]}, paths, "opus")
+
+
+def test_run_sends_the_packed_schema_and_returns_decoded_figures(api):
+    good = json.dumps({"a": "x", "b": []})
+    api.message = Msg(json.dumps({"status": "ok", "figures": [good]}))
+    out = llm.run("sonnet", "S", "t", OUTER)
+    assert out["figures"] == [{"a": "x", "b": []}]
+    sent = api.calls[0]["output_config"]["format"]["schema"]
+    assert sent["properties"]["figures"]["items"]["type"] == "string" and sent["additionalProperties"] is False
+
+
+def test_the_real_service_schema_packs_only_the_figures():
+    from tgsolver import service
+    packed, paths = llm_api.pack_schema(service.SOLVE_SCHEMA)
+    assert [p for p, _ in paths] == [["figures"]]
+    assert len(json.dumps(llm_api.strict_schema(packed))) < 7000

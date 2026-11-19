@@ -86,6 +86,61 @@ def strict_schema(schema):
     return walk(copy.deepcopy(schema))
 
 
+# Structured outputs compile the schema into a grammar and refuse one that is too large ("compiled grammar is too large"):
+# the figure spec of SOLVE_SCHEMA (17 nested objects) is. Such array items are asked for as JSON-in-a-string, whose
+# description carries the schema, and decoded again after the call.
+PACK_MIN_CHARS = 1200
+
+
+def pack_schema(schema):
+    """(schema with big array items turned into strings, [path of property names to each packed array])."""
+    schema = copy.deepcopy(schema)
+    paths = []
+
+    def walk(node, path):
+        for name, sub in (node.get("properties") or {}).items():
+            if not isinstance(sub, dict):
+                continue
+            items = sub.get("items") if sub.get("type") == "array" else None
+            if isinstance(items, dict) and len(json.dumps(items, separators=(",", ":"))) > PACK_MIN_CHARS:
+                sub["items"] = {"type": "string", "description": "A JSON value, encoded as a string, that matches this JSON "
+                                "Schema: " + json.dumps(items, separators=(",", ":"))}
+                paths.append((path + [name], items))
+            elif sub.get("type") == "object":
+                walk(sub, path + [name])
+    walk(schema, [])
+    return schema, paths
+
+
+def unpack(out, paths, model):
+    """Decode the packed arrays of `out` in place and check each item against its original schema (the CLI path had that
+    guarantee from the schema itself); a string that is not JSON, or an item that does not fit, is a content failure."""
+    try:
+        import jsonschema
+    except ImportError:
+        jsonschema = None
+    for path, items_schema in paths:
+        node = out
+        for name in path[:-1]:
+            node = node.get(name) if isinstance(node, dict) else None
+        if not isinstance(node, dict) or not isinstance(node.get(path[-1]), list):
+            continue
+        decoded = []
+        for item in node[path[-1]]:
+            try:
+                decoded.append(json.loads(item) if isinstance(item, str) else item)
+            except ValueError:
+                raise LLMError(f"{model}: invalid json inside {'.'.join(path)}: {str(item)[:120]!r}") from None
+        if jsonschema:
+            for item in decoded:
+                try:
+                    jsonschema.validate(item, items_schema)
+                except jsonschema.ValidationError as e:
+                    raise LLMError(f"{model}: schema mismatch inside {'.'.join(path)}: {e.message[:140]}") from None
+        node[path[-1]] = decoded
+    return out
+
+
 # ---------- daily spend ----------
 def _spend_path():
     return Path(_state["data_dir"]) / "api_spend.json" if _state["data_dir"] else None
@@ -177,7 +232,8 @@ def run(model, system, text, schema, images=(), timeout=600, effort=None, max_bu
         content.append({"type": "image", "source": {"type": "base64", "media_type": llm.media_type(data, path.suffix),
                                                     "data": base64.b64encode(data).decode()}})
     content.append({"type": "text", "text": text})
-    output_config = {"format": {"type": "json_schema", "schema": strict_schema(schema)}}
+    packed, paths = pack_schema(schema)
+    output_config = {"format": {"type": "json_schema", "schema": strict_schema(packed)}}
     if effort:
         output_config["effort"] = effort
     kwargs = dict(model=model_id, max_tokens=max_tokens_for(model_id, max_budget_usd),
@@ -213,4 +269,4 @@ def run(model, system, text, schema, images=(), timeout=600, effort=None, max_bu
         raise LLMError(f"{model}: invalid json from the API: {body[:160]!r}") from None
     if not isinstance(out, dict):
         raise LLMError(f"{model}: structured_output is not an object: {body[:160]!r}")
-    return out
+    return unpack(out, paths, model)
