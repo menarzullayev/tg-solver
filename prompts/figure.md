@@ -10,8 +10,10 @@ reader wants your clean drawing with the notation of your solution). Problems th
   economics relation given as a function (a v(t) or s(t) graph, a supply-demand curve);
 - a construction flow (oqim, qamrovlar va jarayonlar, ritmlar): its calendar chart;
 - a site plan or AutoCAD drawing task (bosh reja, gen plan, roads, paths, landscaping): the plan;
-- a chemistry or physics calculation that is a chain of quantities (mass, moles, volume,
-  energy, a process step by step, a mass balance): a scheme of kind "chain";
+- every chemistry calculation (moles, masses, volumes, concentrations, heat, electrolysis, mixtures)
+  and every physics calculation that goes through several quantities: ALWAYS a scheme of kind
+  "chain", even when the text already shows the steps. It is the reader's map of the solution: the given
+  quantities on the left, the arrows with the operation on them, the asked quantity in red at the end;
 - chance (coins, dice, draws, conditional probability, a genetics cross over generations): a
   scheme of kind "tree" (a Punnett square itself stays a table in the text);
 - sets, classes and counting by inclusion and exclusion: a scheme of kind "sets" (Venn);
@@ -122,15 +124,22 @@ Schemes (`scheme`): chains, trees, Venn diagrams and number lines. Fill `scheme`
 (the shape, graph, flow and plan fields stay empty). `kind` is "chain", "tree", "sets" or "numline";
 the fields of the other kinds stay empty (`rows` and `nodes` empty arrays, `sets.names` and
 `sets.regions` empty, `line` all zero with empty arrays). Texts are short: a block's `top` and
-`sub` at most 28 characters, `big` at most 16, arrow and edge labels at most 14.
-- "chain": `rows`, at most 4, each with at most 4 `nodes`. A node: `top` a small caption
+`sub` at most 24 characters, `big` at most 12, arrow and edge labels at most 10 ("× 8 %", "÷ 160", "− SrSO₄").
+- "chain": `rows`, at most 5, each with at most 3 `nodes` (a longer line of reasoning continues in the next row). A node: `top` a small caption
   ("eritma", "kislorod O₂"), `big` the number with its unit ("500 g", "0,25 mol"), `sub` the
   calculation behind it ("500 · 0,08") or empty, `role` "given" (data from the task, blue),
   "plain" (a step) or "result" (the asked quantity, red). `arrows`: the labels of the arrows
   between neighbouring nodes of the row ("× 8 %", "÷ 160"), one fewer than nodes, "" for none.
   `note`: a line under the row, normally the reaction equation or the law applied; `fan` true draws arrows
   from that note down to every node of the next row (one reaction giving several products).
-  The numbers in the blocks must be the ones of your solution.
+  The numbers in the blocks must be the ones of your solution. Example for a salt solution
+  electrolysed (two rows, the second row filled by one reaction):
+  rows = [{"nodes": [{"top": "eritma", "big": "500 g", "sub": "8 % CuSO₄", "role": "given"},
+  {"top": "tuz", "big": "40 g", "sub": "500 · 0,08", "role": "plain"}, {"top": "modda", "big": "0,25 mol",
+  "sub": "40 : 160", "role": "plain"}], "arrows": ["× 8 %", "÷ 160"], "note": "2CuSO₄ + 2H₂O → 2Cu + O₂ + 2H₂SO₄",
+  "fan": true}, {"nodes": [{"top": "mis", "big": "16 g", "sub": "", "role": "plain"}, {"top": "kislorod",
+  "big": "2,8 l", "sub": "", "role": "plain"}, {"top": "kislota H₂SO₄", "big": "24,5 g", "sub": "", "role":
+  "result"}], "arrows": [], "note": "", "fan": false}]. For a long problem keep the main line: at most 5 rows of 3 blocks.
 - "tree": `nodes`, each with `id`, `parent` ("" for the single root), `label` ("Gerb", "A", "qizil"),
   `edge` the label of the branch from the parent (a probability "1/2", "0,3"), `role`. At most 31 nodes,
   at most 6 levels.

@@ -83,12 +83,12 @@ class ValidationTest(unittest.TestCase):
     def test_chain_limits(self):
         for mutate in (
                 lambda s: s["rows"].clear(),                                              # no rows
-                lambda s: s["rows"].extend(copy.deepcopy(s["rows"]) * 2),                  # more than 4 rows
-                lambda s: s["rows"][0]["nodes"].extend([node("x", "1")] * 3),              # more than 4 blocks
-                lambda s: s["rows"][0]["nodes"].__setitem__(0, node("t" * 40, "1")),       # caption too long
+                lambda s: s["rows"].extend(copy.deepcopy(s["rows"]) * 3),                  # more than 5 rows
+                lambda s: s["rows"][0]["nodes"].append(node("x", "1")),                     # more than 3 blocks
+                lambda s: s["rows"][0]["nodes"].__setitem__(0, node("t" * 70, "1")),       # caption too long
                 lambda s: s["rows"][0]["nodes"].__setitem__(0, node("", "")),              # empty block
                 lambda s: s["rows"][0]["arrows"].append("extra"),                          # more arrows than gaps
-                lambda s: s["rows"][0].__setitem__("note", "n" * 90)):
+                lambda s: s["rows"][0].__setitem__("note", "n" * 170)):
             sp = copy.deepcopy(CHAIN)
             mutate(sp["scheme"])
             self.fails(sp)
@@ -99,7 +99,7 @@ class ValidationTest(unittest.TestCase):
                 lambda s: s["nodes"][1].__setitem__("parent", "zzz"),                      # unknown parent
                 lambda s: s["nodes"][1].__setitem__("id", "r"),                            # duplicate id
                 lambda s: s["nodes"][1].__setitem__("parent", ""),                         # two roots
-                lambda s: s["nodes"][1].__setitem__("edge", "e" * 20)):
+                lambda s: s["nodes"][1].__setitem__("edge", "e" * 30)):
             sp = copy.deepcopy(TREE)
             mutate(sp["scheme"])
             self.fails(sp)
@@ -131,10 +131,18 @@ class ValidationTest(unittest.TestCase):
                 lambda ln: ln["spans"][0].update(a=4, b=3),                                # reversed span
                 lambda ln: ln["spans"][0].update(a=float("nan")),
                 lambda ln: ln.update(ticks=list(range(30))),
-                lambda ln: ln["points"][0].update(label="l" * 30)):
+                lambda ln: ln["points"][0].update(label="l" * 60)):
             sp = copy.deepcopy(LINE)
             mutate(sp["scheme"]["line"])
             self.fails(sp)
+
+    def test_a_label_a_little_over_the_limit_is_still_drawn(self):
+        sp = copy.deepcopy(CHAIN)
+        sp["scheme"]["rows"][0]["arrows"][0] = "+ neytral. suvi"            # 15 characters where 14 were asked
+        sp["scheme"]["rows"][0]["nodes"][0]["big"] = "12345,6789 g/mol"
+        scheme.validate(sp["scheme"])
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(figure.render(sp, Path(tmp) / "o.png"), "scheme")
 
     def test_an_infinite_span_may_be_reversed(self):
         sp = copy.deepcopy(LINE)

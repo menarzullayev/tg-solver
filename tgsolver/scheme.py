@@ -13,7 +13,7 @@ import numpy as np
 KINDS = ("chain", "tree", "sets", "numline")
 INK, RED, BLUE = "#1F3864", "#C00000", "#2E75B6"
 ROLE = {"plain": INK, "given": BLUE, "result": RED}
-MAX_ROWS, MAX_PER_ROW, MAX_TREE_NODES, MAX_DEPTH = 4, 4, 31, 6
+MAX_ROWS, MAX_PER_ROW, MAX_TREE_NODES, MAX_DEPTH = 5, 3, 31, 6          # 3 blocks a row: four were too narrow for their text
 LIMITS = {"top": 28, "big": 16, "sub": 28, "note": 80, "arrow": 14, "label": 24, "edge": 14, "text": 20, "name": 12}
 
 _NODE = {"type": "object", "required": ["top", "big", "sub", "role"],
@@ -61,9 +61,11 @@ def is_scheme(spec) -> bool:
 
 
 def _text(v, what, limit):
+    """The text, or SchemeError when it is more than twice the limit the prompt asks for. A little over (a label of 15
+    characters where 14 were asked) is wrapped or shrunk when drawn: one character must not cost the whole figure."""
     s = str(v if v is not None else "")
-    if len(s) > limit:
-        raise SchemeError(f"{what} too long ({len(s)} > {limit}): {s[:30]!r}")
+    if len(s) > 2 * limit:
+        raise SchemeError(f"{what} too long ({len(s)} > {2 * limit}): {s[:30]!r}")
     return s
 
 
@@ -200,8 +202,8 @@ def _arrow(ax, x0, y0, x1, y1, colour=INK, lw=1.8):
 def _chain(plt, sc, title):
     rows = sc["rows"]
     cols = max(len(r["nodes"]) for r in rows)
-    W, bw, bh, gap = 100.0, 0.0, 12.0, 9.0
-    bw = (W - (cols - 1) * 13.0) / cols      # room between blocks for the arrow and its label
+    W, bw, bh, gap = 100.0, 0.0, 13.0, 10.0
+    bw = (W - (cols - 1) * 14.0) / cols      # room between blocks for the arrow and its label
     notes = [bool(r.get("note")) for r in rows]
     y = 6.0 if title else 1.0
     layout = []
@@ -223,18 +225,20 @@ def _chain(plt, sc, title):
         for x, n in zip(xs, r["nodes"]):
             c = ROLE[n["role"]]
             _box(ax, x, y0, bw, bh, c)
-            lines = [(n.get("top"), 8.5, "normal", y0 + 2.6), (n.get("sub"), 8.5, "normal", y0 + bh - 2.4)]
+            lines = [(n.get("top"), 8, "normal", y0 + 2.6), (n.get("sub"), 8, "normal", y0 + bh - 2.4)]
             for s, size, weight, yy in lines:
                 if s:
-                    ax.text(x + bw / 2, yy, _wrap(s, 22), fontsize=size, color=c, ha="center", va="center")
+                    ax.text(x + bw / 2, yy, _wrap(s, 19), fontsize=size, color=c, ha="center", va="center")
             if n.get("big"):
-                ax.text(x + bw / 2, y0 + bh / 2 + (0.2 if n.get("top") or n.get("sub") else 0), n["big"], fontsize=13, color=c,
+                size = 13 if len(n["big"]) <= 10 else max(7.5, 13 * 10 / len(n["big"]))      # a long number shrinks to fit its block
+                ax.text(x + bw / 2, y0 + bh / 2 + (0.2 if n.get("top") or n.get("sub") else 0), n["big"], fontsize=size, color=c,
                         ha="center", va="center", fontweight="bold")
         for j, lab in enumerate(r.get("arrows") or []):
             xa, xb = xs[j] + bw, xs[j + 1]
             _arrow(ax, xa + 0.4, y0 + bh / 2, xb - 0.4, y0 + bh / 2, INK)
             if lab:
-                ax.text((xa + xb) / 2, y0 + bh / 2 - 2.4, lab, fontsize=9.5, color=INK, ha="center", va="center")
+                ax.text((xa + xb) / 2, y0 + bh / 2 - 2.4 - (1.6 if len(lab) > 11 else 0), _wrap(lab, 11), fontsize=8.5, color=INK,
+                        ha="center", va="center")
         if i < len(rows) - 1:
             nxt = rows[i + 1]
             k2 = len(nxt["nodes"])
@@ -286,10 +290,10 @@ def _tree(plt, sc, title):
             x0, y0, x1, y1 = xs(p) + 4, pos[p], xs(i) - 4, pos[i]
             ax.plot([x0, x1], [y0, y1], color=INK, lw=1.5, zorder=1)
             if n.get("edge"):
-                ax.text((x0 + x1) / 2, (y0 + y1) / 2 - 0.16, n["edge"], fontsize=9.5, color=BLUE, ha="center", va="bottom")
+                ax.text((x0 + x1) / 2, (y0 + y1) / 2 - 0.16, _wrap(n["edge"], 10), fontsize=9.5, color=BLUE, ha="center", va="bottom")
     for i, n in by_id.items():
         c = ROLE[n["role"]]
-        ax.text(xs(i), pos[i], n["label"], fontsize=11, color=c, ha="center", va="center", zorder=3,
+        ax.text(xs(i), pos[i], _wrap(n["label"], 14), fontsize=11, color=c, ha="center", va="center", zorder=3,
                 bbox=dict(boxstyle="round,pad=0.3", fc="white", ec=c, lw=1.5))
     return fig
 

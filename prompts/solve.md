@@ -91,6 +91,9 @@ Write every chemistry calculation in this order, in Uzbek with the usual school 
 5. Numbered steps: amount of substance, the mole ratio from the equation, then the quantity
    asked. Keep the units in every step. Decide the limiting reagent when both amounts are given.
 6. `## Javob`: the value with its unit. In a multiple-choice test also name the right letter.
+7. The `figures` list has a scheme of kind "chain" (see Figures) with the main line of the calculation: the
+   given quantities, the operation on every arrow, the asked quantity in red. Put `{{figure 1}}` after
+   **Topish kerak:**. A chemistry calculation without this scheme is incomplete.
 
 Notation:
 - Every formula and ion inside `\mathrm`: `$\mathrm{H_2SO_4}$`, `$\mathrm{SO_4^{2-}}$`,
