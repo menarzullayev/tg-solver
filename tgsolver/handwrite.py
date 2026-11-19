@@ -57,6 +57,8 @@ SPREAD_SCALES = (1.0, 0.9, 0.8, 0.7, 0.6)    # font scales tried until the answe
 SPREAD_FALLBACK = 0.7                        # longer than that: several spreads at this scale
 SPREAD_TALL = 1.45                           # page height / A4: two pages side by side stay within Telegram's 2560 px
 MARKS_PER_SPREAD = 8                         # hand-drawn marks (not the answer frame) on one open notebook
+SHOW_DATE = True                             # the date at the top right; the owner dropped it on 2026-11-20 (config "page_date")
+FOOTER_NOTE = ""                             # one line beside the signature (DECISION-010); set per render
 RESULT, FORMULA, WARNING = "#7fc96e", "#d9731a", "#1f5fa8"     # marker, wavy underline, warning ink
 PALETTES = {
     "grid": dict(bg="#fdfcf6", ink="#1d3f8f", red="#c62828", mark="#c8f0b4", quote="#5f6b7a", sig="#66707d",
@@ -321,10 +323,10 @@ class Page:
         self.fig.patch.set_facecolor(self.bg)
         PAPERS[STYLE](self)
         self.index, self.marks = 0, {}                   # set by the Writer: page number, marks drawn per spread
-        if date:
+        if date and SHOW_DATE:
             self.ax.text(RIGHT - 1, TOP - 2, baseline_dots(date), fontsize=16 * TEXT / 17, color=INK, ha="right",
                          va="baseline")
-        if SIGNATURE:
+        if SIGNATURE or FOOTER_NOTE:
             self.signature(SIGNATURE)
         self.renderer = self.fig.canvas.get_renderer()
 
@@ -332,10 +334,18 @@ class Page:
         """Grey "[Telegram icon] @menarzullayev" in the bottom right corner, below the writing area, so a page
         passed on elsewhere still names its source (owner decision of 2026-11-09)."""
         y = (BOTTOM + H) / 2 + 1.0
-        t = self.ax.text(RIGHT - 1, y, text, fontsize=10, color=SIGNATURE_INK, ha="right", va="center",
-                         fontfamily="DejaVu Sans", zorder=3,
-                         bbox=dict(boxstyle="round,pad=0.2", fc=self.bg, ec="none"))
-        width = t.get_window_extent(self.fig.canvas.get_renderer()).width * MM
+        line = " · ".join(p for p in (FOOTER_NOTE, text) if p)          # the AI note shares the line (DECISION-010)
+        room = RIGHT - LEFT - (8.0 if text else 2.0)                     # the paper plane takes its place on the left
+        for size in (10, 9.5, 9, 8.5, 8, 7.5, 7):
+            t = self.ax.text(RIGHT - 1, y, line, fontsize=size, color=SIGNATURE_INK, ha="right", va="center",
+                             fontfamily="DejaVu Sans", zorder=3,
+                             bbox=dict(boxstyle="round,pad=0.2", fc=self.bg, ec="none"))
+            width = t.get_window_extent(self.fig.canvas.get_renderer()).width * MM
+            if width <= room or size == 7:
+                break
+            t.remove()
+        if not text:
+            return
         cx, r = RIGHT - 1 - width - 3.2, 2.3
         self.ax.add_patch(plt.Circle((cx, y), r + 0.6, color=self.bg, zorder=2))
         self.ax.add_patch(plt.Circle((cx, y), r, color=TELEGRAM_BLUE, zorder=3))
@@ -640,7 +650,7 @@ class Writer:
             return
         for n, page in enumerate(self.finished, 1):
             if PAGE_NUMBERS and total > 1:
-                page.ax.text(RIGHT - 1, TOP - 2 + (5 if n == 1 and self.date else 0), f"{n}/{total}",
+                page.ax.text(RIGHT - 1, TOP - 2 + (5 if n == 1 and self.date and SHOW_DATE else 0), f"{n}/{total}",
                              fontsize=13, color=SIGNATURE_INK, ha="right", va="baseline", fontfamily="DejaVu Sans")
                 if n > 1 and self.title:
                     title = self.title if len(self.title) <= 60 else self.title[:59] + "…"
@@ -928,6 +938,24 @@ def prepare(markdown):
 
 
 @contextlib.contextmanager
+def footer_for(markdown):
+    """The closing AI-note quote of a hand-drawn page moves into its footer line (DECISION-010): the text without
+    the quote is yielded and FOOTER_NOTE is set while the pages are drawn. Plain styles keep the quote."""
+    global FOOTER_NOTE
+    if not hand():
+        yield markdown
+        return
+    from .disclosure import FOOTER_NOTES, split_note
+    body, lang = split_note(markdown)
+    old = FOOTER_NOTE
+    FOOTER_NOTE = FOOTER_NOTES[lang] if body != markdown else ""
+    try:
+        yield body
+    finally:
+        FOOTER_NOTE = old
+
+
+@contextlib.contextmanager
 def paper(style, scale=1.0, tall=1.0):
     """Palette (and, for scale/tall other than 1, font size and page height) of one render. Module state is shared,
     so the caller holds the render lock; everything is put back afterwards."""
@@ -972,7 +1000,11 @@ def spread_image(paths, out):
 def render_spread(markdown, out_stem, date="", figures=None, seed=1):
     """An open notebook: the answer on two pages side by side in one picture, at the largest font scale of
     SPREAD_SCALES that fits. Longer than that at the smallest scale: several spreads at SPREAD_FALLBACK."""
-    markdown = prepare(markdown) if hand() else markdown
+    with footer_for(markdown) as body:
+        return _render_spread(prepare(body) if hand() else body, out_stem, date, figures, seed)
+
+
+def _render_spread(markdown, out_stem, date, figures, seed):
     mark = len(FALLBACKS)
     chosen = SPREAD_FALLBACK
     for s in SPREAD_SCALES:
@@ -999,8 +1031,8 @@ def render(markdown, out_stem, date="", figures=None, seed=1):
     if SPREAD:
         return render_spread(markdown, out_stem, date, figures, seed)
     if hand():
-        with paper(STYLE):
-            return _render_pages(prepare(markdown), out_stem, date, figures, seed)
+        with paper(STYLE), footer_for(markdown) as body:
+            return _render_pages(prepare(body), out_stem, date, figures, seed)
     return _render_pages(markdown, out_stem, date, figures, seed)
 
 

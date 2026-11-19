@@ -14,6 +14,14 @@ NOTES = {
     "ru": "Решение подготовлено с помощью искусственного интеллекта (Claude) и прошло независимую проверку. "
           "Если найдёте ошибку, напишите под ответом — оно будет проверено заново.",
 }
+# DECISION-010 (2026-11-20, owner): on the notebook pages the note shrinks to one line beside the signature (the long
+# closing quote is kept in rich messages and captions); and a caption invites a reaction.
+FOOTER_NOTES = {
+    "uz": "AI (Claude) yordamida tayyorlandi · xato topsangiz, javob ostida yozing",
+    "uz_cyr": "AI (Claude) ёрдамида тайёрланди · хато топсангиз, жавоб остида ёзинг",
+    "ru": "Подготовлено ИИ (Claude) · нашли ошибку — напишите под ответом",
+}
+REACTION_ASK = {"uz": "Foydali bo'lsa, 👍 bosing", "uz_cyr": "Фойдали бўлса, 👍 босинг", "ru": "Если было полезно, поставьте 👍"}
 UZ_CYRILLIC = set("ЎўҚқҒғҲҳ")
 
 
@@ -58,6 +66,17 @@ WARNINGS = {
               "Если найдёте ошибку, напишите под ответом — оно будет проверено заново.",
     },
 }
+
+
+def split_note(text):
+    """(text without its closing AI-note quote, language code) for a page that carries the note in its footer;
+    the text is returned unchanged when it does not end with the note."""
+    lang = language_of(text)
+    tail = "> " + NOTES[lang]
+    body = text.rstrip()
+    if body.endswith(tail):
+        return body[:-len(tail)].rstrip() + chr(10), lang
+    return text, lang
 
 
 def with_warnings(text, kinds):

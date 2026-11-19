@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tgsolver.disclosure import NOTES
+from tgsolver.disclosure import NOTES, REACTION_ASK
 from tgsolver.mcp_client import McpError
 from tgsolver.service import Service
 
@@ -67,12 +67,17 @@ class PagesOnlyTest(unittest.TestCase):
     def test_the_ai_note_is_the_caption_of_the_album(self):
         # owner decision of 2026-11-08: readable in the chat without opening the pages
         self.answer(GUARDED, 2)
+        self.assertEqual(self.svc.tg.calls[1][1]["caption"], NOTES["uz"] + "\n\n" + REACTION_ASK["uz"])
+
+    def test_the_reaction_ask_can_be_switched_off(self):
+        self.svc.cfg["reaction_ask"] = False
+        self.answer(GUARDED, 2)
         self.assertEqual(self.svc.tg.calls[1][1]["caption"], NOTES["uz"])
 
     def test_the_note_follows_the_language_of_the_answer(self):
         with mock.patch.object(self.svc, "handwritten_pages", return_value=self.page(2)):
             self.svc.send_answer(GUARDED, "# Задача\n\n**Условие.** $2+2$\n\n## Ответ\n\n$4$", reply_to=11, key=11)
-        self.assertEqual(self.svc.tg.calls[1][1]["caption"], NOTES["ru"])
+        self.assertEqual(self.svc.tg.calls[1][1]["caption"], NOTES["ru"] + "\n\n" + REACTION_ASK["ru"])
 
     def test_no_caption_when_the_note_is_switched_off(self):
         self.svc.cfg["ai_note"] = False
@@ -82,14 +87,14 @@ class PagesOnlyTest(unittest.TestCase):
     def test_one_page_is_a_file(self):
         self.answer(GUARDED, 1)
         self.assertEqual(self.svc.tg.sends(), ["send_file"])
-        self.assertEqual(self.svc.tg.calls[1][1]["caption"], NOTES["uz"])
+        self.assertEqual(self.svc.tg.calls[1][1]["caption"], NOTES["uz"] + "\n\n" + REACTION_ASK["uz"])
 
     def test_many_pages_are_split_in_albums_of_ten(self):
         sent = self.answer(GUARDED, 23)
         self.assertEqual(self.svc.tg.sends(), ["send_album", "send_album", "send_album"])
         self.assertEqual(len(sent), 23)
         albums = [a for t, a in self.svc.tg.calls if t == "send_album"]
-        self.assertEqual([a.get("caption") for a in albums], [NOTES["uz"], None, None])   # once, not per album
+        self.assertEqual([a.get("caption") for a in albums], [NOTES["uz"] + "\n\n" + REACTION_ASK["uz"], None, None])   # once, not per album
 
     def test_no_pages_means_nothing_is_sent_rich(self):
         with self.assertRaises(McpError):

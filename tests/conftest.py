@@ -10,11 +10,22 @@ from pathlib import Path
 
 import pytest
 
-from tgsolver import service
+from tgsolver import handwrite, service
 
 
 def pytest_configure(config):
     config.addinivalue_line("markers", "events: run the service in event mode (wait_for_events)")
+
+
+@pytest.fixture(autouse=True)
+def _handwrite_flags():
+    """Service() sets module flags of handwrite from its config (style, spread, date); they must not leak into the
+    next test."""
+    names = ("STYLE", "SPREAD", "SHOW_DATE", "FOOTER_NOTE", "SIGNATURE")
+    saved = {n: getattr(handwrite, n) for n in names}
+    yield
+    for n, v in saved.items():
+        setattr(handwrite, n, v)
 
 
 @pytest.fixture(autouse=True)

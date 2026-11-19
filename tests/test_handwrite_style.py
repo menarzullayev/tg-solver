@@ -242,3 +242,83 @@ class MessageTextTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FooterTest(unittest.TestCase):
+    """DECISION-010: no date; the AI note shares the signature line; the long note stays out of the picture."""
+
+    def texts(self, markdown, **flags):
+        written = []
+        real = hw.Writer.save_all
+
+        def spy(writer):
+            out = real(writer)
+            for page in writer.finished:
+                written.append([t.get_text() for t in page.ax.texts])
+            return out
+        patches = [unittest.mock.patch.object(hw, k, v) for k, v in flags.items()]
+        patches.append(unittest.mock.patch.object(hw.Writer, "save_all", spy))
+        with tempfile.TemporaryDirectory() as tmp:
+            for p in patches:
+                p.start()
+            try:
+                hw.render(markdown, Path(tmp) / "f", date="20.11.2026")
+            finally:
+                for p in patches:
+                    p.stop()
+        return written
+
+    def noted(self, lang="uz"):
+        from tgsolver.disclosure import NOTES
+        return SHORT + "\n> " + NOTES[lang] + "\n"
+
+    def test_the_note_moves_into_the_footer_line_of_a_hand_drawn_page(self):
+        from tgsolver.disclosure import FOOTER_NOTES, NOTES
+        written = self.texts(self.noted(), STYLE="sepia")[0]
+        footer = [t for t in written if FOOTER_NOTES["uz"] in t]
+        self.assertEqual(len(footer), 1)
+        self.assertTrue(footer[0].endswith(hw.SIGNATURE))
+        self.assertNotIn("mustaqil", " ".join(written))                         # the long quote (word by word) is not drawn
+
+    def test_the_footer_follows_the_language_and_fits_the_page(self):
+        from tgsolver.disclosure import FOOTER_NOTES
+        for lang in ("uz_cyr", "ru"):
+            written = self.texts(self.noted(lang), STYLE="sepia")[0]
+            self.assertTrue(any(FOOTER_NOTES[lang] in t for t in written), lang)
+
+    def test_the_plain_style_keeps_the_closing_quote_and_has_no_footer_note(self):
+        from tgsolver.disclosure import FOOTER_NOTES, NOTES
+        written = self.texts(self.noted(), STYLE="grid")[0]
+        self.assertIn("mustaqil", " ".join(written))                             # the closing quote is drawn word by word
+        self.assertFalse(any(FOOTER_NOTES["uz"] in t for t in written))
+
+    def test_a_text_without_the_note_gets_only_the_signature(self):
+        from tgsolver.disclosure import FOOTER_NOTES
+        written = self.texts(SHORT, STYLE="sepia")[0]
+        self.assertFalse(any(FOOTER_NOTES["uz"] in t for t in written))
+        self.assertIn(hw.SIGNATURE, written)
+
+    def test_the_date_can_be_left_off(self):
+        date = hw.baseline_dots("20.11.2026")
+        self.assertIn(date, self.texts(SHORT, SHOW_DATE=True)[0])
+        self.assertNotIn(date, self.texts(SHORT, SHOW_DATE=False)[0])
+
+    def test_the_page_number_takes_the_dates_place_without_it(self):
+        spread = {}
+        for show in (True, False):
+            for total_text in self.texts(long_markdown(34), SHOW_DATE=show):
+                self.assertTrue(any("/" in t and t.split("/")[0].isdigit() for t in total_text))
+
+    def test_split_note_leaves_other_texts_alone(self):
+        from tgsolver.disclosure import NOTES, split_note
+        body, lang = split_note(self.noted("ru"))
+        self.assertEqual(lang, "ru")
+        self.assertNotIn(NOTES["ru"], body)
+        middle = f"> {NOTES['uz']}\n\nDemak, 5.\n"
+        self.assertEqual(split_note(middle)[0], middle)                         # only a CLOSING note moves
+        self.assertEqual(split_note(SHORT)[0], SHORT)
+
+    def test_footer_note_is_restored_after_a_render(self):
+        before = hw.FOOTER_NOTE
+        self.texts(self.noted(), STYLE="sepia")
+        self.assertEqual(hw.FOOTER_NOTE, before)

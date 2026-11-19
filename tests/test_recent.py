@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 from tgsolver import recent
-from tgsolver.disclosure import NOTES
+from tgsolver.disclosure import NOTES, REACTION_ASK
 from tgsolver.service import Service
 from tgsolver.store import Store
 
@@ -120,7 +120,7 @@ class SendTest(unittest.TestCase):
         # a group whose guard bot deletes links gets no block at all (owner decision of 2026-11-09)
         self.assertNotIn("yaqinda yechilgan", album["caption"])
         self.assertNotIn("#yechimlar", album["caption"])
-        self.assertTrue(album["caption"].endswith(NOTES["uz"]))
+        self.assertTrue(album["caption"].endswith(NOTES["uz"] + "\n\n" + REACTION_ASK["uz"]))
 
     def test_a_rich_answer_in_a_guarded_group_has_no_block(self):
         self.svc.cfg["pages_only"] = []

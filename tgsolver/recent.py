@@ -172,8 +172,8 @@ def with_block(text, block):
     return text.rstrip() + f"\n\n{block}"
 
 
-def caption(cfg, chat, text, items, note):
-    """Album caption for a page-only group: the answer, the block, the AI note; at most 1024 characters.
+def caption(cfg, chat, text, items, note, ask=""):
+    """Album caption for a page-only group: the answer, the block, the AI note, the reaction ask; at most 1024 characters.
     A group whose guard bot deletes links gets no block at all (owner decision of 2026-11-09)."""
     title, answer = title_of(text), answer_line(text)
     # the title bold and the answer on its own line (owner decision of 2026-11-09); captions take plain
@@ -184,7 +184,7 @@ def caption(cfg, chat, text, items, note):
     else:
         head = f"**{title}**" if title else (f"Javob: {answer}" if answer else "")
     block = caption_block(cfg, chat, items) if links_ok(cfg, chat) else ""
-    parts = [p for p in (head[:300], block, note) if p]
+    parts = [p for p in (head[:300], block, note, ask) if p]     # the reaction ask closes the caption (DECISION-010)
     out = "\n\n".join(parts)
     if len(out) > 1024:
         parts[0] = parts[0][:max(0, 1024 - len(out) + len(parts[0]) - 1)]

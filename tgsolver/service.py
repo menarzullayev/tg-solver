@@ -21,7 +21,7 @@ from pathlib import Path
 from . import (arith, autofix, bio, chem, control, dms, watch, figure, handwrite, health, housekeeping, langcheck,
                lifecycle, llm, mirror, reactions, recent, retry, stats)
 from .plaintext import plain
-from .disclosure import NOTES, language_of, with_note, with_warnings
+from .disclosure import NOTES, REACTION_ASK, language_of, with_note, with_warnings
 import re
 
 from .lint import lint, lint_reply, place_figure, place_figures, split_message
@@ -232,6 +232,7 @@ class Service:
         style = cfg.get("page_style", handwrite.STYLE)                            # grid or sepia (DECISION-009)
         handwrite.STYLE = style if style in handwrite.PALETTES else handwrite.STYLE
         handwrite.SPREAD = bool(cfg.get("page_spread", handwrite.SPREAD))         # an open notebook: 2 pages, 1 picture
+        handwrite.SHOW_DATE = bool(cfg.get("page_date", False))                   # DECISION-010: no date on the pages
         self.dms = dms.DMWatch(self)
         # accounts that may give commands: the one the service runs as, and the owner's others
         self.owners = {cfg.get("my_user_id"), *cfg.get("owner_ids", [])}
@@ -482,8 +483,11 @@ class Service:
             if getattr(self, "last_fallbacks", None):     # the pages are all the reader gets: raw LaTeX must not go out
                 raise UnrenderedPages(f"formula drawn as plain text: {self.last_fallbacks[0][:120]}")
             note = NOTES[language_of(text)] if self.cfg.get("ai_note", True) else ""
+            ask = REACTION_ASK[language_of(text)] if note and self.cfg.get("reaction_ask", True) else ""     # DECISION-010
             if group:
-                note = recent.caption(self.cfg, chat, text, ids, note)
+                note = recent.caption(self.cfg, chat, text, ids, note, ask)
+            elif ask:
+                note = f"{note}" + chr(10) * 2 + ask if note else ask
             return self.send_pages_only(chat, pages, reply_to, caption=note)
         text = recent.unmark(text)
         inline = pages[:max(0, MAX_RICH_PHOTOS - len(photos))]
