@@ -254,6 +254,11 @@ def check(message):
     for tex in _reactions(blocks) + inline:
         if "\\mathrm" not in tex or "\\lim" in tex or not ARROW.search(tex):
             continue                                # \mathrm marks chemistry; x\to 0 is mathematics
+        # a mole ratio written as "1\ \mathrm{CO_2}\rightarrow1\ \mathrm{Ca(HCO_3)_2}" is no equation: a coefficient
+        # followed by an escaped space on both sides (kimyodan_masalalar_guruh 2643749, 2026-11-20)
+        arrow = ARROW.search(tex)
+        if re.match(r"\s*\d+\\\s", tex[:arrow.start()]) and re.match(r"\s*\d+\\\s", tex[arrow.end():]):
+            continue
         p = balance_problem(tex)
         if p:
             problems.append(f"{_clean(tex)[:60]}: {p}")
