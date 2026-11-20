@@ -895,6 +895,8 @@ class Service:
                 answer = self.cmd_send(cmd, arg)
             elif name == "solve":
                 answer = self.cmd_solve_link(arg)
+            elif name == "mirror":
+                answer = self.cmd_mirror(arg)
             else:
                 answer = control.handle_me(self, cmd, name, arg)
             self.store.update(chat, cmd["id"], status="me")
@@ -1007,6 +1009,18 @@ class Service:
         self.store.record_sent(chat, sent, "reply", chat, target, ids, d["text"], figures_text(photos))
         self.store.finish(chat, 0, ids, "replied", "sent from a draft on command", d["text"])
         return f"Guruhga yuborildi: https://t.me/{chat}/{target}"
+
+    def cmd_mirror(self, arg):
+        """`.mirror add @user [label]`, `.mirror del @user`, `.mirror list`: the live mirror list (no restart)."""
+        word, _, rest = (arg or "").strip().partition(" ")
+        who, _, label = rest.strip().partition(" ")
+        if word.lower() == "add" and who:
+            return mirror.add_user(self.data, who, label)
+        if word.lower() in ("del", "rm") and who:
+            return mirror.remove_user(self.data, who)
+        if word.lower() in ("list", ""):
+            return "**Media nusxalanadigan odamlar:**" + "\n\n" + mirror.describe(self.data, self.cfg.get("mirror") or [])
+        return "Yozilishi: `.mirror add @user [nom]`, `.mirror del @user`, `.mirror list`"
 
     def cmd_solve_link(self, arg):
         """`.solve https://t.me/group/123 [instruction]` written in Saved Messages: the same as `.solve` as a reply in the

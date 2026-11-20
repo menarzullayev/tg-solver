@@ -14,7 +14,7 @@ from . import folders
 
 GROUP_COMMANDS = {"solve", "fix", "undo", "stat", "stats"}
 ME_COMMANDS = {"pause", "resume", "status", "live", "add", "list", "del", "conf", "stat", "stats", "help",
-               "block", "unblock", "send", "solve"}
+               "block", "unblock", "send", "solve", "mirror"}
 MAX_ARG_CHARS = 500
 _COMMAND = re.compile(r"\.([a-z]+)(?:\s+(.*))?\Z", re.S | re.I)
 
@@ -32,6 +32,7 @@ Saved Messages da yoziladi:
 `.block @user` / `.unblock @user` — odamga javob bermaslik
 `.send [izoh]` — qoralamaga reply: uni guruhga yuborish
 `.solve https://t.me/guruh/123 [ko'rsatma]` — guruhga hech narsa yozmasdan, shu xabarni yechish
+`.mirror add @user [nom]` / `.mirror del @user` / `.mirror list` — media nusxalanadigan odamlar
 
 Guruhda, xabarga reply qilib yoziladi:
 

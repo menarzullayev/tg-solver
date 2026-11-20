@@ -13,6 +13,7 @@ per 30 s shared by every agent on the account) and made group reads wait, 431 ti
 chat is still read on the first tick, after a server restart, an event gap or an error, every
 `mirror_full_seconds`, while a copy waits for a retry, and always on a server without event tools.
 """
+import json
 import logging
 import re
 import sqlite3
@@ -40,6 +41,101 @@ KIND_LABEL = {"photo": "rasm", "voice": "ovozli xabar", "video_note": "dumaloq v
 MAX_TRIES = 3
 CAPTION_LIMIT = 1000        # Telegram allows 1024 characters in a caption without Premium
 DOWNLOADED = re.compile(r"Media downloaded to (.+?)\.?\s*$")
+
+
+def find_message(obj):
+    """The first types.Message in a raw_call result, whatever the wrapper around it."""
+    if isinstance(obj, str):
+        try:
+            obj = json.loads(obj)
+        except ValueError:
+            return None
+    if isinstance(obj, dict):
+        if obj.get("_") == "types.Message":
+            return obj
+        for v in obj.values():
+            found = find_message(v)
+            if found:
+                return found
+    elif isinstance(obj, list):
+        for v in obj:
+            found = find_message(v)
+            if found:
+                return found
+    return None
+
+
+def attributes(message):
+    """{attribute class: dict} of the document of a raw message ({} for a photo or a hidden document)."""
+    doc = ((message or {}).get("media") or {}).get("document") or {}
+    return {a.get("_", "").rsplit(".", 1)[-1]: a for a in doc.get("attributes") or []}
+
+
+def ogg_seconds(path):
+    """Length of an Ogg Opus file from the granule position of its last page (48 kHz); 0 when unreadable."""
+    try:
+        data = Path(path).read_bytes()
+        at = data.rfind(b"OggS")
+        return round(int.from_bytes(data[at + 6:at + 14], "little") / 48000) if at >= 0 else 0
+    except (OSError, ValueError):
+        return 0
+
+
+# ---------- the live list (2026-11-20): users added without a restart ----------
+USERS_FILE = "mirror_users.json"
+_WHO = re.compile(r"^(?:https?://)?(?:t\.me/)?@?([A-Za-z][A-Za-z0-9_]{3,31})$|^(\d{5,15})$")
+
+
+def parse_who(text):
+    """('name' | 'id', value) from "@name", "name", "t.me/name" or a numeric id; None for anything else."""
+    m = _WHO.match((text or "").strip())
+    if not m:
+        return None
+    return ("name", m.group(1).lower()) if m.group(1) else ("id", int(m.group(2)))
+
+
+def load_users(data_dir):
+    try:
+        return json.loads((Path(data_dir).expanduser() / USERS_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+
+
+def save_users(data_dir, users):
+    path = Path(data_dir).expanduser() / USERS_FILE
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(users, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(path)
+
+
+def add_user(data_dir, who, label=""):
+    """Add one user to the live list; returns a short answer. The running mirror picks it up within one tick."""
+    parsed = parse_who(who)
+    if not parsed:
+        return "Yozilishi: @username yoki raqamli ID."
+    users = load_users(data_dir)
+    key = parsed[1]
+    if any(u["who"] == key for u in users):
+        return f"{who} ro'yxatda allaqachon bor."
+    users.append({"who": key, "label": label.strip()})
+    save_users(data_dir, users)
+    return f"{who} qo'shildi: bundan keyin yuborgan medialari Saved'ga ko'chiriladi (taxminan 20 soniyada ishga tushadi)."
+
+
+def remove_user(data_dir, who):
+    parsed = parse_who(who)
+    users = load_users(data_dir)
+    left = [u for u in users if not parsed or u["who"] != parsed[1]]
+    if len(left) == len(users):
+        return f"{who} jonli ro'yxatda yo'q (config.json dagilar shu yerdan o'chirilmaydi)."
+    save_users(data_dir, left)
+    return f"{who} olib tashlandi."
+
+
+def describe(data_dir, static=()):
+    rows = [f"{e.get('label') or e['chat']} (config)" for e in static]
+    rows += [f"{u.get('label') or u['who']} ({u['who']})" for u in load_users(data_dir)]
+    return chr(10).join(f"- {r}" for r in rows) or "Ro'yxat bo'sh."
 
 
 class MirrorError(RuntimeError):
@@ -75,7 +171,8 @@ def target_name(server, chat, msg_id, kind):
 
 
 class Mirror:
-    def __init__(self, entries, data_dir, db_path, client=McpClient, saved="me", events=False, full_seconds=600):
+    def __init__(self, entries, data_dir, db_path, client=McpClient, saved="me", events=False, full_seconds=600,
+                 default_server=None):
         """entries: [{"server": MCP server, "chat": user id, "user_id": int, "label": str}]."""
         self.entries = entries
         self.events, self.full_seconds = events, full_seconds
@@ -87,6 +184,11 @@ class Mirror:
         self.db.executescript(SCHEMA)
         self.clients = {}
         self.make_client = client
+        self.static = list(entries)
+        self.data_dir = Path(data_dir).expanduser()
+        self.default_server = default_server or (entries[0]["server"] if entries else None)
+        self.users_stamp = None
+        self.resolved = {}                  # who -> entry (or None while it cannot be resolved)
 
     def client(self, server):
         if server not in self.clients:
@@ -133,7 +235,49 @@ class Mirror:
                         (status, detail[:300], int(tried), server, chat, msg_id))
 
     # ---------- work ----------
+    def refresh(self):
+        """Pick up the live list when its file changed: resolve new @names, drop the removed ones."""
+        path = self.data_dir / USERS_FILE
+        try:
+            stamp = path.stat().st_mtime_ns
+        except OSError:
+            stamp = None
+        if stamp == self.users_stamp and not any(v is None for v in self.resolved.values()):
+            return
+        self.users_stamp = stamp
+        users = load_users(self.data_dir)
+        wanted = {u["who"]: u for u in users}
+        for who in list(self.resolved):
+            if who not in wanted:
+                del self.resolved[who]
+                log.info("mirror: %s removed from the live list", who)
+        for who, u in wanted.items():
+            if self.resolved.get(who):
+                continue
+            server = u.get("server") or self.default_server
+            try:
+                uid, name = self.resolve(server, who)
+                self.resolved[who] = {"server": server, "chat": uid, "user_id": uid, "label": u.get("label") or name}
+                log.info("mirror: %s added to the live list (id %s)", who, uid)
+            except Exception as err:          # not found now: tried again on the next tick
+                self.resolved[who] = None
+                log.warning("mirror: cannot resolve %s: %s", who, str(err)[:160])
+        self.entries = self.static + [e for e in self.resolved.values() if e]
+
+    def resolve(self, server, who):
+        """(user id, display name) of an @name or numeric id."""
+        if isinstance(who, int):
+            return who, str(who)
+        res = self.client(server).call("resolve_username", {"username": who})
+        if isinstance(res, str):
+            res = json.loads(res)
+        data = res.get("data", res) if isinstance(res, dict) else {}
+        if not isinstance(data, dict) or not data.get("id"):
+            raise MirrorError(f"resolve_username: {str(res)[:120]}")
+        return int(data["id"]), data.get("first_name") or who
+
     def tick(self):
+        self.refresh()
         by_server = defaultdict(list)
         for e in self.entries:
             by_server[e["server"]].append(e)
@@ -200,9 +344,62 @@ class Mirror:
         if not path or not path.is_file() or path.stat().st_size == 0:
             raise MirrorError(f"download: {res[:200]}")
         cap = caption(e.get("label") or str(e["chat"]), media, {"text": text}, datetime.fromtimestamp(ts))
-        res = str(tg.call("send_file", {"chat_id": self.saved, "file_path": str(path), "caption": cap}, timeout=600))
+        self.deliver(tg, e, msg_id, media, path, cap)
+
+    def send_file(self, tg, path, cap, document=False):
+        args = {"chat_id": self.saved, "file_path": str(path), "caption": cap}
+        if document:
+            args["force_document"] = True               # a picture sent as a file stays a file (no recompression)
+        res = str(tg.call("send_file", args, timeout=600))
         if not res.startswith("File sent"):
             raise MirrorError(f"send: {res[:200]}")
+
+    def deliver(self, tg, e, msg_id, media, path, cap):
+        """Send the downloaded file as the kind it arrived as (decision 2026-11-20: a copy must keep its kind:
+        a file stays a file, a voice note stays a voice note with its length and waveform)."""
+        kind = media.split(":")[0].split()[0]
+        if kind == "document":
+            return self.send_file(tg, path, cap, document=True)
+        if kind not in ("voice", "audio", "video_note", "gif"):
+            return self.send_file(tg, path, cap)
+        try:
+            raw = find_message(tg.call("raw_call", {"method": "messages.GetMessages",
+                                                    "params": {"id": [{"_": "types.InputMessageID", "id": msg_id}]}}))
+        except McpError:
+            raw = None
+        attrs = attributes(raw)
+        audio, video = attrs.get("DocumentAttributeAudio", {}), attrs.get("DocumentAttributeVideo", {})
+        method, params = None, None
+        if kind == "voice":
+            params = {"chat_id": self.saved, "voice": str(path), "caption": cap,
+                      "duration": round(audio.get("duration") or 0) or ogg_seconds(path)}
+            wave = (audio.get("waveform") or {}).get("base64") if isinstance(audio.get("waveform"), dict) else None
+            if wave:
+                params["waveform"] = {"_": "__bytes__", "base64": wave}
+            method = "send_voice"
+        elif kind == "audio":
+            params = {"chat_id": self.saved, "audio": str(path), "caption": cap, "duration": round(audio.get("duration") or 0),
+                      "performer": audio.get("performer"), "title": audio.get("title")}
+            method = "send_audio"
+        elif kind == "video_note":
+            side = video.get("w") or 0
+            params = {"chat_id": self.saved, "video_note": str(path), "duration": round(video.get("duration") or 0), "length": side or 384}
+            method = "send_video_note"
+        elif kind == "gif":
+            params = {"chat_id": self.saved, "animation": str(path), "caption": cap, "duration": round(video.get("duration") or 0),
+                      "width": video.get("w") or 0, "height": video.get("h") or 0}
+            method = "send_animation"
+        tries = [params] + ([{k: v for k, v in params.items() if k != "waveform"}] if "waveform" in params else [])
+        for p in tries:
+            try:
+                res = tg.call("client_call", {"method": method, "params": {k: v for k, v in p.items() if v is not None}}, timeout=600)
+                if isinstance(res, dict) and res.get("ok") is False:
+                    raise McpError(str(res)[:200])
+                return
+            except McpError as err:
+                log.warning("%s: %s of message %s failed (%s)", e["server"], method, msg_id, str(err)[:160])
+        log.warning("%s: message %s is copied as a plain file", e["server"], msg_id)
+        self.send_file(tg, path, cap, document=kind == "audio")
 
     # ---------- thread ----------
     def run_forever(self, every, stop: threading.Event):
@@ -212,14 +409,12 @@ class Mirror:
 
 
 def start(cfg, data_dir, db_path):
-    """Start the mirror thread when the config has entries; return (mirror, stop event) or None."""
+    """Start the mirror thread (its list is the config entries plus the live list of mirror_users.json)."""
     entries = cfg.get("mirror") or []
-    if not entries:
-        return None
     mirror = Mirror(entries, data_dir, db_path, events=cfg.get("mirror_events", True),
-                    full_seconds=cfg.get("mirror_full_seconds", 600))
+                    full_seconds=cfg.get("mirror_full_seconds", 600), default_server=cfg.get("mcp_server"))
     stop = threading.Event()
     threading.Thread(target=mirror.run_forever, args=(cfg.get("mirror_seconds", 20), stop),
                      name="mirror", daemon=True).start()
-    log.info("mirror: watching %s", ", ".join(f"{e['label']}@{e['server']}" for e in entries))
+    log.info("mirror: started, config entries: %s", ", ".join(f"{e['label']}@{e['server']}" for e in entries) or "none")
     return mirror, stop

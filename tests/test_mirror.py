@@ -39,6 +39,13 @@ class FakeTg:
             out = asked if asked.suffix else Path(str(asked) + ext)
             out.write_bytes(b"data")
             return f"Media downloaded to {out}."
+        if tool == "raw_call":
+            return self.raw if hasattr(self, "raw") else "{}"
+        if tool == "client_call":
+            if getattr(self, "fail_client", False):
+                from tgsolver.mcp_client import McpError
+                raise McpError("client_call boom")
+            return {"ok": True}
         if tool == "send_file":
             return "An error occurred (code: SEND-ERR-1)." if self.fail_send else f"File sent to chat {args['chat_id']}."
         raise AssertionError(tool)
@@ -51,6 +58,55 @@ class FakeTg:
 
     def sends(self):
         return [a for t, a in self.calls if t == "send_file"]
+
+
+RAW_VOICE = {"result": {"messages": [{"_": "types.Message", "id": 4, "media": {"document": {"attributes": [
+    {"_": "types.DocumentAttributeAudio", "voice": True, "duration": 7, "waveform": {"_": "__bytes__", "base64": "AQID"}}]}}}]}}
+
+
+class KindKeptTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tg = FakeTg(tmp.name)
+        self.tg.msgs = [msg(1, HER, media="photo")]
+        self.m = mirror.Mirror([{"server": "srv", "chat": USER, "user_id": USER, "label": "Sevinch"}], tmp.name,
+                               Path(tmp.name) / "s.db", client=lambda server: self.tg)
+        self.addCleanup(self.m.close)
+        self.m.tick()
+
+    def voice_params(self):
+        return next(a for t, a in self.tg.calls if t == "client_call")["params"]
+
+    def test_a_voice_note_keeps_its_length_and_waveform(self):
+        self.tg.raw = RAW_VOICE
+        self.tg.msgs.append(msg(4, HER, media="voice"))
+        self.m.tick()
+        p = self.voice_params()
+        self.assertEqual((p["duration"], p["waveform"]), (7, {"_": "__bytes__", "base64": "AQID"}))
+
+    def test_without_the_raw_message_the_length_comes_from_the_file(self):
+        self.tg.msgs.append(msg(4, HER, media="voice"))
+        self.m.tick()
+        self.assertNotIn("waveform", self.voice_params())
+        self.assertIn("duration", self.voice_params())
+
+    def test_a_failed_voice_send_falls_back_to_a_plain_file(self):
+        self.tg.fail_client = True
+        self.tg.msgs.append(msg(4, HER, media="voice"))
+        self.m.tick()
+        self.assertEqual(len(self.tg.sends()), 1)
+
+    def test_a_photo_is_sent_as_a_photo(self):
+        self.tg.msgs.append(msg(5, HER, media="photo"))
+        self.m.tick()
+        self.assertNotIn("force_document", self.tg.sends()[0])
+
+    def test_ogg_length_is_read_from_the_last_page(self):
+        f = Path(tempfile.mkdtemp()) / "a.ogg"
+        f.write_bytes(b"OggS" + bytes(2) + (96000).to_bytes(8, "little") + bytes(10))
+        self.assertEqual(mirror.ogg_seconds(f), 2)
+        self.assertEqual(mirror.ogg_seconds(Path(f.parent) / "missing"), 0)
 
 
 class MirrorTest(unittest.TestCase):
@@ -74,15 +130,19 @@ class MirrorTest(unittest.TestCase):
                          msg(4, HER, media="voice")]
         self.m.tick()
         sends = self.tg.sends()
-        self.assertEqual([s["chat_id"] for s in sends], ["me", "me"])
+        self.assertEqual([s["chat_id"] for s in sends], ["me"])         # the voice note goes through client_call
+        self.assertTrue(sends[0]["force_document"])                     # a file stays a file
         self.assertEqual(Path(sends[0]["file_path"]).name, "samgasi rektorat gem plan.dwg")
         self.assertIn("Sevinch", sends[0]["caption"])
         self.assertIn("fayl: samgasi rektorat gem plan.dwg", sends[0]["caption"])
         self.assertIn("Shu chizma", sends[0]["caption"])
-        self.assertIn("ovozli xabar", sends[1]["caption"])
-        self.assertTrue(Path(sends[1]["file_path"]).is_file())        # the copy stays on disk
+        voice = [a for t, a in self.tg.calls if t == "client_call"]
+        self.assertEqual([v["method"] for v in voice], ["send_voice"])
+        self.assertIn("ovozli xabar", voice[0]["params"]["caption"])
+        self.assertTrue(Path(voice[0]["params"]["voice"]).is_file())    # the copy stays on disk
         self.m.tick()
-        self.assertEqual(len(self.tg.sends()), 2)                      # never twice
+        self.assertEqual(len(self.tg.sends()), 1)                      # never twice
+        self.assertEqual(len([1 for t, _ in self.tg.calls if t == "client_call"]), 1)
 
     def test_text_own_messages_and_link_previews_are_skipped(self):
         self.tg.msgs += [msg(3, HER, "Ehey"), msg(4, OWNER, media="photo"), msg(5, HER, "https://x.uz"),
