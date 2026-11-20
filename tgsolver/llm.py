@@ -82,12 +82,34 @@ def run(model: str, system: str, text: str, schema: dict, images=(), timeout=600
     return run_cli(model, system, text, schema, images, timeout, effort, max_budget_usd)
 
 
+MAX_SIDE = 4000          # the API rejects images over 8000 px a side; 4000 keeps handwriting readable
+
+
+def image_bytes(path):
+    """Bytes of an image for the API: a side over MAX_SIDE is scaled down (long photos, scans); others are untouched."""
+    path = Path(path)
+    data = path.read_bytes()
+    try:
+        from PIL import Image
+        import io
+        with Image.open(io.BytesIO(data)) as im:
+            if max(im.size) <= MAX_SIDE:
+                return data
+            k = MAX_SIDE / max(im.size)
+            im = im.convert("RGB").resize((max(1, round(im.width * k)), max(1, round(im.height * k))), Image.LANCZOS)
+            out = io.BytesIO()
+            im.save(out, "JPEG", quality=90)
+            return out.getvalue()
+    except Exception:
+        return data
+
+
 def run_cli(model: str, system: str, text: str, schema: dict, images=(), timeout=600, effort=None,
             max_budget_usd=None) -> dict:
     content = []
     for path in images:
         path = Path(path)
-        data = path.read_bytes()
+        data = image_bytes(path)
         content.append({"type": "image", "source": {
             "type": "base64", "media_type": media_type(data, path.suffix),
             "data": base64.b64encode(data).decode()}})

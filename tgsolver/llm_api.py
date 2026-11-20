@@ -231,7 +231,7 @@ def run(model, system, text, schema, images=(), timeout=600, effort=None, max_bu
     content = []
     for path in images:
         path = Path(path)
-        data = path.read_bytes()
+        data = llm.image_bytes(path)
         content.append({"type": "image", "source": {"type": "base64", "media_type": llm.media_type(data, path.suffix),
                                                     "data": base64.b64encode(data).decode()}})
     content.append({"type": "text", "text": text})
