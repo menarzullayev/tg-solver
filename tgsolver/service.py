@@ -195,6 +195,30 @@ def prompt(name):
     return (ROOT / "prompts" / f"{name}.md").read_text(encoding="utf-8")
 
 
+def jpeg_for(path):
+    """A PNG page as a JPEG next to it, for Telegram. Since 2026-11-21 ~21:13 the server answers IMAGE_PROCESS_FAILED
+    to these PNG pages (rich messages, albums and single photos alike) while the same picture as a JPEG goes
+    through; any other path, a missing file or a failed conversion is returned unchanged."""
+    p = Path(str(path))
+    if p.suffix.lower() != ".png" or not p.is_file():
+        return str(path)
+    out = p.with_suffix(".jpg")
+    try:
+        if not out.is_file() or out.stat().st_mtime < p.stat().st_mtime:
+            from PIL import Image
+            with Image.open(p) as im:
+                if im.mode in ("RGBA", "LA", "P"):
+                    im = im.convert("RGBA")
+                    flat = Image.new("RGB", im.size, (255, 255, 255))
+                    flat.paste(im, mask=im.getchannel("A"))
+                    im = flat
+                im.convert("RGB").save(out, "JPEG", quality=92, subsampling=0)
+        return str(out)
+    except Exception as e:                     # the PNG still goes out as before
+        log.warning("jpeg_for %s: %s", p.name, e)
+        return str(path)
+
+
 class Service:
     def __init__(self, cfg):
         self.cfg = cfg
@@ -426,6 +450,13 @@ class Service:
         """One message to a chat, no sooner than the chat's config.json "send_gap_seconds" after the
         last attempt: a failed send may still have reached Telegram, so it starts the gap too."""
         gap = self.cfg.get("send_gap_seconds", {}).get(str(chat), 0)
+        if tool in ("send_rich_message", "send_album", "send_file") and self.cfg.get("jpeg_pages", True):
+            args = dict(args)
+            for key in ("photos", "file_paths"):
+                if args.get(key):
+                    args[key] = [jpeg_for(x) for x in args[key]]
+            if args.get("file_path"):
+                args["file_path"] = jpeg_for(args["file_path"])
         while True:
             with self.tg_lock:                 # one send at a time, whatever the group
                 wait = self.last_send.get(chat, 0) + gap - time.time()

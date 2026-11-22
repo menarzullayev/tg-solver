@@ -12,6 +12,7 @@ import base64
 import copy
 import datetime
 import json
+import logging
 import os
 import threading
 import time
@@ -19,6 +20,8 @@ from pathlib import Path
 
 from . import llm
 from .llm import LLMError
+
+log = logging.getLogger("tgsolver")
 
 MODELS = {"haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-5", "opus": "claude-opus-5-5", "fable": "claude-fable-5-2"}
 # USD per million tokens: input, output, cache read, cache write (5 min). Source: the claude-api skill, cached 2026-11-03.
@@ -175,8 +178,17 @@ def book(cost):
         data = {d: v for d, v in data.items() if d >= (datetime.date.today() - datetime.timedelta(days=30)).isoformat()}
         data[_today()] = round(float(data.get(_today(), 0.0)) + cost, 6)
         tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data), encoding="utf-8")
-        os.replace(tmp, path)
+        text = json.dumps(data)
+        for attempt in range(6):
+            try:
+                tmp.write_text(text, encoding="utf-8")
+                os.replace(tmp, path)
+                return
+            except OSError as e:               # 2026-11-21: WinError 5 (another process holds the file) failed a whole job
+                if attempt == 5:
+                    log.warning("api_spend not saved (%s); the next call books it again", e)
+                    return
+                time.sleep(0.15 * (attempt + 1))
 
 
 def check_budget(model):
