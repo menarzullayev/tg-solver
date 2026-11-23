@@ -6,21 +6,14 @@ The wording is the owner's choice; it is added by code, so it never varies and i
 """
 import re
 
+# DECISION-014 (owner, 2026-11-23): ONE short line everywhere (pages, captions, rich messages): the long closing quote with
+# "mustaqil tekshiruvdan o'tkazildi" is gone. NOTES (the closing quote) and FOOTER_NOTES (the page footer) are the same text.
 NOTES = {
-    "uz": "Yechim sun'iy intellekt (Claude) yordamida tayyorlandi va mustaqil tekshiruvdan o'tkazildi. "
-          "Xato topsangiz, javob ostida yozing — qayta tekshiriladi.",
-    "uz_cyr": "Ечим сунъий интеллект (Claude) ёрдамида тайёрланди ва мустақил текширувдан ўтказилди. "
-              "Хато топсангиз, жавоб остида ёзинг — қайта текширилади.",
-    "ru": "Решение подготовлено с помощью искусственного интеллекта (Claude) и прошло независимую проверку. "
-          "Если найдёте ошибку, напишите под ответом — оно будет проверено заново.",
-}
-# DECISION-010 (2026-11-20, owner): on the notebook pages the note shrinks to one line beside the signature (the long
-# closing quote is kept in rich messages and captions); and a caption invites a reaction.
-FOOTER_NOTES = {
     "uz": "AI (Claude) yordamida tayyorlandi · xato topsangiz, javob ostida yozing",
     "uz_cyr": "AI (Claude) ёрдамида тайёрланди · хато топсангиз, жавоб остида ёзинг",
     "ru": "Подготовлено ИИ (Claude) · нашли ошибку — напишите под ответом",
 }
+FOOTER_NOTES = NOTES
 REACTION_ASK = {"uz": "Foydali bo'lsa, 👍 bosing", "uz_cyr": "Фойдали бўлса, 👍 босинг", "ru": "Если было полезно, поставьте 👍"}
 UZ_CYRILLIC = set("ЎўҚқҒғҲҳ")
 

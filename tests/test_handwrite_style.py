@@ -286,7 +286,9 @@ class FooterTest(unittest.TestCase):
 
     def noted(self, lang="uz"):
         from tgsolver.disclosure import NOTES
-        return SHORT + "\n> " + NOTES[lang] + "\n"
+        body = {"uz": SHORT, "uz_cyr": "# Т\n\n**Шарт.** 2+2.\n\n## Жавоб\n\n4\n",
+                "ru": "# Т\n\n**Условие.** 2+2.\n\n## Ответ\n\n4\n"}[lang]      # the language comes from the whole text
+        return body + "\n> " + NOTES[lang] + "\n"
 
     def test_the_note_moves_into_the_footer_line_of_a_hand_drawn_page(self):
         from tgsolver.disclosure import FOOTER_NOTES, NOTES
@@ -294,7 +296,6 @@ class FooterTest(unittest.TestCase):
         footer = [t for t in written if FOOTER_NOTES["uz"] in t]
         self.assertEqual(len(footer), 1)
         self.assertTrue(footer[0].endswith(hw.SIGNATURE))
-        self.assertNotIn("mustaqil", " ".join(written))                         # the long quote (word by word) is not drawn
 
     def test_the_footer_follows_the_language_and_fits_the_page(self):
         from tgsolver.disclosure import FOOTER_NOTES
@@ -305,7 +306,7 @@ class FooterTest(unittest.TestCase):
     def test_the_plain_style_keeps_the_closing_quote_and_has_no_footer_note(self):
         from tgsolver.disclosure import FOOTER_NOTES, NOTES
         written = self.texts(self.noted(), STYLE="grid")[0]
-        self.assertIn("mustaqil", " ".join(written))                             # the closing quote is drawn word by word
+        self.assertIn("topsangiz", " ".join(written))                            # the closing quote is drawn word by word
         self.assertFalse(any(FOOTER_NOTES["uz"] in t for t in written))
 
     def test_a_text_without_the_note_gets_only_the_signature(self):

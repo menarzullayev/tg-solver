@@ -97,7 +97,7 @@ class SendTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         cfg = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
         cfg.update(data_dir=tmp.name, mirror=[], handwrite=False, chats=["safe", "guarded"],
-                   links_ok=["safe"], pages_only=["guarded"])
+                   links_ok=["safe"], pages_only=["guarded"], reaction_ask=True)   # DECISION-014: off by default
         self.svc = Service(cfg)
         self.addCleanup(self.svc.store.db.close)
         self.calls = []

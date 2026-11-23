@@ -45,7 +45,8 @@ class PagesOnlyTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         cfg = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
         cfg.update(data_dir=tmp.name, mirror=[], handwrite=True, my_user_id=ME, pages_only=[GUARDED], send_gap_seconds={},
-                   combine_pages=False)               # the fake pages are not pictures; tiling is tested apart
+                   combine_pages=False,               # the fake pages are not pictures; tiling is tested apart
+                   reaction_ask=True)                 # DECISION-014: off by default, the mechanism stays tested
         self.svc = Service(cfg)
         self.addCleanup(self.svc.store.db.close)
         self.svc.tg = FakeTg()
