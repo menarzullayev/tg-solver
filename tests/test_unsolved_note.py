@@ -36,6 +36,7 @@ class UnsolvedNoteTest(Base):
 
     def test_need_clarification_is_a_notice_too(self):
         self.llm.solve = [self.llm.solved("Shart to'liq emas.", status="need_clarification", question="")]
+        self.llm.solve_assumed = [self.llm.solved("Shart to'liq emas.", status="need_clarification", question="")]
         self.process(forced=True)
         self.assertEqual(self.job()[0], "draft_need_clarification")
         self.assertEqual(self.drafts_in_store(), 0)

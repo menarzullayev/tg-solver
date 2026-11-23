@@ -6,7 +6,7 @@ import unittest
 from tgsolver import llm
 from wiring import GOOD_UZ, QUESTION, Base
 
-TAXMIN_MSG = "**Taxmin.** Savolning ikkinchi variantini nazarda tutdim.\n\n" + GOOD_UZ
+TAXMIN_MSG = GOOD_UZ        # DECISION-013: no Taxmin line any more; the reading sits in the Shart section
 
 
 class AssumeBase(Base):
@@ -25,7 +25,7 @@ class PostedTest(AssumeBase):
         self.assertEqual(self.job()["outcome"], "replied_assumed")
         self.assertEqual(self.tg.tools("grp"), ["send_rich_message"])
         self.assertNotIn("reply_to_message", self.tg.tools())          # nobody was interrogated
-        self.assertTrue(self.group_texts()[0].lstrip().startswith("**Taxmin.**"))
+        self.assertNotIn("Taxmin", self.group_texts()[0])
         self.assertEqual(self.svc.counters["assumed_posted"], 1)
 
     def test_the_extra_call_is_one_solve_with_the_directive_and_the_solve_guards(self):
@@ -35,7 +35,7 @@ class PostedTest(AssumeBase):
         self.assertEqual(self.llm.names().count("solve"), 1)
         self.assertEqual(self.llm.names().count("solve_assumed"), 1)
         call = next(c for c in self.llm.calls if c["name"] == "solve_assumed")
-        self.assertIn("**Taxmin.**", call["user"])
+        self.assertIn("fully visible", call["user"])
         self.assertEqual(call["kw"], {"effort": "medium", "max_budget_usd": 1.0})
         self.assertEqual(call["model"], "opus")
 
@@ -44,13 +44,13 @@ class PostedTest(AssumeBase):
         self.llm.solve_assumed = [self.llm.solved(TAXMIN_MSG)]
         self.process()
         verify = next(c for c in self.llm.calls if c["name"] == "verify")
-        self.assertIn("**Taxmin.**", verify["user"])
-        self.assertIn("deliberately opens with", verify["user"])
+        self.assertIn("assume-and-state mode", verify["user"])
+        self.assertIn("ambiguous value or word", verify["user"])
 
     def test_a_normal_answer_has_no_assumed_note(self):
         self.process()
         verify = next(c for c in self.llm.calls if c["name"] == "verify")
-        self.assertNotIn("deliberately opens with", verify["user"])
+        self.assertNotIn("assume-and-state mode", verify["user"])
         self.assertEqual(self.job()["outcome"], "replied")
 
 
@@ -104,27 +104,27 @@ class GuardRailsTest(AssumeBase):
         self.assertEqual(self.job()["outcome"], "asked")
         self.assertEqual(self.svc.counters["assumed_failed"], 1)
 
-    def test_an_assumed_answer_without_the_taxmin_line_is_not_used(self):
+    def test_an_assumed_result_that_is_still_need_clarification_is_not_posted(self):
         self.unclear()
-        self.llm.solve_assumed = [self.llm.solved(GOOD_UZ)]
+        self.llm.solve_assumed = [self.llm.solved("x", status="need_clarification")]
         self.process()
         self.assertEqual(self.job()["outcome"], "asked")
+
+    def test_the_specific_reading_note_is_shown_and_no_generic_banner(self):
+        self.unclear()
+        self.llm.solve_assumed = [self.llm.solved(GOOD_UZ, reading_changed=True,
+                                                  reading_note="Rasmda 7 yoki 1 ko'rinadi: 7 olindi.")]
+        self.process()
+        self.assertEqual(self.job()["outcome"], "replied_assumed")
+        text = self.group_texts()[0]
+        self.assertIn("Rasmda 7 yoki 1 ko'rinadi: 7 olindi.", text)
+        self.assertNotIn("o'qib bo'lmadi", text)
 
     def test_an_assumption_that_is_still_unclear_falls_back_to_a_draft_when_no_clean_question(self):
         self.unclear(question="")
         self.llm.solve_assumed = [self.llm.solved("x", status="need_clarification")]
         self.process()
         self.assertEqual(self.job()["outcome"], "draft_need_clarification")
-
-    def test_a_repair_that_drops_the_taxmin_line_makes_a_draft(self):
-        table = ("**Taxmin.** Birinchi o'qish.\n\n**Shart.** Hisoblang.\n\n<table compact><tr><th>aaaaaaaaaa</th><th>bbbbbbbbbb</th>"
-                 "<th>cccccccccc</th><th>dddddddddd</th></tr></table>\n\n## Javob\n\n$4$ ")
-        self.unclear()
-        self.llm.solve_assumed = [self.llm.solved(table)]
-        self.llm.repair = [GOOD_UZ]                                     # a repair that loses the Taxmin line
-        self.process()
-        self.assertEqual(self.job()["outcome"], "draft")
-        self.assertIn("taxmin qatori yo'qolgan", self.job()["detail"])
 
     def test_switched_off_by_config(self):
         self.svc.cfg["assume_and_state"] = False

@@ -84,6 +84,13 @@ def with_warnings(text, kinds, details=None):
     `details` ({kind: [what the gate could not confirm]}) names the first two (owner's choice of 2026-11-20)."""
     lang = language_of(text)
     for kind in kinds:
+        if kind == "reading":
+            # DECISION-013 (owner, 2026-11-23): no generic "could not read" banner; only the solver's own specific
+            # sentence naming what was read as what, and nothing at all when it gave none
+            note = ((details or {}).get("reading_note") or "").strip()
+            if note and note not in text:
+                text = text.rstrip() + "\n\n> ⚠️ " + note
+            continue
         warning = WARNINGS[kind][lang]
         found = [re.sub(r"[_{}]", "", str(x)) for x in (details or {}).get(kind) or []][:2]
         if found and ". " in warning:

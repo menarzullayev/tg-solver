@@ -53,7 +53,7 @@ SOLVE_SCHEMA = {"type": "object",
                     "status": {"type": "string", "enum": ["solved", "solution_is_correct", "need_clarification", "cannot_solve"]},
                     "problem_statement": {"type": "string"}, "final_answer": {"type": "string"},
                     "message": {"type": "string"}, "confidence": {"type": "number"},
-                    "question": {"type": "string"}}}
+                    "question": {"type": "string"}, "reading_note": {"type": "string"}}}
 VERIFY_SCHEMA = {"type": "object", "required": ["verdict", "independent_answer", "issues", "figure_ok", "bad_figures",
                                             "statement_matches", "contradicts_earlier", "issue_kind",
                                             "statement_difference_matters"],
@@ -72,16 +72,21 @@ DEFAULT_BUDGET = {"triage": 0.05, "triage_text": 0.05, "solve": 1.0, "solve_assu
                   "repair": 0.3, "lang_fix": 0.3}
 TIMEOUT_CAP = {"solve": 300, "verify": 180}      # seconds; min(config value, cap); config "timeout_caps" overrides
 TIMEOUT_BASE = {"redraw": "solve", "repair": "solve", "solve_assumed": "solve", "lang_fix": "verify"}
-ASSUMED_NOTE = ("Note: this reply deliberately opens with a `**Taxmin.**` line that states the reading chosen because the "
-                "task was ambiguous. Check the solution under that stated reading, and set statement_matches to false "
-                "only if the stated reading is not a plausible reading of the task as written.\n\n")
+ASSUMED_NOTE = ("Note: this reply was written in assume-and-state mode: the task had one ambiguous value or word, and the solver "
+                "chose the most plausible reading and stated it in the **Shart.** section (and in a one-sentence reading note). "
+                "Check the solution under that stated reading, and set statement_matches to false only if the stated "
+                "reading is not a plausible reading of the task as written.\n\n")
 TAXMIN = "**Taxmin."                              # the visible first line of an assume-and-state answer
 ASSUME_DIRECTIVE = """
 
-Assume-and-state mode (the owner's decision): do NOT ask the person anything and do NOT return need_clarification.
-Choose the most plausible reading of the task, state it in the FIRST line of `message` as `**Taxmin.** ...`
-(one visible sentence naming the reading you chose, in the reply language), then solve the task completely under that
-reading. `status` must be "solved". The `**Taxmin.**` line comes before the **Shart.** section."""
+Assume-and-state mode (owner decisions of 2026-11-23, DECISION-013): do NOT ask the person anything.
+Solve ONLY problems whose condition AND question are fully visible. Never guess what a cut-off or missing question asks,
+never invent a "sample" problem for a request without a concrete problem; if no problem is fully visible, return
+"need_clarification" (nothing is posted to the group then).
+If ONE value or word of a visible problem is ambiguous (handwriting, a figure that could be 7 or 1, a phrase with two
+meanings), choose the most plausible reading, solve completely under it, write the chosen reading in the **Shart.**
+section, put ONE specific sentence in `reading_note` in the reply language (for example "Rasmda 7 yoki 1 ko'rinadi:
+7 olindi."), and set `reading_changed` true. `status` must be "solved". There is no `**Taxmin.**` line."""
 MAX_RICH_PHOTOS = 10         # pictures one rich message can hold (server limit)
 QUESTION_BAD = re.compile(r"[$\\`*]|https?://|t\.me/|@\w", re.I)   # goes out as plain text, with nothing a guard bot dislikes
 BOT_SENDER = re.compile(r"\(@\w*bot\)", re.I)   # Telegram requires a bot's username to end in "bot"
@@ -1602,8 +1607,6 @@ class Service:
         if solved.get("drawing_only") and not figs:
             # the person asked for the drawing (Milliy_Sertifikat_BMBA 1014645): without it there is no answer
             reason = "chizma so'ralgan, lekin chizma tekshiruvdan o'tmadi"
-        elif assumed and not message.lstrip().startswith(TAXMIN):
-            reason = "taxmin qatori yo'qolgan: taxminsiz javob guruhga yuborilmaydi"
         elif not verdict.get("statement_matches", True) and not cosmetic:
             reason = f"shart rasmga mos emas: {verdict['issues']}"
         elif solved.get("disputed") and not forced and thread_answers > cfg.get("max_rechecks", 3):
@@ -1629,7 +1632,8 @@ class Service:
             reason = f"taxmin bilan yechildi: {reason}"
         message = place_figures(message, {n: title for n, (_, title) in figs.items()})
         if warnings and not reason:
-            message = with_warnings(message, warnings, {"chem": chem_problems, "calc": calc_problems})
+            message = with_warnings(message, warnings, {"chem": chem_problems, "calc": calc_problems,
+                                                        "reading_note": (solved.get("reading_note") or "").strip()})
         elif warnings:                          # stopped by another gate as well: the draft says both
             reason = f"{reason} (ham: {', '.join(warnings)})"
         if cfg.get("ai_note", True):            # drafts carry it too, so a draft sent by hand has it
@@ -1675,7 +1679,7 @@ class Service:
             log.warning("%s: assume-and-state call failed: %s", chat, e)
             self.count("assumed_failed")
             return None
-        if alt.get("status") != "solved" or not (alt.get("message") or "").lstrip().startswith(TAXMIN):
+        if alt.get("status") != "solved" or not (alt.get("message") or "").strip():
             self.count("assumed_failed")
             return None
         return alt

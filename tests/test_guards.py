@@ -78,9 +78,18 @@ class GuardTest(unittest.TestCase):
 
     def test_a_changed_reading_goes_to_the_group_with_a_warning(self):
         # owner decision of 2026-11-09 (DECISION-004): 5 of 5 decidable drafts of this gate were right
+        # DECISION-013: the reader gets the solver's own specific sentence, never the generic "could not read" banner
         self.solve["reading_changed"] = True               # "y⁻¹ looks like a typo, read as y−1"
+        self.solve["reading_note"] = "Rasmda y⁻¹ yoki y−1 ko'rinadi: y−1 olindi."
         self.assertEqual(self.run_request(), [GROUP])
-        self.assertIn("Rasmdagi shartni to'liq aniq o'qib bo'lmadi", self.svc.tg.texts())
+        self.assertIn("Rasmda y⁻¹ yoki y−1 ko'rinadi: y−1 olindi.", self.svc.tg.texts())
+        self.assertNotIn("Rasmdagi shartni to'liq aniq o'qib bo'lmadi", self.svc.tg.texts())
+
+    def test_a_changed_reading_without_a_specific_note_carries_no_banner(self):
+        self.solve["reading_changed"] = True
+        self.assertEqual(self.run_request(), [GROUP])
+        self.assertNotIn("o'qib bo'lmadi", self.svc.tg.texts())
+        self.assertNotIn("⚠️", self.svc.tg.texts())
 
     def test_a_changed_reading_the_checker_rejects_still_goes_to_saved(self):
         self.solve["reading_changed"] = True
@@ -232,6 +241,7 @@ class ChemistryGateTest(GuardTest):
 
 
 class ConfirmTest(GuardTest):
+    test_a_changed_reading_without_a_specific_note_carries_no_banner = None   # a bare confirmation still goes to Saved
     """Decision of 2026-11-08: a person who asks "to'g'rimi?" about a right solution gets a short
     confirmation, but only when the checker agrees; unasked, a right solution still gets nothing."""
     OK = "To'g'ri ✅ Javob: 4."
@@ -590,10 +600,10 @@ class CosmeticStatementTest(GuardTest):
         self.verify.update(statement_matches=False, statement_difference_matters=matters,
                            issues="Shart writes 4Fe(OH)3 where the book prints Fe(OH)3")
 
-    def test_a_cosmetic_difference_is_posted_with_the_warning(self):
+    def test_a_cosmetic_difference_is_posted_without_a_generic_banner(self):
         self.mismatch(False)
         self.assertEqual(self.run_request(), [GROUP])
-        self.assertIn("Rasmdagi shartni to'liq aniq o'qib bo'lmadi", self.svc.tg.texts())
+        self.assertNotIn("Rasmdagi shartni to'liq aniq o'qib bo'lmadi", self.svc.tg.texts())   # DECISION-013: no generic banner
 
     def test_a_difference_that_matters_goes_to_saved(self):
         self.mismatch(True)

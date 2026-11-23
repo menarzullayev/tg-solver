@@ -73,9 +73,17 @@ class WarningTest(unittest.TestCase):
 
     def test_the_warning_comes_before_the_note(self):
         from tgsolver.disclosure import WARNINGS, with_note, with_warnings
-        text = with_note(with_warnings("**Shart.** 2+2.\n\n## Javob\n\n4", ["reading"]))
-        self.assertLess(text.index(WARNINGS["reading"]["uz"]), text.index(NOTES["uz"]))
+        # the reading warning is the solver's own specific sentence (DECISION-013); chem/calc keep their fixed texts
+        note = "Rasmda 7 yoki 1 ko'rinadi: 7 olindi."
+        text = with_note(with_warnings("**Shart.** 2+2.\n\n## Javob\n\n4", ["reading"], {"reading_note": note}))
+        self.assertLess(text.index(note), text.index(NOTES["uz"]))
         self.assertTrue(text.rstrip().endswith(NOTES["uz"]))
+        self.assertNotIn(WARNINGS["reading"]["uz"], text)
+
+    def test_a_reading_warning_without_a_note_adds_nothing(self):
+        from tgsolver.disclosure import with_warnings
+        self.assertEqual(with_warnings("**Shart.** 2+2.", ["reading"]), "**Shart.** 2+2.")
+        self.assertEqual(with_warnings("**Shart.** 2+2.", ["reading"], {"reading_note": "  "}), "**Shart.** 2+2.")
 
     def test_each_language_gets_its_own_warning_once(self):
         from tgsolver.disclosure import WARNINGS, with_warnings
