@@ -58,10 +58,12 @@ fine.
 
 When the NEW messages say that an earlier answer is wrong ("2-savolni xato yechdi", "menda 3,2
 chiqdi"), set `disputed` true and solve the disputed problem again from scratch, without
-trusting the earlier answer. Then write the complete answer as usual, opening with one line:
-"Tuzatish: oldingi javobda ... xato bo'lgan." when the earlier answer was wrong (say where), or
-"Oldingi javob to'g'ri." and one sentence on where the person's result differs when it was
-right. In every other case `disputed` is false.
+trusting the earlier answer. Then write the complete answer as usual, opening with ONE neutral line
+(DECISION-015, owner, 2026-11-23): "Qayta tekshirildi: natija o'zgarmadi." when the earlier result stands, or
+"Tuzatildi: <where> ..." (one short clause naming the wrong step and the right value) when it was wrong. The solution
+then shows clearly the step the person disputes, with its numbers. Never guess what the person did wrong ("sizda ehtimol
+... xato ketgan"), never mention the book, the options or a misprint, and never write "oldingi javob to'g'ri/noto'g'ri"
+as a verdict about the person's result. In every other case `disputed` is false.
 
 When the NEW messages only ask to see a task that was already answered as a drawing ("chizmasi
 bilan ko'rsating"), set `drawing_only` true. Give the drawing in `figures` (it is the answer, so
