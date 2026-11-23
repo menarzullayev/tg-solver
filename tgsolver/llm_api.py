@@ -118,6 +118,31 @@ def pack_schema(schema):
     return schema, paths
 
 
+_EMPTY = {"array": list, "string": str, "integer": int, "number": float, "boolean": bool, "object": dict}
+
+
+def fill_missing(value, schema):
+    """Add every REQUIRED property the model left out, as an empty value of its type, in place (recursively).
+    A packed figure is not grammar-constrained, so the model sometimes drops an empty sub-object such as
+    `scheme.nodes` (job TVfizika_group_214636, 2026-11-23: the whole attempt was lost for it). A wrong type or a
+    wrong value is not touched: the schema check below still rejects those."""
+    if not isinstance(schema, dict):
+        return value
+    if isinstance(value, dict) and schema.get("type") == "object":
+        props = schema.get("properties") or {}
+        for name in schema.get("required") or []:
+            sub = props.get(name)
+            if name not in value and isinstance(sub, dict) and sub.get("type") in _EMPTY:
+                value[name] = _EMPTY[sub["type"]]()
+        for name, sub in props.items():
+            if name in value:
+                fill_missing(value[name], sub)
+    elif isinstance(value, list) and schema.get("type") == "array":
+        for item in value:
+            fill_missing(item, schema.get("items"))
+    return value
+
+
 def unpack(out, paths, model):
     """Decode the packed arrays of `out` in place and check each item against its original schema (the CLI path had that
     guarantee from the schema itself); a string that is not JSON, or an item that does not fit, is a content failure."""
@@ -137,6 +162,8 @@ def unpack(out, paths, model):
                 decoded.append(json.loads(item) if isinstance(item, str) else item)
             except ValueError:
                 raise LLMError(f"{model}: invalid json inside {'.'.join(path)}: {str(item)[:120]!r}") from None
+        for item in decoded:
+            fill_missing(item, items_schema)
         if jsonschema:
             for item in decoded:
                 try:

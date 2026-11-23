@@ -71,7 +71,7 @@ DEFAULT_EFFORT = {"solve": "medium", "solve_assumed": "medium", "verify": "mediu
 DEFAULT_BUDGET = {"triage": 0.05, "triage_text": 0.05, "solve": 1.0, "solve_assumed": 1.0, "verify": 0.6,
                   "repair": 0.3, "lang_fix": 0.3}
 TIMEOUT_CAP = {"solve": 300, "verify": 180}      # seconds; min(config value, cap); config "timeout_caps" overrides
-TIMEOUT_BASE = {"repair": "solve", "solve_assumed": "solve", "lang_fix": "verify"}
+TIMEOUT_BASE = {"redraw": "solve", "repair": "solve", "solve_assumed": "solve", "lang_fix": "verify"}
 ASSUMED_NOTE = ("Note: this reply deliberately opens with a `**Taxmin.**` line that states the reading chosen because the "
                 "task was ambiguous. Check the solution under that stated reading, and set statement_matches to false "
                 "only if the stated reading is not a plausible reading of the task as written.\n\n")
@@ -316,14 +316,15 @@ class Service:
             out["max_budget_usd"] = budget
         return out
 
-    def draw(self, specs, chat, target, paths):
-        """Render the model's figure specs: {number: (png path, title)} for the ones that drew."""
+    def draw(self, specs, chat, target, paths, first=1):
+        """Render the model's figure specs: {number: (png path, title)} for the ones that drew.
+        `first` is the number of the first spec (a redrawn figure keeps its own number)."""
         with self.render_lock:                 # matplotlib is not thread-safe
-            return self._draw(specs, chat, target, paths)
+            return self._draw(specs, chat, target, paths, first)
 
-    def _draw(self, specs, chat, target, paths):
+    def _draw(self, specs, chat, target, paths, first=1):
         out = {}
-        for n, spec in enumerate([s for s in specs or [] if s.get("needed")][:MAX_FIGURES], 1):
+        for n, spec in enumerate([s for s in specs or [] if s.get("needed")][:MAX_FIGURES], first):
             path = self.data / "figures" / f"{chat}_{target}_{n}.png"
             path.with_suffix(".dxf").unlink(missing_ok=True)      # never send a file left from an earlier run
             try:
@@ -1195,6 +1196,36 @@ class Service:
         self.store.record_sent(chat, sent, "question", chat, target, ids, question)
         log.info("%s/%s: asked: %s", chat, target, question)
 
+    def redraw(self, chat, target, ids, ask, model, solved, bad, remarks, paths):
+        """Ask for corrected specs of the drawings the checker rejected and render them: {number: (path, title)}.
+        Never raises: no redraw means the reply simply goes out without that drawing, as before."""
+        try:
+            needed = [f for f in solved.get("figures") or [] if f.get("needed")][:MAX_FIGURES]
+            schema = {"type": "object", "required": ["figures"],
+                      "properties": {"figures": SOLVE_SCHEMA["properties"]["figures"]}}
+            if not any(1 <= n <= len(needed) for n in bad):
+                return {}
+            got = ask("redraw", model,
+                      "You correct figure specifications for a school-problem solution. Return `figures` with EXACTLY "
+                      "as many entries as the list you are given, in the same order. Entries whose number is not in "
+                      "the rejected list: copy them unchanged. For each rejected entry fix the specification so the "
+                      "drawing shows what the checker says is missing (every given quantity labelled, vectors as "
+                      "arrows, nothing crowded). Keep all names and numbers of the task as they are.",
+                      f"<task>\n{solved['problem_statement']}\n</task>\n\nRejected drawings (1-based): {bad}\n"
+                      f"Checker's remarks:\n{remarks}\n\n<figures>\n"
+                      f"{json.dumps(needed, ensure_ascii=False)}\n</figures>",
+                      schema, paths, self.timeout("solve"))
+            new = got.get("figures") or []
+            out = {}
+            for n in bad:
+                if 1 <= n <= len(needed) and n <= len(new) and new[n - 1].get("needed"):
+                    out.update(self.draw([new[n - 1]], chat, target, paths, first=n))
+            log.info("%s/%s redraw of %s: %s", chat, target, bad, sorted(out))
+            return out
+        except Exception as e:
+            log.warning("%s/%s redraw failed: %s", chat, target, e)
+            return {}
+
     def language(self, chat):
         return self.cfg.get("languages", {}).get(str(chat), "uz")
 
@@ -1478,7 +1509,24 @@ class Service:
         if figs and not verdict["figure_ok"]:
             bad = [n for n in verdict.get("bad_figures") or [] if n in figs] or list(figs)
             log.info("%s/%s drawings rejected by the checker: %s", chat, target, bad)
-            figs = {n: f for n, f in figs.items() if n not in bad}
+            kept = {n: f for n, f in figs.items() if n not in bad}
+            # one redraw of the rejected drawings with the checker's remarks (2026-11-23, case 214636: the boat
+            # drawing was thrown away and the reply went out with one picture less)
+            redrawn = self.redraw(chat, target, ids, ask, models["solve"], solved, bad, verdict.get("issues", ""), paths)
+            if redrawn:
+                figs = {**kept, **redrawn}
+                figs = dict(sorted(figs.items()))
+                again = check(message)
+                if again["figure_ok"]:
+                    verdict = again
+                    self.count("redraw_ok")
+                else:
+                    bad2 = [n for n in again.get("bad_figures") or [] if n in figs] or list(redrawn)
+                    log.info("%s/%s redrawn drawings rejected again: %s", chat, target, bad2)
+                    figs = {n: f for n, f in figs.items() if n not in bad2}
+                    self.count("redraw_failed")
+            else:
+                figs = kept
 
         if first_pass and not (verdict["verdict"] == "incorrect" and verdict.get("issue_kind") in ("format", "step")
                                and verdict.get("statement_matches", True)):

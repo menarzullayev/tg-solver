@@ -319,3 +319,12 @@ def test_the_real_service_schema_packs_only_the_figures():
     assert [p for p, _ in paths] == [["figures"]]
     # 8.2k since the scheme kinds of DECISION-009 (2026-11-20); that schema compiled on the real API the same day
     assert len(json.dumps(llm_api.strict_schema(packed))) < 9000
+
+
+def test_a_required_property_the_model_dropped_is_filled_in_empty():
+    _, paths = llm.pack_schema(OUTER) if hasattr(llm, "pack_schema") else llm_api.pack_schema(OUTER)
+    out = llm_api.unpack({"status": "ok", "figures": [json.dumps({"a": "x"})]}, paths, "sonnet")
+    assert out["figures"][0] == {"a": "x", "b": []}
+    # a wrong type is still a content failure: only absent properties are filled
+    with pytest.raises(LLMError, match="schema mismatch inside figures"):
+        llm_api.unpack({"status": "ok", "figures": [json.dumps({"a": 5})]}, paths, "sonnet")

@@ -618,3 +618,45 @@ class CosmeticStatementTest(GuardTest):
         self.assertFalse(service.cosmetic_difference(dict(v, statement_matches=True), {}))
         self.assertFalse(service.cosmetic_difference(dict(v, statement_difference_matters=True), {}))
         self.assertFalse(service.cosmetic_difference(dict(v, verdict="unsure"), {}))
+
+
+class RedrawTest(GuardTest):
+    """2026-11-23, TVfizika_group 214636: a drawing the checker rejected was dropped and the reply went out with one
+    picture less. Now the rejected drawing is redrawn once with the checker's remarks and checked again."""
+
+    def setUp(self):
+        super().setUp()
+        self.mode = False                      # the inherited GuardTest cases run with the plain fakes
+        self.draws, self.verifies, self.redraws = [], 0, 0
+        self.svc.draw = lambda specs, chat, target, paths, first=1: (
+            self.draws.append((first, specs)) or {first: (Path(f"f{first}.png"), "chizma")})
+
+    def fake_run(self, model, system, user, schema, images=(), timeout=0, **kw):
+        if not self.mode:
+            return super().fake_run(model, system, user, schema, images, timeout, **kw)
+        if schema not in (TRIAGE_SCHEMA, service.FIRST_LOOK_SCHEMA, SOLVE_SCHEMA, VERIFY_SCHEMA) and "figures" in schema.get("properties", {}):
+            self.redraws += 1
+            self.redraw_user = user
+            return {"figures": [{"needed": True, "title": "better"}]}
+        if schema is VERIFY_SCHEMA:
+            self.verifies += 1
+            ok = self.verifies > 1 and self.second_ok
+            return dict(self.verify, figure_ok=ok, bad_figures=[] if ok else [1], issues="vectors missing")
+        return super().fake_run(model, system, user, schema, images, timeout, **kw)
+
+    def test_a_rejected_drawing_is_redrawn_and_kept_when_the_second_look_passes(self):
+        self.mode, self.second_ok = True, True
+        self.solve.update(figures=[{"needed": True, "title": "t"}])
+        self.assertEqual(self.run_request(), [GROUP])
+        self.assertEqual(self.redraws, 1)
+        self.assertIn("vectors missing", self.redraw_user)
+        self.assertEqual([f for f, _ in self.draws], [1, 1])            # the redraw keeps the number
+        self.assertEqual(self.draws[-1][1][0]["title"], "better")
+        self.assertEqual(self.verifies, 2)
+
+    def test_a_drawing_rejected_twice_is_dropped_and_the_answer_still_goes_out(self):
+        self.mode, self.second_ok = True, False
+        self.solve.update(figures=[{"needed": True, "title": "t"}])
+        self.assertEqual(self.run_request(), [GROUP])
+        self.assertEqual(self.redraws, 1)                                # one redraw, never a loop
+        self.assertEqual(self.verifies, 2)
