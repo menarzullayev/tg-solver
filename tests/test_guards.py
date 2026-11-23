@@ -487,6 +487,7 @@ class RemovedPhotoQuestionTest(unittest.TestCase):
 
     def test_with_the_photo_in_place_the_question_is_still_asked(self):
         self.g.svc.download = lambda chat, mid: Path("x.jpg")
+        self.g.svc.cfg["ask_questions"] = True          # DECISION-012: off by default, the mechanism stays
         self.g.run_request()
         self.assertNotEqual(self.outcome(), "deleted")
         self.assertEqual([t for t, _ in self.g.svc.tg.calls if t == "reply_to_message"], ["reply_to_message"])

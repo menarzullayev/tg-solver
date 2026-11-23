@@ -8,15 +8,17 @@ kind:
 - "task": there is a concrete, answerable task that is not solved yet: a maths problem, an
   exercise from any subject, a programming or spreadsheet question, a "how do I ..."
   question. A photo of an unsolved problem counts even when no words accompany it. A
-  general request to learn a method ("how do you compute a 5th-order determinant?", "who can
-  explain integration by parts?") is also a "task": it is answered with the method and a
-  worked example, so no concrete problem needs to be shown.
+  request needs a CONCRETE problem (its text, its photo, or a problem shown in the context).
+  A general request to learn a method ("who can do vectors?", "how do you compute a 5th-order
+  determinant?") is "none" (owner decision DECISION-012, 2026-11-23): no concrete problem, no reply.
 - "check": the person posted a worked solution (handwritten or typed steps ending in an
   answer), with or without a request. It will be checked for mistakes.
 - "none": greetings, thanks, chatter, ads, spam, admin notices, votes, opinions, memes,
   theory notes or reference pages with nothing to solve, messages that only answer or
   discuss someone else's question, and requests that cannot be answered from what is
-  visible (for example "help with problem 3" with no problem shown anywhere in the context).
+  visible (for example "help with problem 3" with no problem shown anywhere in the context),
+  a member asking the OTHER members what a numbered problem is or who has it ("43 ga nima tushdi",
+  "kimda bor", "Qolgani ham ishla" with nothing visible), and one-word answers ("Ho'p").
   A question that only asks WHERE a problem or text comes from (which book, collection,
   author, edition or page a problem is taken from: "qaysi kitob bu", "qaysi to'plamdan",
   "kimning masalasi", "which book is this"), or which book to study from, is "none" even when

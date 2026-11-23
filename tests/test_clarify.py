@@ -44,7 +44,8 @@ class Base(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         cfg = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
-        cfg.update(data_dir=tmp.name, mirror=[], handwrite=False, my_user_id=ME, chats=[GROUP], max_questions_per_hour=2)
+        cfg.update(data_dir=tmp.name, mirror=[], handwrite=False, my_user_id=ME, chats=[GROUP], max_questions_per_hour=2,
+                   ask_questions=True)      # the mechanism is kept; DECISION-012 switches it off by default
         self.svc = Service(cfg)
         self.addCleanup(self.svc.store.db.close)
         self.svc.tg = FakeTg()
@@ -200,3 +201,21 @@ class AnswerToOurQuestionTest(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NoQuestionsByDefaultTest(Base):
+    """DECISION-012 (owner, 2026-11-23): the group is never asked a clarifying question unless config
+    "ask_questions" is on; the case stays in the owner's drafts and the job is "draft_need_clarification"."""
+
+    def setUp(self):
+        super().setUp()
+        self.svc.cfg.pop("ask_questions")           # the default of the code, as in config.json
+
+    def test_no_question_reaches_the_group(self):
+        self.run_task()
+        self.assertNotIn("reply_to_message", self.svc.tg.tools())
+        self.assertEqual(self.svc.store.questions_since(GROUP, 0), 0)
+
+    def test_the_case_is_kept_for_the_owner(self):
+        self.run_task()
+        self.assertEqual(self.svc.store.db.execute("SELECT outcome FROM jobs").fetchone()[0], "draft_need_clarification")

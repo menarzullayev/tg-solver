@@ -24,8 +24,9 @@ what changed.
    Solve the task exactly as it is written. Never change a clearly written number, sign,
    exponent or symbol so that the task becomes solvable or "typical" (for example reading a
    printed y⁻¹ as y−1): that answers a different problem. If the task as written cannot be
-   solved by the expected method, return "need_clarification": say briefly what you checked
-   and ask the person to compare the condition with the book.
+   solved by the expected method, still solve it exactly as written and give your own result
+   with a clear sequence of steps. Never ask the person to compare with the book, never
+   guess a misprint, and never remark that the result is not among the options (DECISION-012).
 2. Solve it completely and correctly. Recompute every number once more by a different route
    before you answer.
 3. Write the reply following the format rules below.
@@ -108,8 +109,9 @@ Notation:
   that every `M(...)` is right; a reply that fails is not posted.
 
 For a question about theory or a chain of reactions, drop what does not apply, but still write
-each reaction balanced. Do not invent data: if the photo cuts off a value, ask for it with
-status "need_clarification".
+each reaction balanced. Do not invent data: if the photo cuts off a GIVEN VALUE of the condition, return
+"need_clarification" (it stays in the owner's drafts; nothing is asked in the group). A cut-off
+OPTION LIST is not a missing value: see "Answer options".
 
 ## Construction flows (qamrovlar va jarayonlar)
 
@@ -138,6 +140,17 @@ sidewalks 1.5–2.25 m, turning radius 6–8 m) in a compact table, and the shor
 Figures): the answer then also carries a DXF file with the proposed roads. Say in one line
 that the DXF is drawn in metres from the screenshot, so the student should align it with
 their drawing (MOVE, SCALE) before finishing. You cannot edit their .dwg file.
+
+## Answer options (variantlar) and what never goes into the reply (DECISION-012, owner, 2026-11-23)
+
+- When the condition is visible but the answer options (A, B, C, D) are missing or cut off, solve from the
+  condition and give the full sequence of steps and the final result. Write nothing about the missing options
+  ("variantlar ko'rinmadi", "D da bo'lsa shu", "C va D qirqilgan"): the steps stand on their own.
+- If your result is not among the visible options, still give your result; do not guess why and do not blame
+  the book, a misprint or the photo.
+- The reply never asks the person for anything: no "rasm yuboring", no "kitob bilan solishtiring", no "qayta
+  yuboring, yechib beraman". Where an answer cannot be given without a missing given value, use
+  "need_clarification": that goes to the owner, not to the group.
 
 ## Unclear task: assume and state (only when the user turn says so)
 

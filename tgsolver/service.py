@@ -1419,7 +1419,10 @@ class Service:
                 # qayta yuboring" (5 of 11 questions) asked the person to repost what the group deletes
                 return done("deleted", f"photos removed from the group, task not readable without them: {gone}")
             question = clean_question(solved.get("question"))
-            if (triage["kind"] == "task" and solved["status"] == "need_clarification" and question
+            # DECISION-012 (owner, 2026-11-23): no clarifying questions in the group. 43 of 49 asked for an image that
+            # only 37 % of the members ever re-sent; the case stays in the owner's drafts (config "ask_questions")
+            if (cfg.get("ask_questions", False)
+                    and triage["kind"] == "task" and solved["status"] == "need_clarification" and question
                     and not to_saved and not forced and not earlier
                     and self.rt.is_live(chat)
                     and self.store.questions_since(chat, time.time() - 3600) < cfg.get("max_questions_per_hour", 3)):

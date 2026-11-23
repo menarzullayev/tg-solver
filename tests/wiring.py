@@ -130,7 +130,7 @@ def make_config(data_dir, **over):
     cfg = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))   # the COMMITTED one (conftest)
     cfg.update(data_dir=str(data_dir), mirror=[], handwrite=False, my_user_id=ME, chats=[GROUP], drafts_chat="me",
                settle_seconds=0, languages={}, pages_only=[], links_ok=[], send_gap_seconds={}, reactions=False,
-               max_questions_per_hour=3)
+               max_questions_per_hour=3, ask_questions=True)   # DECISION-012: off in production, the mechanism stays tested
     cfg.update(over)
     return cfg
 
