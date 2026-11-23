@@ -131,6 +131,16 @@ class Store:
         self.db.commit()
         return cur.rowcount == 1
 
+    def pending_groups(self):
+        """Every group of pending ('new') messages per (chat, sender), quiet or not: what the service may look at
+        while the sender is still settling (pre-triage, exact wake-up)."""
+        rows = self.db.execute(
+            "SELECT * FROM messages WHERE status='new' ORDER BY chat, sender_id, id").fetchall()
+        groups = {}
+        for r in rows:
+            groups.setdefault((r["chat"], r["sender_id"]), []).append(r)
+        return list(groups.values())
+
     def ready_batches(self, settle: float, now=None):
         """Pending messages grouped by (chat, sender) whose sender has been quiet for `settle` s."""
         now = now or time.time()

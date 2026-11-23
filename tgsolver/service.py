@@ -104,6 +104,11 @@ class UnrenderedPages(Exception):
     """A pages-only answer whose handwritten pages would show raw LaTeX."""
 
 
+class PreDone(Exception):
+    """Ends a pre-triage run (process(pre=True)): it stops after the triage call, or at any early ending, and
+    writes nothing a real job writes (no job file, no store.finish, no reaction, no counters)."""
+
+
 def is_small_talk(text, media=None):
     """A greeting or thanks with nothing to solve; digits, a question mark or any media keep it for triage."""
     text = text or ""
@@ -254,6 +259,12 @@ class Service:
         self.monitor = None             # health.Monitor, created by main()
         self.reactions = reactions.Reactions(self.locked_call, enabled=cfg.get("reactions", True))
         self.reacting = {}             # (chat, last id of the batch) -> message carrying our reaction
+        # DECISION-017 (2026-11-24): a request is looked at (photos downloaded, triage asked) while its sender is
+        # still settling, so the settle wait no longer comes before that work. Key (chat, sender, message ids).
+        self.pre = {}                   # key -> (time, triage result)
+        self.pre_started = {}           # key -> time the look was started (not repeated for the same key)
+        self.pre_pool = None
+        self.pre_lock = threading.Lock()
         # 2026-11-10: read only the chats that had a new message (wait_for_events); polls when the
         # server has no event tools. config "events": false polls every chat as before
         self.watch = watch.Watcher(lambda tool, args, timeout=120: self.tg.call(tool, args, timeout=timeout),
@@ -697,7 +708,7 @@ class Service:
             log.warning("private chats not scanned: %s", e)
             private = list(self.dms.active)
         chats = [*self.rt.chats, self.me, *private]
-        due = set(self.watch.due(chats, my_id)) if self.events_on() else set(chats)
+        due = set(self.watch.due(chats, my_id, max_wait=self.next_wake())) if self.events_on() else set(chats)
         for chat in chats:
             if chat not in due:
                 continue
@@ -890,10 +901,87 @@ class Service:
         if wait:
             self.join()
 
+    # ---------- DECISION-017: look at a request while its sender is still settling ----------
+    @staticmethod
+    def pre_key(group):
+        return (group[0]["chat"], group[0]["sender_id"], tuple(r["id"] for r in group))
+
+    def pre_eligible(self, group):
+        """A pending group worth a look before it settles: a watched group (not Saved Messages, not a private
+        chat), the service not paused, the sender not blocked."""
+        if not self.cfg.get("pretriage", True) or self.rt.paused:
+            return False
+        chat, sender = group[0]["chat"], group[0]["sender_id"]
+        return chat in self.rt.chats and not self.is_me(chat) and str(sender) not in self.rt.blocked
+
+    def next_wake(self):
+        """Seconds until the event wait must end so the loop is awake exactly when a request is due for its look
+        (`pretriage_delay` after its last message) or has settled (`settle_seconds`); None when nothing is
+        pending or "exact_wake" is off. Before this the loop slept to the end of a 15 s wait, so a batch that
+        had settled could start up to 15 s late."""
+        if not self.cfg.get("exact_wake", True):
+            return None
+        try:
+            groups = self.store.pending_groups()
+        except Exception:
+            return None
+        now, settle, delay = time.time(), self.cfg["settle_seconds"], self.cfg.get("pretriage_delay", 4)
+        waits = []
+        for g in groups:
+            last = max(r["ts"] for r in g)
+            if last + settle - now > 0:
+                waits.append(last + settle - now + 0.2)
+            if self.pre_eligible(g) and self.pre_key(g) not in self.pre_started and last + delay - now > 0:
+                waits.append(last + delay - now + 0.2)
+        return min(waits) if waits else None
+
+    def schedule_pretriage(self):
+        """Start the look (photos downloaded, triage asked) for every pending request of a watched group that has
+        been quiet for `pretriage_delay` seconds and is not ready yet; once per exact set of messages. When more
+        messages follow, the set changes and the earlier look is simply not used."""
+        if not self.cfg.get("pretriage", True) or self.rt.paused:
+            return
+        now = time.time()
+        with self.pre_lock:
+            for k in [k for k, (t, _) in self.pre.items() if now - t > 900]:
+                del self.pre[k]
+            for k in [k for k, t in self.pre_started.items() if now - t > 900]:
+                del self.pre_started[k]
+        delay, settle = self.cfg.get("pretriage_delay", 4), self.cfg["settle_seconds"]
+        for g in self.store.pending_groups():
+            age = now - max(r["ts"] for r in g)
+            if age < delay or age >= settle or not self.pre_eligible(g):
+                continue                # too fresh (more may follow), or settled: the real job starts now
+            key = self.pre_key(g)
+            with self.pre_lock:
+                if key in self.pre_started:
+                    continue
+                self.pre_started[key] = now
+            if self.pre_pool is None:
+                self.pre_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="pre")
+            self.pre_pool.submit(self._pretriage, list(g))
+
+    def _pretriage(self, batch):
+        try:
+            self.process(batch, pre=True)
+        except PreDone:
+            pass
+        except Exception as e:             # a failed look costs nothing: the real job asks for itself
+            log.info("pre-triage of %s/%s not done: %s", batch[0]["chat"], [r["id"] for r in batch], e)
+
+    def pre_get(self, key):
+        with self.pre_lock:
+            hit = self.pre.get(key)
+        return hit[1] if hit and time.time() - hit[0] < 900 else None
+
     def cycle(self, wait=True):
         """One pass: read the chats, then hand the ready jobs to the workers. wait=False (the service loop)
         returns at once while jobs run, so the next poll is not held up by a slow solve."""
         self.poll()
+        try:
+            self.schedule_pretriage()
+        except Exception as e:                 # an optimisation must never stop the loop
+            log.warning("pre-triage not scheduled: %s", e)
         try:
             self.stale_summary()
         except Exception as e:                 # a notice must never stop the loop
@@ -1246,7 +1334,7 @@ class Service:
                 self.store.add_usage(chat, msg_id, stage, model, used)
 
     def process(self, batch, to_saved=False, forced=False, owner_note="", target_id=None, solve_model=None,
-                escalated=False):
+                escalated=False, pre=False):
         """forced: the owner asked for this message by command, so age, earlier answers and a
         "not a task" triage do not stop it. Verification and the confidence gate still apply."""
         cfg = self.cfg
@@ -1256,6 +1344,8 @@ class Service:
         trace = {"chat": chat, "ids": ids}
 
         def done(outcome, detail="", answer=""):
+            if pre:                         # a look ahead never ends a job: the real run decides on its own
+                raise PreDone()
             log.info("%s/%s -> %s %s", chat, ids, outcome, detail[:200])
             trace.update(outcome=outcome, detail=detail, message=answer)
             (self.data / "jobs").mkdir(exist_ok=True)
@@ -1278,6 +1368,8 @@ class Service:
 
         # an answer to our question is the missing part of the task we asked about: solve that task with it
         asked = self.store.question_request(chat, [r["reply_to"] for r in batch])
+        if asked and pre:
+            raise PreDone()                 # the real run joins the answer to its question: nothing to look at ahead
         if asked:
             question_id, request_ids, task_id = asked
             have = {r["id"] for r in batch}
@@ -1358,17 +1450,26 @@ class Service:
             res = langcheck.resolve_language(cfg.get("languages", {}).get(str(chat)),
                                              [r["text"] for r in batch if r["text"]])
             expected = res.lang
-            self.lang.note_resolved(res)
+            if not pre:                     # a look ahead must not count twice in the language statistics
+                self.lang.note_resolved(res)
             directive = langcheck.language_directive(expected)
             if directive:
-                self.lang.bump("directive_added")
+                if not pre:
+                    self.lang.bump("directive_added")
                 user_lang = "\n\n" + directive + WRITE_IN.get(language, "")
             fmt = self.fmt
             trace["language"] = {"expected": expected, "source": res.source, "confidence": res.confidence}
         else:
             fmt = self.fmt + WRITE_IN.get(language, "")
-        triage = None
-        if paths and not forced and not any(is_image(r["media"]) for r in batch):
+        pre_key = self.pre_key(batch)
+        # DECISION-017: the same request (same messages) was looked at while the sender settled; triage sees only
+        # the messages before the batch, so what was asked then is what would be asked now
+        triage = None if (forced or to_saved or pre) else self.pre_get(pre_key)
+        if triage is not None:
+            self.count("pretriage_used")
+            trace["pretriage"] = True
+            log.info("%s/%s: triage taken from the look ahead", chat, ids)
+        if triage is None and paths and not forced and not any(is_image(r["media"]) for r in batch):
             # text alone: most of it is chatter, so the author's earlier photos are sent only if needed
             first = ask("triage_text", models["triage"], prompt("triage") + FIRST_LOOK_NOTE,
                         f"{self.chat_text(context, batch, [])}{group_block}\n\nNEW message ids: {ids}",
@@ -1379,6 +1480,11 @@ class Service:
             triage = ask("triage", models["triage"], prompt("triage"),
                          f"{chat_text}\n\nNEW message ids: {ids}", TRIAGE_SCHEMA, paths, self.timeout("triage"))
         trace["triage"] = triage
+        if pre:
+            with self.pre_lock:
+                self.pre[pre_key] = (time.time(), triage)
+            self.count("pretriage_done")
+            raise PreDone()
         if triage["kind"] == "none":
             if not forced and not asked:
                 return done("ignored", triage["reason"])

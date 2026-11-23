@@ -43,9 +43,12 @@ class Watcher:
             self.ids[chat] = cid
         return cid
 
-    def due(self, chats, my_id):
-        """The chats to read now. Blocks up to wait_seconds while it waits for an event."""
+    def due(self, chats, my_id, max_wait=None):
+        """The chats to read now. Blocks up to wait_seconds while it waits for an event; `max_wait` (seconds)
+        shortens that wait so the loop is awake exactly when a request finishes settling (2026-11-24: a batch
+        that became ready between two long polls waited for the next one, up to wait_seconds)."""
         now = self.clock()
+        wait = self.wait_seconds if max_wait is None else max(1.0, min(self.wait_seconds, float(max_wait)))
         sweep = self.last_sweep is None or now - self.last_sweep >= self.full_sweep_seconds
         if not self.enabled or sweep:
             if self.enabled:
@@ -54,7 +57,7 @@ class Watcher:
             return list(chats)
         try:
             res = self.call("wait_for_events", {"after_seq": self.seq, "boot": self.boot,
-                                                "timeout": self.wait_seconds, "limit": 500},
+                                                "timeout": wait, "limit": 500},
                             timeout=self.wait_seconds + 30)
         except Exception as e:
             if "wait_for_events" in str(e) and ("Unknown tool" in str(e) or "not found" in str(e).lower()):
