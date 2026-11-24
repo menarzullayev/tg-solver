@@ -19,6 +19,10 @@ CREATE TABLE IF NOT EXISTS jobs (
 CREATE TABLE IF NOT EXISTS usage (
   ts REAL, chat TEXT, msg_id INTEGER, stage TEXT, model TEXT, input INTEGER, cache_create INTEGER,
   cache_read INTEGER, output INTEGER, cost REAL);
+CREATE TABLE IF NOT EXISTS dm_out (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, group_chat TEXT, task_msg INTEGER, asker_id INTEGER,
+  answer_ids TEXT, dm_ids TEXT, status TEXT, error TEXT);
+CREATE TABLE IF NOT EXISTS dm_optout (user_id INTEGER PRIMARY KEY, ts REAL, reason TEXT, text TEXT);
 """
 
 SENDER_ID = re.compile(r"\[id=(-?\d+)\]\s*$")
@@ -130,6 +134,40 @@ class Store:
             (chat, raw["id"], sid, name, ts, text, raw.get("media"), raw.get("reply_to"), status))
         self.db.commit()
         return cur.rowcount == 1
+
+    # ---------- DM copies of group answers (DECISION-018) ----------
+    def dm_record(self, group_chat, task_msg, asker_id, answer_ids, dm_ids, status, error=""):
+        """One row per attempt: status 'sent', 'refused' (privacy, blocked, cannot be reached), 'flood', 'error'."""
+        with self.db.lock:
+            cur = self.db.execute(
+                "INSERT INTO dm_out (ts, group_chat, task_msg, asker_id, answer_ids, dm_ids, status, error) "
+                "VALUES (?,?,?,?,?,?,?,?)",
+                (time.time(), str(group_chat), task_msg, asker_id, ",".join(map(str, answer_ids or [])),
+                 ",".join(map(str, dm_ids or [])), status, (error or "")[:300]))
+            self.db.commit()
+            return cur.lastrowid
+
+    def dm_delivered(self, group_chat, task_msg, asker_id):
+        """True when this task already reached this person (a repeated run must not send it twice)."""
+        return self.db.execute(
+            "SELECT 1 FROM dm_out WHERE group_chat=? AND task_msg=? AND asker_id=? AND status='sent'",
+            (str(group_chat), task_msg, asker_id)).fetchone() is not None
+
+    def dm_ever(self, user_id):
+        """True when the service has sent this person a DM copy (their reply 'stop' then means something)."""
+        return self.db.execute("SELECT 1 FROM dm_out WHERE asker_id=? AND status='sent'", (user_id,)).fetchone() is not None
+
+    def dm_optout_add(self, user_id, reason, text=""):
+        with self.db.lock:
+            self.db.execute("INSERT OR REPLACE INTO dm_optout (user_id, ts, reason, text) VALUES (?,?,?,?)",
+                            (user_id, time.time(), reason, (text or "")[:200]))
+            self.db.commit()
+
+    def dm_optout_has(self, user_id):
+        return self.db.execute("SELECT 1 FROM dm_optout WHERE user_id=?", (user_id,)).fetchone() is not None
+
+    def dm_recent_statuses(self, limit=10):
+        return [r[0] for r in self.db.execute("SELECT status FROM dm_out ORDER BY id DESC LIMIT ?", (limit,)).fetchall()]
 
     def pending_groups(self):
         """Every group of pending ('new') messages per (chat, sender), quiet or not: what the service may look at

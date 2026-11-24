@@ -18,7 +18,7 @@ from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from . import (arith, autofix, bio, chem, control, dms, watch, figure, handwrite, health, housekeeping, langcheck,
+from . import (arith, autofix, bio, chem, control, dmcopy, dms, watch, figure, handwrite, health, housekeeping, langcheck,
                lifecycle, llm, mirror, reactions, recent, retry, stats)
 from .plaintext import plain
 from .disclosure import NOTES, REACTION_ASK, language_of, with_note, with_warnings
@@ -261,6 +261,7 @@ class Service:
         self.reacting = {}             # (chat, last id of the batch) -> message carrying our reaction
         # DECISION-017 (2026-11-24): a request is looked at (photos downloaded, triage asked) while its sender is
         # still settling, so the settle wait no longer comes before that work. Key (chat, sender, message ids).
+        self.dm_copy = dmcopy.DMCopy(self)   # DECISION-018: the group answer also goes to the asker's DM (off by default)
         self.pre = {}                   # key -> (time, triage result)
         self.pre_started = {}           # key -> time the look was started (not repeated for the same key)
         self.pre_pool = None
@@ -434,7 +435,7 @@ class Service:
                            "the shared Telegram server runs elevated, restart it") from None
         return path
 
-    def send(self, chat, text, reply_to=None, photo=None, photos=None):
+    def send(self, chat, text, reply_to=None, photo=None, photos=None, reply_chat=None):
         """Send rich text, with each drawing embedded where the text refers to it.
 
         photos: {figure number: png}; `photo` is figure 1. In each part the figures it shows are
@@ -454,6 +455,8 @@ class Service:
             args = {"chat_id": chat, "text": part, "photos": [str(photos[n]) for n in shown]}
             if reply_to:
                 args["reply_to"] = reply_to
+                if reply_chat is not None:          # DM copy: a reply to a message of the group (Quote&Reply)
+                    args["reply_chat_id"] = reply_chat
             res = self.post(chat, "send_rich_message", args)
             if not (isinstance(res, dict) and res.get("sent") is True):
                 raise McpError(f"not sent: {str(res)[:300]}")
@@ -523,7 +526,7 @@ class Service:
             log.warning("%s/%s: no handwritten pages: %s", chat, key, e)
             return []
 
-    def send_answer(self, chat, text, reply_to=None, photos=None, prefix="", key=None):
+    def send_answer(self, chat, text, reply_to=None, photos=None, prefix="", key=None, reply_chat=None):
         """A rich answer opening with its handwritten pages as a carousel (decisions of 2026-11-04 and
         2026-11-05). A rich message holds at most MAX_RICH_PHOTOS pictures, drawings included: pages
         that do not fit follow in a reply. If the message with pages fails, the answer is sent again
@@ -561,13 +564,16 @@ class Service:
             ask = "\n\n" + REACTION_ASK[language_of(text)]
             text, shown = text.rstrip() + ask, shown.rstrip() + ask
         sent = None
+        extra = {} if reply_chat is None else {"reply_chat": reply_chat}     # DM copies only: the group path is unchanged
         if inline:
             base = max(photos, default=0)
             marks = slideshow(base + 1, len(inline))
             try:
                 sent = self.send(chat, f"{prefix}{marks}\n\n{shown}", reply_to=reply_to,
-                                 photos={**photos, **{base + i: p for i, p in enumerate(inline, 1)}})
+                                 photos={**photos, **{base + i: p for i, p in enumerate(inline, 1)}}, **extra)
             except McpError as e:
+                if reply_chat is not None:
+                    raise                            # a DM copy is never sent twice: the failed call may have arrived
                 # a call that timed out may still have been delivered (kimyodan_masalalar_guruh 2643860, 2026-11-20):
                 # sending the fallback then hit the group's slowmode, failed the whole job and solved the task a second time
                 sent = self.find_sent(chat, reply_to)
@@ -578,7 +584,7 @@ class Service:
                                 chat, reply_to, e)
                     rest = pages
         if sent is None:
-            sent = self.send(chat, f"{prefix}{text}", reply_to=reply_to, photos=photos)
+            sent = self.send(chat, f"{prefix}{text}", reply_to=reply_to, photos=photos, **extra)
         if rest:
             self.send_pages(chat, rest, reply_to=sent[0] if sent and sent[0] else reply_to)
         return sent
@@ -728,6 +734,13 @@ class Service:
                     sid, _ = sender_of(m)
                     if sid == my_id:
                         m = dict(m, text="", media=None)
+                    elif dmcopy.is_opt_out(m.get("text")) and self.store.dm_ever(sid):
+                        # DECISION-018: someone we sent a copy to asks us to stop: never written to again
+                        if not self.store.dm_optout_has(sid):
+                            self.store.dm_optout_add(sid, "asked", m.get("text"))
+                            self.count("dm_optout")
+                            log.info("dm copies: %s asked to stop", sid)
+                        continue
                     elif not dms.looks_like_a_task(m.get("text"), m.get("media")):
                         continue
                 # a private chat seen for the first time: its newest messages are a student's question,
@@ -1756,6 +1769,8 @@ class Service:
             return done("draft", reason, message)
         self.store.record_sent(chat, sent, "reply", chat, target, ids, message, figures_text(photos))
         self.send_files(chat, photos)
+        if not forced and not to_saved:
+            self.dm_copy.queue(chat, target, message, photos, sent, sender_id)     # DECISION-018, never raises
         if assumed:
             self.count("assumed_posted")
             log.info("%s/%s: assumed_posted (%s)", chat, ids, self.counters_line())
