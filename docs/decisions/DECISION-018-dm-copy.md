@@ -55,4 +55,10 @@ Read marks and reactions on the DM messages need a periodic collector; its data 
 `~/.tg-solver/dm_pause.json` (delete it to resume after an automatic pause). Opt-outs: table `dm_optout`.
 
 ## Live check
-(filled in below after the dry run)
+2026-11-24 05:1x, dry run on the owner's second account (@NarzullayevS), through the real send path (`Service.send_answer` with
+`reply_chat`), using the stored answer 2650330 of icc_kimyo_guruh, after the userbot server was restarted with `reply_chat_id`
+(restarted by tg-solver, not elevated): sent in 3.4 s; the receiving account saw a rich message with a notebook-page photo,
+a heading, the answer, the collapsed full text and the AI quote, with `reply_to_message_id` = 2650330 and an `ExternalReplyInfo`
+(the cross-chat reply). Same structure as the group message. NOT yet tested with a stranger and with a real photo task.
+State after the dry run: `dm_copy` is still false in config.json (nothing goes to people); the running service (started 04:43)
+has no DM code yet and needs a restart when the copies are switched on.
