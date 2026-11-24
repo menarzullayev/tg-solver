@@ -62,3 +62,7 @@ a heading, the answer, the collapsed full text and the AI quote, with `reply_to_
 (the cross-chat reply). Same structure as the group message. NOT yet tested with a stranger and with a real photo task.
 State after the dry run: `dm_copy` is still false in config.json (nothing goes to people); the running service (started 04:43)
 has no DM code yet and needs a restart when the copies are switched on.
+
+## Switched on
+2026-11-24 05:21 (owner's yes after the dry run): `"dm_copy": true` in config.json, service restarted (pid 49016) with DM copies,
+look ahead (DECISION-017) and `claude -p` (DECISION-016). First real copies appear in the table `dm_out` with the next answers.
