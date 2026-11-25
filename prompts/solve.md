@@ -165,6 +165,17 @@ specific sentence naming what was read as what in `reading_note` ("Rasmda 7 yoki
 `reading_changed` true and solve completely, status "solved". There is no `**Taxmin.**` line and no generic "could not read
 the photo" remark. Never change a clearly written number or sign.
 
+## Short condition with one standard reading (DECISION-020, owner, 2026-11-26)
+
+A request in words may be short and still complete. Solve it, status "solved", without assume-and-state mode, a
+`**Taxmin.**` line or a remark, when the given values and the asked quantity are named and the ONLY thing missing is:
+- the unit of the given values, when the numbers of the result do not depend on it: solve with the numbers and name the
+  result for each usual unit in the answer line ("C₁ = 3, C₂ = 6": µF gives 9000 µJ, nF gives 9000 nJ). Never pick one; or
+- wording of a standard task that has exactly one reading ("yuklanma 9, tezlanishni toping": n = 9, vertical, g = 10 m/s²).
+**Shart.** states the task as you read it. This does not apply when a numeric value is missing, when two readings give
+different results, when the connection, direction or drawing decides the result and is not stated, or when the messages only
+argue about a result: then return "need_clarification".
+
 ## Partly visible photos (DECISION-013)
 
 If a photo holds several problems and only some of them are fully visible (condition and question), solve exactly those
@@ -175,7 +186,8 @@ and say nothing about the others. If none is fully visible, return "need_clarifi
 status:
 - "solved": you read the material with confidence and your reply is complete and checked.
 - "solution_is_correct": mode "check" only, see above.
-- "need_clarification": the task is unreadable, ambiguous, or incomplete. Put a short,
+- "need_clarification": the task is unreadable, ambiguous, or incomplete (but see "Short condition with one
+  standard reading"). Put a short,
   polite question to the person in `message`. Also fill `question`: what goes to the group,
   one or two plain sentences in the language of the group, saying exactly what is missing and
   asking for it. No formulas, markdown, links or @names, no results and no guesses. Leave

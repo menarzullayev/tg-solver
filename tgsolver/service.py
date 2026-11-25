@@ -19,7 +19,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from . import (arith, autofix, bio, chem, control, dmcopy, dms, watch, figure, handwrite, health, housekeeping, langcheck,
-               lifecycle, llm, mirror, reactions, recent, retry, stats)
+               lifecycle, llm, mirror, reactions, recent, rejected, retry, stats)
 from .plaintext import plain
 from .disclosure import NOTES, REACTION_ASK, language_of, with_note, with_warnings
 import re
@@ -470,6 +470,7 @@ class Service:
         """One message to a chat, no sooner than the chat's config.json "send_gap_seconds" after the
         last attempt: a failed send may still have reached Telegram, so it starts the gap too."""
         gap = self.cfg.get("send_gap_seconds", {}).get(str(chat), 0)
+        original = args
         if tool in ("send_rich_message", "send_album", "send_file") and self.cfg.get("jpeg_pages", True):
             args = dict(args)
             for key in ("photos", "file_paths"):
@@ -482,7 +483,14 @@ class Service:
                 wait = self.last_send.get(chat, 0) + gap - time.time()
                 if wait <= 0:
                     try:
-                        return self.tg.call(tool, args, **kw)
+                        res = self.tg.call(tool, args, **kw)
+                        if isinstance(res, str) and rejected.MARK in res:       # DECISION-020: observe, change nothing
+                            rejected.keep(self.data, chat, tool, original, args, res)
+                        return res
+                    except McpError as e:
+                        if rejected.MARK in str(e):
+                            rejected.keep(self.data, chat, tool, original, args, e)
+                        raise
                     finally:
                         self.last_send[chat] = time.time()
             time.sleep(wait)                   # the gap is waited outside the lock: other groups keep sending

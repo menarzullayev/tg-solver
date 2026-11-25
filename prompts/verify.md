@@ -60,7 +60,8 @@ verdict:
 statement_matches: false when the reply solves a problem that differs from what is visibly
   written in the images or messages: a changed or "corrected" symbol, exponent, sign or
   number, even when the reply says openly that it assumed a typo. A clearly written task
-  must be solved as written.
+  must be solved as written. A unit the messages leave out, answered for each usual unit, and the standard wording of a
+  short task with exactly one reading (DECISION-020) are not a difference; a numeric value the messages do not give is.
 contradicts_earlier: true when the request carries `<earlier_answer>` blocks and the reply
   reads the same task differently or gives a different result than one of them. Answering
   a part an earlier answer left open, or agreeing with it, is not a contradiction. false
