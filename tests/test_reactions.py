@@ -44,6 +44,20 @@ class SettingCacheTest(unittest.TestCase):
         self.assertEqual(calls, ["get_available_reactions"] * 2)
 
 
+class OffTest(unittest.TestCase):
+    """2026-11-26: Milliy_Sertifikat_BMBA lists a reaction but its members may not react (98 refusals in two weeks)."""
+    def test_a_chat_that_is_off_is_never_asked_and_gets_no_reaction(self):
+        calls = []
+        r = rx.Reactions(lambda t, a: calls.append(t) or ALL, off=["Milliy_Sertifikat_BMBA"])
+        self.assertIsNone(r.accept("milliy_sertifikat_bmba", 1))
+        self.assertIsNone(r.finish("Milliy_Sertifikat_BMBA", 1, True))
+        self.assertEqual(calls, [])
+
+    def test_other_chats_react_as_before(self):
+        r = rx.Reactions(lambda t, a: ALL if t == "get_available_reactions" else "Reaction sent", off=["Milliy_Sertifikat_BMBA"])
+        self.assertEqual(r.accept("grp", 1), "👀")
+
+
 class ServiceReactionTest(GuardTest):
     setting = ALL
 

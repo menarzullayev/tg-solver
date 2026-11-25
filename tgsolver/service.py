@@ -257,7 +257,8 @@ class Service:
         self.lang = langcheck.Counters()
         retry.CONTENT_MAX_ATTEMPTS = int(cfg.get("max_attempts", retry.CONTENT_MAX_ATTEMPTS))
         self.monitor = None             # health.Monitor, created by main()
-        self.reactions = reactions.Reactions(self.locked_call, enabled=cfg.get("reactions", True))
+        self.reactions = reactions.Reactions(self.locked_call, enabled=cfg.get("reactions", True),
+                                             off=cfg.get("reactions_off", ()))
         self.reacting = {}             # (chat, last id of the batch) -> message carrying our reaction
         # DECISION-017 (2026-11-24): a request is looked at (photos downloaded, triage asked) while its sender is
         # still settling, so the settle wait no longer comes before that work. Key (chat, sender, message ids).
