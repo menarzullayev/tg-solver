@@ -1401,6 +1401,10 @@ class Service:
         # (someone replies with a worked solution to another member's task photo)
         have = {r["id"] for r in photo_rows}
         replied = [r["reply_to"] for r in batch if r["reply_to"]]
+        up = self.store.upstream(chat, replied, is_image, cfg.get("reply_depth", 5))       # DECISION-019
+        if up:
+            trace["reply_chain"] = up
+            replied += up
         # a reply to one of our answers ("this is wrong") is about the task that answer solved, however
         # many corrections lie in between; their count limits how often one answer is re-checked
         thread, thread_answers = self.store.thread_of(chat, replied)
@@ -1474,6 +1478,9 @@ class Service:
             trace["language"] = {"expected": expected, "source": res.source, "confidence": res.confidence}
         else:
             fmt = self.fmt + WRITE_IN.get(language, "")
+        # DECISION-019: triage does not see the text of our answers; this line tells it whether the task is on hand
+        material = (f"\n\nMaterial found for this request: {len(paths)} photo(s), {len(earlier)} earlier answer(s) of "
+                    f"the group owner.")
         pre_key = self.pre_key(batch)
         # DECISION-017: the same request (same messages) was looked at while the sender settled; triage sees only
         # the messages before the batch, so what was asked then is what would be asked now
@@ -1485,13 +1492,13 @@ class Service:
         if triage is None and paths and not forced and not any(is_image(r["media"]) for r in batch):
             # text alone: most of it is chatter, so the author's earlier photos are sent only if needed
             first = ask("triage_text", models["triage"], prompt("triage") + FIRST_LOOK_NOTE,
-                        f"{self.chat_text(context, batch, [])}{group_block}\n\nNEW message ids: {ids}",
+                        f"{self.chat_text(context, batch, [])}{group_block}\n\nNEW message ids: {ids}{material}",
                         FIRST_LOOK_SCHEMA, (), self.timeout("triage"))
             if first["kind"] != "needs_image":
                 triage = first
         if triage is None:
             triage = ask("triage", models["triage"], prompt("triage"),
-                         f"{chat_text}\n\nNEW message ids: {ids}", TRIAGE_SCHEMA, paths, self.timeout("triage"))
+                         f"{chat_text}\n\nNEW message ids: {ids}{material}", TRIAGE_SCHEMA, paths, self.timeout("triage"))
         trace["triage"] = triage
         if pre:
             with self.pre_lock:
@@ -1500,6 +1507,8 @@ class Service:
             raise PreDone()
         if triage["kind"] == "none":
             if not forced and not asked:
+                if triage["reason"].lower().startswith("no condition"):
+                    self.count("stopped_no_condition")       # DECISION-019: kept in the log and in jobs, never sent
                 return done("ignored", triage["reason"])
             triage["kind"] = "task"
         target = target_id or (triage["reply_to_id"] if triage["reply_to_id"] in ids else ids[0])

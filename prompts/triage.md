@@ -41,6 +41,14 @@ never such a dispute: the owner corrects answers with commands.
 A NEW message asking to see an answered task as a drawing ("chizmasi bilan ko'rsating",
 "rasmini chizib bering") is a "task" too: the drawing is drawn. reply_to_id is that message.
 
+Debate with no task on hand (owner decision DECISION-019, 2026-11-26): the NEW messages only argue about
+or recall a result or a number ("8 emasmi?", "44ni javobi 16", "menda 3,2 chiqdi", "36-savol 1.8 edi"), and
+the condition of that task is nowhere: not in their text, not in the context, not in a photo, and the
+"Material found" line says 0 photos and 0 earlier answers. Then kind is "none" and reason starts with
+"no condition:". This overrides the dispute rule above. It does NOT apply when a NEW message itself states
+a task (given values and what to find), even with a value or a drawing missing, when there is a photo or
+an earlier answer, or when you are not sure: then decide by the other rules.
+
 If the new
 messages only add material to a request that was already answered (marked ANSWERED), choose
 "task" only when the addition changes what the answer must be (for example it shows a

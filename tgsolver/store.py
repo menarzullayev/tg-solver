@@ -247,6 +247,26 @@ class Store:
         asked = [int(i) for i in (row["batch_ids"] or "").split(",") if i.strip().isdigit()]
         return sorted({row["target_id"], *asked} - {None})
 
+    def upstream(self, chat, replied, is_image, depth=5):
+        """DECISION-019: the first photo or the first of our answers above a reply, at most `depth` messages up
+        (the direct reply is level 1). A member's text between the question and the task cut the chain: 105924 ->
+        "Shuni" -> our answer (fizika_masalayechim, 2026-11-24). A chain that already starts at a photo or at our
+        answer is left as it was. Returns the ids found, each chain at most one."""
+        found = []
+        for start in dict.fromkeys(i for i in replied if i):
+            at, seen = start, set()
+            for level in range(1, depth + 1):
+                if not at or at in seen:
+                    break
+                seen.add(at)
+                row = self.db.execute("SELECT media, reply_to FROM messages WHERE chat=? AND id=?", (chat, at)).fetchone()
+                if self.request_of(chat, at) or (row is not None and is_image(row["media"])):
+                    if level > 1 and at not in found:
+                        found.append(at)
+                    break
+                at = row["reply_to"] if row is not None else None
+        return found
+
     def thread_of(self, chat, replied):
         """Follow replies back through our answers: (ids of every request in the chain, how many of our
         answers it holds). "3-qatorda xato" under a correction that answered "2-qatorda xato" under the

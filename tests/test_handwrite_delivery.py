@@ -81,7 +81,7 @@ class SendAnswerTest(Base):
         text = "# T\n\n**Shart.** x.\n\n![chizma](tg://photo?id=f1)\n\n## Javob\n\n$1$"
         self.svc.send_answer("grp", text, reply_to=1, photos={1: self.drawing(1)})
         (rich,) = self.svc.tg.of("send_rich_message")
-        self.assertEqual(rich["photos"][-1], self.drawing(1))      # the drawing comes after the page
+        self.assertEqual(Path(rich["photos"][-1]), Path(self.drawing(1)).with_suffix(".jpg"))   # after the page; sent as JPEG
         self.assertEqual(len(rich["photos"]), 2)
 
     def test_pages_beyond_the_photo_limit_follow_as_a_carousel_replying_to_the_answer(self):
