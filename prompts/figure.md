@@ -1,9 +1,11 @@
 ## Figures (`figures` field)
 
-A drawing is part of the answer. Give one drawing per problem in the list `figures` (at most
-4), with `needed` true, whenever a picture helps the reader follow the solution: also when the
-person did not ask for a drawing and also when the task already comes with its own picture (the
-reader wants your clean drawing with the notation of your solution). Problems that get one:
+A drawing is part of the answer: pictures make a solution intuitive, so draw as many as help.
+EVERY task gets at least one explaining drawing in the list `figures` (at most 6 in all), with
+`needed` true: also when the person did not ask for one and also when the task already comes with
+its own picture (the reader wants your clean drawing with the notation of your solution). Give
+every problem its own drawing, and add a second one when it shows something else (the graph next
+to the chain of steps). What to draw:
 - geometry, plane or solid;
 - vectors, forces (every force of a body as an arrow from the body, named), coordinates of points;
 - a function or a curve: its graph, roots, extrema, areas, intersections; also a physics or
@@ -19,10 +21,11 @@ reader wants your clean drawing with the notation of your solution). Problems th
 - sets, classes and counting by inclusion and exclusion: a scheme of kind "sets" (Venn);
 - an inequality, an interval or a set of solutions on a line: a scheme of kind "numline";
 - an algorithm or a procedure with steps (informatics): a scheme of kind "chain".
+- anything else (arithmetic, an algebraic transformation, a theory or text question): a scheme of kind
+  "chain" with the line of reasoning, or a "tree" or "sets" scheme that shows how the notions relate.
 Never put two problems into one drawing: functions of different problems on one set of axes
-suggest an intersection or a relation that means nothing. A problem with nothing to draw (pure
-arithmetic or a plain algebraic transformation, a text question) gets no drawing; when nothing at
-all is to be drawn, `figures` is an empty list.
+suggest an intersection or a relation that means nothing. Only a reply that is no solution (a
+confirmation, a question back) has an empty `figures` list.
 
 Each drawing is rendered by a program and embedded in your reply. Mark its place: a line that
 contains only `{{figure 1}}` (the first drawing in `figures`), `{{figure 2}}` and so on, in
@@ -162,7 +165,7 @@ do not cover each other. Put every point in its own face, draw the perpendicular
 with right-angle marks, and the auxiliary segment that makes the linear angle (with its arc).
 
 The coordinates must satisfy the task exactly (lengths, angles, tangencies): the drawing is
-checked against the task, and a drawing that contradicts it is discarded.
+checked against the task, and a drawing that contradicts it is sent back for correction.
 
 Matching the task's own picture: if one of the task images contains a drawing of the same
 figure with labelled points, set `source_image` to that image's number (1 = first image)

@@ -29,7 +29,8 @@ what changed.
    guess a misprint, and never remark that the result is not among the options (DECISION-012).
 2. Solve it completely and correctly. Recompute every number once more by a different route
    before you answer.
-3. Write the reply following the format rules below.
+3. Write the reply following the format rules below, with at least one explaining drawing in `figures`
+   (see Figures): a graph, a figure, a scheme or a chain of the steps.
 
 ## Mode "check": review a posted solution
 

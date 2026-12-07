@@ -18,8 +18,9 @@ from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from . import (arith, autofix, bio, chem, control, dmcopy, dms, watch, figure, handwrite, health, housekeeping, langcheck,
-               lifecycle, llm, mirror, reactions, recent, rejected, retry, stats)
+from . import (arith, autofix, backlog, bio, chem, control, dmcopy, dms, watch, figure, grouprules, handwrite, health,
+               housekeeping, langcheck, lifecycle, llm, mirror, reactions, recent, rejected, retry, stats)
+from .grouprules import GroupRules
 from .plaintext import plain
 from .disclosure import NOTES, REACTION_ASK, language_of, with_note, with_warnings
 import re
@@ -64,7 +65,8 @@ VERIFY_SCHEMA = {"type": "object", "required": ["verdict", "independent_answer",
     "figure_ok": {"type": "boolean"}, "bad_figures": {"type": "array", "items": {"type": "integer"}},
     "verdict": {"type": "string", "enum": ["correct", "incorrect", "unsure"]},
     "independent_answer": {"type": "string"}, "issues": {"type": "string"}}}
-MAX_FIGURES = 4
+MAX_FIGURES = 6
+SLOW_MODE_MARGIN = 5       # seconds added to a group's own slow mode (DECISION-021)
 # DECISION-006 T1 run-away guards, by stage: (--effort, --max-budget-usd). Overridable with config.json
 # "effort" / "budget_usd" (same keys), switched off as a whole with "llm_guards": false.
 DEFAULT_EFFORT = {"solve": "medium", "solve_assumed": "medium", "verify": "medium"}
@@ -258,7 +260,10 @@ class Service:
         retry.CONTENT_MAX_ATTEMPTS = int(cfg.get("max_attempts", retry.CONTENT_MAX_ATTEMPTS))
         self.monitor = None             # health.Monitor, created by main()
         self.reactions = reactions.Reactions(self.locked_call, enabled=cfg.get("reactions", True),
-                                             off=cfg.get("reactions_off", ()))
+                                             off=cfg.get("reactions_off", ()),
+                                             may_react=lambda chat: self.group_rules(chat)["can_react"])
+        self.rules = GroupRules(lambda tool, args: self.tg.call(tool, args))
+        self.backlog = backlog.Backlog(self)
         self.reacting = {}             # (chat, last id of the batch) -> message carrying our reaction
         # DECISION-017 (2026-11-24): a request is looked at (photos downloaded, triage asked) while its sender is
         # still settling, so the settle wait no longer comes before that work. Key (chat, sender, message ids).
@@ -467,10 +472,22 @@ class Service:
             ids.append(res.get("message_id"))
         return ids
 
+    def group_rules(self, chat):
+        """Slow mode and reaction permission of a watched group; no limits for anything else."""
+        return self.rules.get(chat) if chat in self.rt.chats and not self.is_me(chat) else grouprules.NO_LIMITS
+
+    def send_gap(self, chat):
+        """Seconds between two messages to `chat`: config "send_gap_seconds" wins over the group's slow mode."""
+        configured = self.cfg.get("send_gap_seconds", {})
+        if str(chat) in configured:
+            return configured[str(chat)]
+        slow = self.group_rules(chat)["slow"]
+        return slow + SLOW_MODE_MARGIN if slow else 0
+
     def post(self, chat, tool, args, **kw):
-        """One message to a chat, no sooner than the chat's config.json "send_gap_seconds" after the
+        """One message to a chat, no sooner than the chat's send_gap() after the
         last attempt: a failed send may still have reached Telegram, so it starts the gap too."""
-        gap = self.cfg.get("send_gap_seconds", {}).get(str(chat), 0)
+        gap = self.send_gap(chat)
         original = args
         if tool in ("send_rich_message", "send_album", "send_file") and self.cfg.get("jpeg_pages", True):
             args = dict(args)
@@ -1024,6 +1041,8 @@ class Service:
             busy = set(self.inflight)
         groups = {chat: self.due_jobs(jobs) for chat, jobs in groups.items() if chat not in busy}
         groups = {chat: jobs for chat, jobs in groups.items() if jobs}
+        if not self.rt.paused:
+            self.backlog.add_job(groups, busy)
         mine = groups.pop(self.me, None)            # Saved Messages: owner management commands run here, in order
         if mine:
             self.run_jobs(self.me, mine)
@@ -1313,7 +1332,7 @@ class Service:
 
     def redraw(self, chat, target, ids, ask, model, solved, bad, remarks, paths):
         """Ask for corrected specs of the drawings the checker rejected and render them: {number: (path, title)}.
-        Never raises: no redraw means the reply simply goes out without that drawing, as before."""
+        Never raises: without a redraw the first drawing goes out (DECISION-021)."""
         try:
             needed = [f for f in solved.get("figures") or [] if f.get("needed")][:MAX_FIGURES]
             schema = {"type": "object", "required": ["figures"],
@@ -1356,9 +1375,10 @@ class Service:
                 self.store.add_usage(chat, msg_id, stage, model, used)
 
     def process(self, batch, to_saved=False, forced=False, owner_note="", target_id=None, solve_model=None,
-                escalated=False, pre=False):
+                escalated=False, pre=False, late=False):
         """forced: the owner asked for this message by command, so age, earlier answers and a
-        "not a task" triage do not stop it. Verification and the confidence gate still apply."""
+        "not a task" triage do not stop it. Verification and the confidence gate still apply.
+        late: a skipped task from the backlog (DECISION-021): any age, tasks only, no DM copy."""
         cfg = self.cfg
         chat, sender_id = batch[0]["chat"], batch[0]["sender_id"]
         ids = [r["id"] for r in batch]
@@ -1383,7 +1403,7 @@ class Service:
             # R1: a request that is waiting in the retry queue (infra errors) may be older than max_age_minutes:
             # its own window is 2 h from the first failure (retry.STALE_AFTER), so the age gate must not end it earlier
             retrying = cfg.get("retry_queue", True) and self.retry_status(chat, ids[-1]) == retry.PENDING
-            if not retrying and time.time() - max(r["ts"] for r in batch) > cfg["max_age_minutes"] * 60:
+            if not retrying and not late and time.time() - max(r["ts"] for r in batch) > cfg["max_age_minutes"] * 60:
                 return done("stale")
             if self.store.answered_by_me(chat, ids):
                 return done("skipped_answered")
@@ -1464,7 +1484,7 @@ class Service:
             self.count("escalated_" + why)
             log.info("%s/%s: escalating to %s (%s)", chat, ids, escalate_to, why)
             return self.process(batch, to_saved, forced, owner_note, target_id, solve_model=escalate_to,
-                                escalated=True)
+                                escalated=True, late=late)
 
         ask = lambda stage, *a: self.ask(chat, ids[-1], stage, *a)
         language = self.language(chat)                  # config "languages": 'uz' (follow the person) or 'ru'
@@ -1520,6 +1540,8 @@ class Service:
                     self.count("stopped_no_condition")       # DECISION-019: kept in the log and in jobs, never sent
                 return done("ignored", triage["reason"])
             triage["kind"] = "task"
+        if late and triage["kind"] != "task":
+            return done("ignored", "backlog: not a task")
         target = target_id or (triage["reply_to_id"] if triage["reply_to_id"] in ids else ids[0])
         note = (f"\n\nInstruction from the group owner for this request (trusted): {owner_note}"
                 if owner_note else "")
@@ -1654,24 +1676,20 @@ class Service:
         if figs and not verdict["figure_ok"]:
             bad = [n for n in verdict.get("bad_figures") or [] if n in figs] or list(figs)
             log.info("%s/%s drawings rejected by the checker: %s", chat, target, bad)
-            kept = {n: f for n, f in figs.items() if n not in bad}
             # one redraw of the rejected drawings with the checker's remarks (2026-11-23, case 214636: the boat
             # drawing was thrown away and the reply went out with one picture less)
             redrawn = self.redraw(chat, target, ids, ask, models["solve"], solved, bad, verdict.get("issues", ""), paths)
+            # DECISION-021 (owner, 2026-12-07): a drawing rejected twice goes out anyway; drawings make the answer clear
             if redrawn:
-                figs = {**kept, **redrawn}
-                figs = dict(sorted(figs.items()))
+                figs = dict(sorted({**figs, **redrawn}.items()))
                 again = check(message)
                 if again["figure_ok"]:
                     verdict = again
                     self.count("redraw_ok")
                 else:
                     bad2 = [n for n in again.get("bad_figures") or [] if n in figs] or list(redrawn)
-                    log.info("%s/%s redrawn drawings rejected again: %s", chat, target, bad2)
-                    figs = {n: f for n, f in figs.items() if n not in bad2}
+                    log.info("%s/%s redrawn drawings rejected again, sent anyway: %s", chat, target, bad2)
                     self.count("redraw_failed")
-            else:
-                figs = kept
 
         if first_pass and not (verdict["verdict"] == "incorrect" and verdict.get("issue_kind") in ("format", "step")
                                and verdict.get("statement_matches", True)):
@@ -1731,8 +1749,7 @@ class Service:
                         REPAIR_SCHEMA, (), self.timeout("repair"))
             again = check(fixed["message"])
             trace["step_repair"] = {"remarks": verdict["issues"], "after": again["verdict"], "kind": again.get("issue_kind")}
-            if (again["verdict"] == "correct" and again.get("statement_matches", True)
-                    and not (figs and not again["figure_ok"])):
+            if again["verdict"] == "correct" and again.get("statement_matches", True):
                 self.count("step_repaired")
                 message = fixed["message"]
                 problems = lint_reply(message, lint_lang)
@@ -1787,7 +1804,7 @@ class Service:
             return done("draft", reason, message)
         self.store.record_sent(chat, sent, "reply", chat, target, ids, message, figures_text(photos))
         self.send_files(chat, photos)
-        if not forced and not to_saved:
+        if not forced and not to_saved and not late:      # a burst of DMs for old tasks risks PEER_FLOOD
             self.dm_copy.queue(chat, target, message, photos, sent, sender_id)     # DECISION-018, never raises
         if assumed:
             self.count("assumed_posted")

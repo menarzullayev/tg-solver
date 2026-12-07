@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from tgsolver import handwrite, service
+from tgsolver import grouprules, handwrite, service
 
 
 def pytest_configure(config):
@@ -33,6 +33,13 @@ def _poll_every_chat(request, monkeypatch):
     if request.node.get_closest_marker("events"):
         return
     monkeypatch.setattr(service.Service, "events_on", lambda self: False)
+
+
+@pytest.fixture(autouse=True)
+def _no_group_rules(request, monkeypatch):
+    """The older fake Telegram servers know nothing of raw_call: groups have no limits except in test_group_rules."""
+    if request.node.path.name != "test_group_rules.py":
+        monkeypatch.setattr(grouprules.GroupRules, "get", lambda self, chat: grouprules.NO_LIMITS)
 
 
 # The guard tests read the repo's config.json as their base settings. The owner edits that file in the working tree

@@ -45,8 +45,9 @@ def parse(result):
 
 
 class Reactions:
-    def __init__(self, call, enabled=True, clock=time.time, off=()):
+    def __init__(self, call, enabled=True, clock=time.time, off=(), may_react=lambda chat: True):
         self.call, self.enabled, self.clock = call, enabled, clock
+        self.may_react = may_react   # False: the group forbids members to react (DECISION-021)
         self.off = {str(c).lower() for c in off}      # members may not react there, though the chat lists a reaction (2026-11-26)
         self.allowed = {}           # chat -> (read at, parsed setting or None)
         self.placed = {}            # (chat, message id) -> emoji on it now
@@ -76,7 +77,7 @@ class Reactions:
 
     def accept(self, chat, msg_id):
         """The request is being solved. Returns the emoji placed, or None."""
-        if not self.enabled or str(chat).lower() in self.off:
+        if not self.enabled or str(chat).lower() in self.off or not self.may_react(chat):
             return None
         emoji = pick(self.setting(chat), ACCEPTED)
         if emoji and self._send(chat, msg_id, emoji):

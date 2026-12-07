@@ -43,7 +43,11 @@ python -m unittest discover -s tests
 Messages, never to the group. Use it to test prompt or format changes.
 
 On first start the service records the current history as context and answers only messages
-that arrive afterwards. Messages older than `max_age_minutes` are never answered.
+that arrive afterwards. Messages older than `max_age_minutes` are not answered live.
+
+Tasks skipped that way that nobody answered can be solved later (DECISION-021): `python -m tgsolver.backlog`
+writes the queue of the last 7 days, the running service works it off one at a time behind the live requests,
+and `python -m tgsolver.backlog --report` shows what became of each.
 
 ## Solving an old message on command
 
@@ -100,7 +104,8 @@ These settings live in `~/.tg-solver/runtime.json`; `config.json` only seeds the
 | `settle_seconds` | Quiet time after a sender's last message before the batch is processed |
 | `keep_pages_hours`, `keep_media_hours` | How long rendered notebook pages and the photo cache stay on disk (24 h); older files are deleted hourly |
 | `reactions` | A task in a live group gets a reaction while it is solved (👀, ✍, 🤔 or 👍, the first the group allows) and 👍 (or 👌, 💯, 🔥) once the answer is posted; any other ending takes it off. Needs the fork's `get_available_reactions` tool |
-| `reactions_off` | Chats that get no reaction: their members may not react, whatever the chat's reaction list says |
+| `reactions_off` | Chats that get no reaction. The members' right to react is also read from each group once a day; this list overrides it |
+| `send_gap_seconds` | Seconds between two messages to a group. A group not listed gets its slow mode (read once a day) plus 5 s |
 | `dm_group_context_hours` | A question in a private chat also sees the same person's task answered in a group in the last N hours (24): the answer text and the task photo go into the prompts, and a new answer must not contradict it |
 | `events`, `full_sweep_seconds` | Read only the chats that had a new message (`wait_for_events` of the newer telegram-mcp); every chat is still read on start, after a server restart or event gap, after an error and every `full_sweep_seconds`. Without event tools on the server the service polls every chat every `poll_seconds` |
 | `models`, `timeouts` | Model alias and time limit per stage |

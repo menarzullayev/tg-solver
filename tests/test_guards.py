@@ -356,17 +356,18 @@ class RecheckLimitTest(GuardTest):
 
 class DrawingRequestTest(GuardTest):
     """Owner decision of 2026-11-09 (Milliy_Sertifikat_BMBA 1014645): a request to see an answered task
-    as a drawing is answered with the drawing; with no approved drawing it goes to Saved Messages."""
+    as a drawing is answered with the drawing; with no drawing at all it goes to Saved Messages. A drawing the checker
+    rejects twice is sent anyway (DECISION-021)."""
 
     def test_a_drawing_request_without_a_drawing_goes_to_saved(self):
         self.solve["drawing_only"] = True               # figures == []: nothing was drawn
         self.assertEqual(self.run_request(), ["me"])
 
-    def test_a_rejected_drawing_goes_to_saved(self):
+    def test_a_rejected_drawing_is_sent_anyway(self):
         self.solve.update(drawing_only=True, figures=[{"needed": True}])
         self.svc.draw = lambda *a, **k: {1: (Path("f1.png"), "chizma")}
         self.verify.update(figure_ok=False, bad_figures=[1])
-        self.assertEqual(self.run_request(), ["me"])
+        self.assertEqual(self.run_request(), [GROUP])
 
     def test_an_ordinary_answer_still_goes_out_without_a_drawing(self):
         self.solve["drawing_only"] = False
@@ -665,9 +666,11 @@ class RedrawTest(GuardTest):
         self.assertEqual(self.draws[-1][1][0]["title"], "better")
         self.assertEqual(self.verifies, 2)
 
-    def test_a_drawing_rejected_twice_is_dropped_and_the_answer_still_goes_out(self):
+    def test_a_drawing_rejected_twice_goes_out_with_the_answer(self):
         self.mode, self.second_ok = True, False
         self.solve.update(figures=[{"needed": True, "title": "t"}])
         self.assertEqual(self.run_request(), [GROUP])
         self.assertEqual(self.redraws, 1)                                # one redraw, never a loop
         self.assertEqual(self.verifies, 2)
+        photos = [p for tool, a in self.svc.tg.calls if tool == "send_rich_message" for p in a["photos"]]
+        self.assertIn("f1.png", photos)

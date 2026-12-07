@@ -49,7 +49,7 @@ Do this in order:
    probability, region count and interval end must be the one the solution derives, and the arrows
    must follow the real order of the calculation; a block with a wrong number is a bad figure.
    figure_ok does not affect the verdict:
-   a good solution with a bad drawing is still "correct", it is just posted without it.
+   a good solution with a bad drawing is still "correct"; the drawing is judged separately.
 
 verdict:
 - "correct": the task was read correctly, the final answer equals yours, you found no

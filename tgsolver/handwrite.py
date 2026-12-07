@@ -9,6 +9,7 @@ import contextlib
 import itertools
 import math
 import random
+import logging
 import re
 from pathlib import Path
 
@@ -88,10 +89,16 @@ _ready = False
 FALLBACKS = []          # formulas drawn as plain text because mathtext could not parse them
 
 
+def _no_bold_face(record):
+    """MV Boli and Segoe UI Symbol ship no bold face: matplotlib's warning about it says nothing new."""
+    return not record.getMessage().startswith("findfont: Failed to find font weight")
+
+
 def _setup():
     global _ready
     if _ready:
         return
+    logging.getLogger("matplotlib.font_manager").addFilter(_no_bold_face)
     hand_file, cyr_file, maths_file = fonts()
     for f in {hand_file, cyr_file, maths_file}:
         font_manager.fontManager.addfont(str(f))

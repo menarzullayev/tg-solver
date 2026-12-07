@@ -100,10 +100,12 @@ class OrderAndOverlapTest(WorkersBase):
         self.assertEqual(seen, [10, 20])
 
     def test_cycle_does_not_wait_when_asked_not_to(self):
+        gate = threading.Event()
+        self.svc.process = lambda batch, **kw: (gate.wait(10), self.probe(batch))
         self.add(10, chat="ga", sender=1)
-        started = time.time()
         self.svc.cycle(wait=False)
-        self.assertLess(time.time() - started, PAUSE * 0.8)
+        self.assertEqual(self.probe.runs, [])                              # returned while the job is still held
+        gate.set()
         self.svc.join()
         self.assertEqual(len(self.probe.runs), 1)
 
