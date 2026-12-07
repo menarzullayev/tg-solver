@@ -163,7 +163,7 @@ chart under it (`N max`, man-days).
 An answer is posted to the group only if the verifier agrees, the format fits a phone, and
 the solver's own confidence is at least `min_confidence`. Otherwise it becomes a draft.
 
-Needs `pip install -r requirements.txt`.
+Needs `uv sync --frozen` (Python 3.14); without uv, `uv export --frozen --no-dev` gives a requirements file.
 
 ## Phone format
 
