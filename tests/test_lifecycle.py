@@ -2,6 +2,7 @@
 import json
 import logging
 import os
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -85,12 +86,13 @@ def test_a_real_process_killed_hard_is_reported(tmp_path):
     """End to end: a child process that is terminated (as Stop-Process and a closing job do) leaves run.json."""
     code = ("import sys, time; sys.path.insert(0, {root!r}); from pathlib import Path; "
             "from tgsolver.lifecycle import Lifecycle; l = Lifecycle(Path({d!r})); l.begin(); l.install(); "
-            "print('up', flush=True); time.sleep(60)").format(root=str(ROOT), d=str(tmp_path))
+            "import os; print('up', os.getpid(), flush=True); time.sleep(60)").format(root=str(ROOT), d=str(tmp_path))
     p = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
-    assert p.stdout.readline().strip() == "up"
-    p.kill()
+    up, pid = p.stdout.readline().split()      # in a Windows venv python.exe is a launcher: p.pid is not the child
+    assert up == "up"
+    os.kill(int(pid), signal.SIGTERM)          # TerminateProcess on Windows
     p.wait(10)
-    assert json.loads((tmp_path / "run.json").read_text())["pid"] == p.pid
+    assert json.loads((tmp_path / "run.json").read_text())["pid"] == int(pid)
     life = Lifecycle(tmp_path, pid=os.getpid())
     line = life.report_previous() or ""
     assert "ended without stopping" in line
