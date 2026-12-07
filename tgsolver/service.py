@@ -1722,16 +1722,11 @@ class Service:
             # drawing was thrown away and the reply went out with one picture less)
             redrawn = self.redraw(chat, target, ids, ask, models["solve"], solved, bad, verdict.get("issues", ""), paths)
             # DECISION-021 (owner, 2026-12-07): a drawing rejected twice goes out anyway; drawings make the answer clear
+            # DECISION-024 (owner, 2026-12-08): no second full check of the reply; it would send the drawing anyway
             if redrawn:
                 figs = dict(sorted({**figs, **redrawn}.items()))
-                again = check(message)
-                if again["figure_ok"]:
-                    verdict = again
-                    self.count("redraw_ok")
-                else:
-                    bad2 = [n for n in again.get("bad_figures") or [] if n in figs] or list(redrawn)
-                    log.info("%s/%s redrawn drawings rejected again, sent anyway: %s", chat, target, bad2)
-                    self.count("redraw_failed")
+                log.info("%s/%s drawings redrawn, sent without a second check: %s", chat, target, list(redrawn))
+                self.count("redrawn")
 
         if first_pass and not (verdict["verdict"] == "incorrect" and verdict.get("issue_kind") in ("format", "step")
                                and verdict.get("statement_matches", True)):

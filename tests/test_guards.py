@@ -634,7 +634,8 @@ class CosmeticStatementTest(GuardTest):
 
 class RedrawTest(GuardTest):
     """2026-11-23, TVfizika_group 214636: a drawing the checker rejected was dropped and the reply went out with one
-    picture less. Now the rejected drawing is redrawn once with the checker's remarks and checked again."""
+    picture less. Now the rejected drawing is redrawn once with the checker's remarks and sent without a second
+    check (DECISION-024: the check cost a full Opus verify and DECISION-021 sends the drawing anyway)."""
 
     def setUp(self):
         super().setUp()
@@ -656,7 +657,7 @@ class RedrawTest(GuardTest):
             return dict(self.verify, figure_ok=ok, bad_figures=[] if ok else [1], issues="vectors missing")
         return super().fake_run(model, system, user, schema, images, timeout, **kw)
 
-    def test_a_rejected_drawing_is_redrawn_and_kept_when_the_second_look_passes(self):
+    def test_a_rejected_drawing_is_redrawn_with_the_remarks(self):
         self.mode, self.second_ok = True, True
         self.solve.update(figures=[{"needed": True, "title": "t"}])
         self.assertEqual(self.run_request(), [GROUP])
@@ -664,13 +665,13 @@ class RedrawTest(GuardTest):
         self.assertIn("vectors missing", self.redraw_user)
         self.assertEqual([f for f, _ in self.draws], [1, 1])            # the redraw keeps the number
         self.assertEqual(self.draws[-1][1][0]["title"], "better")
-        self.assertEqual(self.verifies, 2)
 
-    def test_a_drawing_rejected_twice_goes_out_with_the_answer(self):
+    def test_the_redrawn_drawing_goes_out_without_a_second_check(self):
         self.mode, self.second_ok = True, False
         self.solve.update(figures=[{"needed": True, "title": "t"}])
         self.assertEqual(self.run_request(), [GROUP])
         self.assertEqual(self.redraws, 1)                                # one redraw, never a loop
-        self.assertEqual(self.verifies, 2)
+        self.assertEqual(self.verifies, 1)                               # DECISION-024: no second verify
+        self.assertEqual(self.svc.counters.get("redrawn"), 1)
         photos = [p for tool, a in self.svc.tg.calls if tool == "send_rich_message" for p in a["photos"]]
         self.assertIn("f1.png", photos)
