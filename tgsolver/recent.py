@@ -10,6 +10,8 @@ import re
 from . import handwrite
 
 HASHTAG = "#yechimlar"
+# rich Markdown turns a line-leading "#word" into a Heading1 (2026-12-08 review); the escaped form stays a hashtag
+RICH_HASHTAG = "\\" + HASHTAG
 TITLE = "📚 Shu guruhda yaqinda yechilgan masalalar"
 SUMMARY = "📚 Yaqinda yechilgan masalalar"     # a collapsed section title holds at most 32 characters
 ANSWER_HEADS = ("javob", "жавоб", "ответ")
@@ -118,7 +120,7 @@ def lines(cfg, chat, items):
 def rich_block(cfg, chat, items):
     """A collapsed section for a rich answer, placed before the AI note."""
     body = "\n".join(lines(cfg, chat, items)) if items else "Shu guruhdagi barcha yechimlar:"
-    return f"<details>\n<summary>{SUMMARY}</summary>\n\n{body}\n\n{HASHTAG}\n\n</details>"
+    return f"<details>\n<summary>{SUMMARY}</summary>\n\n{body}\n\n{RICH_HASHTAG}\n\n</details>"
 
 
 def caption_block(cfg, chat, items):

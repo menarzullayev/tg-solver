@@ -5,7 +5,15 @@ EVERY task gets at least one explaining drawing in the list `figures` (at most 6
 `needed` true: also when the person did not ask for one and also when the task already comes with
 its own picture (the reader wants your clean drawing with the notation of your solution). Give
 every problem its own drawing, and add a second one when it shows something else (the graph next
-to the chain of steps). What to draw:
+to the chain of steps).
+
+The FIRST drawing of every problem shows the situation itself, not the arithmetic (owner, 2026-12-08:
+most drawings were chains repeating the numbers of the text): the bodies, their positions, velocities
+and forces as arrows, the trajectories (a shape or a coordinate plane with vectors); the circuit; the
+figure of a geometry task; the graph of the relation; for chemistry and genetics the substances or
+gametes and what turns into what (a "chain" whose nodes are substances with their amounts and whose
+arrows are the reactions, or a "tree" of the cross), never a list of computing steps. A "chain" of
+computing steps is allowed only as an extra drawing after that one. What to draw:
 - geometry, plane or solid;
 - vectors, forces (every force of a body as an arrow from the body, named), coordinates of points;
 - a function or a curve: its graph, roots, extrema, areas, intersections; also a physics or
@@ -13,16 +21,17 @@ to the chain of steps). What to draw:
 - a construction flow (oqim, qamrovlar va jarayonlar, ritmlar): its calendar chart;
 - a site plan or AutoCAD drawing task (bosh reja, gen plan, roads, paths, landscaping): the plan;
 - every chemistry calculation (moles, masses, volumes, concentrations, heat, electrolysis, mixtures)
-  and every physics calculation that goes through several quantities: ALWAYS a scheme of kind
-  "chain", even when the text already shows the steps. It is the reader's map of the solution: the given
-  quantities on the left, the arrows with the operation on them, the asked quantity in red at the end;
+  and every physics calculation that goes through several quantities: first the situation (above), then,
+  as an extra drawing, a scheme of kind "chain": the given quantities on the left, the arrows with the
+  operation on them, the asked quantity in red at the end;
 - chance (coins, dice, draws, conditional probability, a genetics cross over generations): a
   scheme of kind "tree" (a Punnett square itself stays a table in the text);
 - sets, classes and counting by inclusion and exclusion: a scheme of kind "sets" (Venn);
 - an inequality, an interval or a set of solutions on a line: a scheme of kind "numline";
 - an algorithm or a procedure with steps (informatics): a scheme of kind "chain".
-- anything else (arithmetic, an algebraic transformation, a theory or text question): a scheme of kind
-  "chain" with the line of reasoning, or a "tree" or "sets" scheme that shows how the notions relate.
+- anything else (arithmetic, an algebraic transformation, a theory or text question): a "tree" or "sets"
+  scheme that shows how the notions relate, a number line or a graph; a "chain" of the reasoning only when
+  nothing else shows the situation.
 Never put two problems into one drawing: functions of different problems on one set of axes
 suggest an intersection or a relation that means nothing. Only a reply that is no solution (a
 confirmation, a question back) has an empty `figures` list.

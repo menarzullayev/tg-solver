@@ -131,6 +131,9 @@ class SendTest(unittest.TestCase):
         self.assertLess(text.index("#yechimlar"), text.index(NOTES["uz"]))   # DECISION-021
         self.assertNotIn("yechilgan masalalar", text)
         self.assertNotIn("t.me/", text)
+        # a line-leading "#word" becomes a big heading in rich Markdown (2026-12-08 review): it must be escaped
+        self.assertIn(recent.RICH_HASHTAG, text)
+        self.assertFalse([l for l in text.split(chr(10)) if l.startswith(recent.HASHTAG)])
 
     def test_a_rich_answer_closes_with_the_reaction_ask_after_the_note(self):
         self.svc.cfg["pages_only"] = []

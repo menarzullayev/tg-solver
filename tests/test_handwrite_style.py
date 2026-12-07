@@ -86,6 +86,22 @@ class PrepareTest(unittest.TestCase):
         self.assertIn("\n**1. Qadam.** Yechamiz.", out)
         self.assertNotIn("> **1.", out)
 
+    def test_every_problem_statement_is_quoted(self):
+        # fizika_masalayechim 108057 (2026-12-08): 52 was grey, the statements of 53-55 plain
+        out = hw.quote_statement("# T\n\n## 52-masala\n\n**Shart.** Birinchi.\n\nYechamiz: $a=1$.\n\n"
+                                 "## 53-masala\n\n**Shart.** Ikkinchi.\n\nYechamiz: $b=2$.\n")
+        self.assertIn("> **Shart.** Birinchi.", out)
+        self.assertIn("> **Shart.** Ikkinchi.", out)
+        self.assertNotIn("> Yechamiz", out)                         # NEGATIVE: the solutions stay plain
+
+    def test_the_answer_frame_holds_a_table(self):
+        # TVfizika_group 218529 (2026-12-08): the red frame's right edge cut through the table
+        with tempfile.TemporaryDirectory() as d:
+            w = hw.Writer(Path(d) / "t", seed=1)
+            w.last_right = 0.0
+            w.table([["Rezistor", "U, V", "I, A"], ["manba 1 Ω", "7,89", "7,89"]], hw.RED)
+            self.assertGreater(w.last_right, hw.LEFT + hw.CELL + 30)
+
     def test_the_first_solution_paragraph_is_not_quoted_when_the_steps_have_no_marker(self):
         # oliy_matematika_tv 2746453: "Maxrajni ko'paytuvchilarga ajratamiz" came after the Shart and was set in grey
         out = hw.quote_statement("# T\n\n## 1-masala\n\n**Shart.** Qator yig'indisini toping: $S=1$.\n\n"

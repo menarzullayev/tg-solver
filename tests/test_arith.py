@@ -100,5 +100,20 @@ class DegreesAndRadians(unittest.TestCase):
         self.assertNotEqual(arith.check(r"$$\frac{\pi}{9} = 20$$"), [])
 
 
+class UnitDefinitions(unittest.TestCase):
+    """"1 MeV = 1,6·10^-13" with the J outside the formula went out as a calc warning on a right answer
+    (fizika_masalayechim 108057, 2026-12-08)."""
+
+    def test_a_unit_definition_is_not_judged(self):
+        for s in (r"($1\ \text{MeV}=1{,}6\cdot10^{-13}$ J)", r"$$1\ \text{eV}=1{,}6\cdot10^{-19}$$",
+                  r"$$1{,}6\cdot10^{-13}=1\ \text{MeV}$$"):
+            self.assertEqual(arith.check(s), [], s)
+
+    def test_a_wrong_equality_with_a_unit_is_still_caught(self):
+        # NEGATIVE: only "1 unit = ..." is skipped; a computed value with a unit is still checked
+        self.assertNotEqual(arith.check(r"$$\frac{20}{10}=3\ \text{s}$$"), [])
+        self.assertNotEqual(arith.check(r"$$E=2\cdot3=7\ \text{J}$$"), [])
+
+
 if __name__ == "__main__":
     unittest.main()

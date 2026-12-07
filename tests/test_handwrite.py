@@ -351,10 +351,11 @@ class AnswerBoxTest(unittest.TestCase):
                 for page in writer.finished]
 
     def split_filler(self):
-        """The amount of text that makes a three-line answer run over the first page break."""
+        """The amount of text that makes a six-line answer run over the first page break (a heading keeps
+        9 cells with it since 2026-12-08, so a three-line answer now always moves with its heading)."""
         for filler in range(5, 80):
             w = hw.Writer(self.dir / f"probe{filler}", seed=1)
-            w.write(self.text(filler, 3))
+            w.write(self.text(filler, 6))
             if w.answer_split:
                 return filler
         self.fail("no text length splits the answer")
@@ -362,10 +363,10 @@ class AnswerBoxTest(unittest.TestCase):
     def test_a_split_answer_is_moved_whole_to_the_next_page(self):
         filler = self.split_filler()
         again = hw.Writer(self.dir / "again", seed=1, answer_on_new_page=True)
-        again.write(self.text(filler, 3))
+        again.write(self.text(filler, 6))
         self.assertFalse(again.answer_split)
         self.assertEqual(sum(self.red_boxes(again)), 1)                  # one box, on one page
-        pages = hw.render(self.text(filler, 3), self.dir / "out", seed=1)
+        pages = hw.render(self.text(filler, 6), self.dir / "out", seed=1)
         self.assertEqual(sorted(p.name for p in self.dir.glob("out_*.png")), sorted(p.name for p in pages))
 
     def test_an_answer_longer_than_a_page_keeps_its_box_on_every_page(self):

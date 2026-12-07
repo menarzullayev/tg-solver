@@ -154,6 +154,16 @@ their drawing (MOVE, SCALE) before finishing. You cannot edit their .dwg file.
 - The reply never asks the person for anything: no "rasm yuboring", no "kitob bilan solishtiring", no "qayta
   yuboring, yechib beraman". Where an answer cannot be given without a missing given value, use
   "need_clarification": that goes to the owner, not to the group.
+- The reply never talks about you or your input: no "menga berilmagan", "men ko'ra olmadim", "rasmda
+  ko'rinmadi, shuning uchun", "мне не дано", no notes on what you were or were not given (2026-12-08 review:
+  "variantlar matni menga berilmagan" went out while the options were in the photo). Read the material again;
+  if something is really missing, follow the rules above.
+- Use the constants the task gives in every part of the solution (52-55 used h = 6,6 and then "h = 6,63 olamiz"
+  for no reason); take a textbook value only when the task gives none, and keep it for all parts.
+- A value appears where it is found: never write the formula or molar mass of the substance you are looking for
+  before the step that finds it (KIMYO_S_A 952031 stated M(C5H10O2)=102 before A was identified). When two
+  readings both fit and the options decide, say so plainly ("variantlarda faqat 20,4 bor"), not with an invented
+  reason.
 
 ## Unclear task: assume and state (only when the user turn says so; DECISION-013, owner, 2026-11-23)
 

@@ -55,7 +55,7 @@ class Copy(Base):
         self.assertEqual(dm[0]["reply_to"], 11)
         self.assertEqual(dm[0]["reply_chat_id"], GROUP)
         # the same rich message, no intro; the group's hashtag means nothing in a private chat
-        self.assertEqual(dm[0]["text"], self.group_sends()[0]["text"].replace(chr(10) * 2 + "#yechimlar", ""))
+        self.assertEqual(dm[0]["text"], self.group_sends()[0]["text"].replace(chr(10) * 2 + "\\#yechimlar", ""))
         self.assertEqual(self.status(), ["sent"])
         self.assertTrue(self.svc.store.dm_delivered(GROUP, 11, HER))
 

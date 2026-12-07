@@ -85,5 +85,21 @@ class BallTest(unittest.TestCase):
         self.assertIn("sphere", figure.FIGURE_SCHEMA["properties"]["circles"]["items"]["required"])
 
 
+class SituationFirstTest(unittest.TestCase):
+    """Owner, 2026-12-08: the first drawing shows the situation; a chain of steps only comes on top of it."""
+
+    def test_the_prompt_asks_for_the_situation_first(self):
+        text = (Path(figure.__file__).resolve().parent.parent / "prompts" / "figure.md").read_text(encoding="utf-8")
+        self.assertIn("The FIRST drawing of every problem shows the situation itself", text)
+        self.assertNotIn("ALWAYS a scheme of kind", text)
+
+    def test_a_chain_only_answer_is_counted(self):
+        from tgsolver.service import chain_only
+        self.assertTrue(chain_only({"needed": True, "scheme": {"kind": "chain", "rows": []}}))
+        # NEGATIVE: a tree, a shape or a graph is a situation drawing
+        self.assertFalse(chain_only({"needed": True, "scheme": {"kind": "tree"}}))
+        self.assertFalse(chain_only({"needed": True, "scheme": {"kind": ""}, "segments": [{"a": "A", "b": "B"}]}))
+
+
 if __name__ == "__main__":
     unittest.main()

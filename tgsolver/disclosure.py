@@ -72,6 +72,21 @@ def split_note(text):
     return text, lang
 
 
+def plain_math(x):
+    """A checker finding as readers see math, without LaTeX: "1\\ \\text{MeV} = 1{,}6\\cdot10^{-13}: 1 ≠ 1.6e-13"
+    went out raw in a group warning (fizika_masalayechim 108057, 2026-12-08)."""
+    s = str(x)
+    s = re.sub(r"\\frac\{([^{}]*)\}\{([^{}]*)\}", r"(\1)/(\2)", s)
+    s = re.sub(r"\\(?:text|mathrm|operatorname)\{([^{}]*)\}", r"\1", s)
+    s = re.sub(r"\\(?:cdot|times)", "·", s).replace("{,}", ",").replace("\\%", "%")
+    s = re.sub(r"\\sqrt", "√", s)
+    s = re.sub(r"\\[ ,;:!]|~", " ", s)
+    s = re.sub(r"\\[A-Za-z]+", "", s)
+    s = re.sub(r"(\d(?:\.\d+)?)e([-+]?)0*(\d+)", lambda m: f"{m.group(1)}·10^{m.group(2).replace('+', '')}{m.group(3)}", s)
+    s = re.sub(r"[_{}\\]", "", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
 def with_warnings(text, kinds, details=None):
     """The reply with one warning quote per gate that let it through ("reading", "chem"), before the AI note.
     `details` ({kind: [what the gate could not confirm]}) names the first two (owner's choice of 2026-11-20)."""
@@ -85,7 +100,7 @@ def with_warnings(text, kinds, details=None):
                 text = text.rstrip() + "\n\n> ⚠️ " + note
             continue
         warning = WARNINGS[kind][lang]
-        found = [re.sub(r"[_{}]", "", str(x)) for x in (details or {}).get(kind) or []][:2]
+        found = [plain_math(x) for x in (details or {}).get(kind) or []][:2]
         if found and ". " in warning:
             head, _, tail = warning.partition(". ")
             warning = f"{head}: {'; '.join(found)}. {tail}"

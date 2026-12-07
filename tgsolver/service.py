@@ -19,7 +19,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from . import (arith, autofix, backlog, bio, chem, control, dmcopy, dms, watch, figure, grouprules, handwrite, health,
-               housekeeping, langcheck, lifecycle, llm, mirror, reactions, recent, rejected, retry, stats)
+               housekeeping, langcheck, lifecycle, llm, mirror, reactions, recent, rejected, retry, stats, survival)
 from .grouprules import GroupRules
 from .plaintext import plain
 from .disclosure import NOTES, REACTION_ASK, language_of, with_note, with_warnings
@@ -109,6 +109,11 @@ class UnrenderedPages(Exception):
 class PreDone(Exception):
     """Ends a pre-triage run (process(pre=True)): it stops after the triage call, or at any early ending, and
     writes nothing a real job writes (no job file, no store.finish, no reaction, no counters)."""
+
+
+def chain_only(spec):
+    """True for a drawing that is a chain of steps (a scheme spec fills `scheme` and nothing else)."""
+    return (spec.get("scheme") or {}).get("kind") == "chain"
 
 
 def is_small_talk(text, media=None):
@@ -371,6 +376,11 @@ class Service:
                 out[n] = (path, spec.get("title", ""))
             except Exception as e:  # a bad drawing must never block the answer
                 log.warning("%s/%s figure %s skipped: %s", chat, target, n, e)
+        drawn = [s for s in specs or [] if s.get("needed")][:MAX_FIGURES]
+        if first == 1 and out and all(chain_only(s) for s in drawn):
+            # owner, 2026-12-08: the first drawing shows the situation, a chain of steps only comes on top of it
+            self.count("figures_chain_only")
+            log.warning("%s/%s: every drawing is a chain of steps, none shows the situation", chat, target)
         return out
 
     # ---------- Telegram ----------
@@ -585,7 +595,7 @@ class Service:
             block = recent.rich_block(self.cfg, chat, ids)
             text, shown = recent.with_block(text, block), recent.with_block(shown, block)
         elif group:
-            text, shown = recent.with_block(text, recent.HASHTAG), recent.with_block(shown, recent.HASHTAG)
+            text, shown = recent.with_block(text, recent.RICH_HASHTAG), recent.with_block(shown, recent.RICH_HASHTAG)
         if not self.is_me(chat) and self.cfg.get("reaction_ask", False) and NOTES[language_of(text)] in text:
             # DECISION-010: a rich answer closes with the invitation too (after the AI note, so the note is
             # still the last quote that short_answer and with_block look for; not in drafts)
@@ -1027,6 +1037,10 @@ class Service:
             self.stale_summary()
         except Exception as e:                 # a notice must never stop the loop
             log.warning("stale summary not sent: %s", e)
+        try:
+            self.check_survival()
+        except Exception as e:                 # a check must never stop the loop
+            log.warning("survival check failed: %s", e)
         groups = collections.defaultdict(list)
         for r in self.store.commands():
             groups[r["chat"]].append(([r], lambda r=r: self.command(r)))
@@ -1252,6 +1266,32 @@ class Service:
                     cmd["chat"], cmd["id"], "NOT deleted" if failed else "deleted", str(res)[:160])
         except McpError as e:
             log.warning("%s/%s command message not deleted: %s", cmd["chat"], cmd["id"], e)
+
+    def check_survival(self, now=None):
+        """Owner, 2026-12-08: is each answer in a "survival_check" chat still there 10 minutes later? A removed one
+        is reported in Saved Messages; a second removal in a row turns that chat to drafts only."""
+        chats = [c for c in self.cfg.get("survival_check", []) if c in self.rt.chats]
+        for chat, msg_id in survival.due(self.store.db, chats, now):
+            try:
+                res = self.tg.call("get_messages", {"chat_id": chat, "message_ids": [msg_id]})
+            except Exception as e:             # unknown is not "removed": look again at the next poll
+                log.warning("%s/%s: survival not checked: %s", chat, msg_id, e)
+                continue
+            alive = not survival.gone(res, msg_id)
+            twice = survival.record(self.store.db, chat, msg_id, alive, now)
+            log.info("%s/%s: answer %s after 10 min", chat, msg_id, "still there" if alive else "REMOVED")
+            if alive:
+                continue
+            self.count("answers_removed")
+            note = f"**tg-solver: javob guruhdan o'chirildi**\n\n{chat}, xabar {msg_id} (10 daqiqa ichida)."
+            if twice:
+                self.rt.chats[chat]["live"] = False
+                self.rt.save()
+                note += f"\n\nKetma-ket 2-marta: {chat} faqat qoralama rejimiga o'tkazildi. Qaytarish: `.live on {chat}`"
+            try:
+                self.send(self.me, note)
+            except Exception as e:
+                log.warning("removal of %s/%s not reported: %s", chat, msg_id, e)
 
     def report_failure(self, key, error):
         """Tell the owner in Saved Messages that a request was given up on."""

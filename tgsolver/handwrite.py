@@ -60,7 +60,7 @@ SPREAD_TALL = 1.45                           # page height / A4: two pages side 
 MARKS_PER_SPREAD = 8                         # hand-drawn marks (not the answer frame) on one open notebook
 SHOW_DATE = True                             # the date at the top right; the owner dropped it on 2026-11-20 (config "page_date")
 FOOTER_NOTE = ""                             # one line beside the signature (DECISION-010); set per render
-RESULT, FORMULA, WARNING = "#7fc96e", "#d9731a", "#1f5fa8"     # marker, wavy underline, warning ink
+RESULT, FORMULA, WARNING = "#7fc96e", "#d9731a", "#1f5fa8"     # marker, underline, warning ink
 PALETTES = {
     "grid": dict(bg="#fdfcf6", ink="#1d3f8f", red="#c62828", mark="#c8f0b4", quote="#5f6b7a", sig="#66707d",
                  grid="#a9c8e8", margin="#e57373"),
@@ -393,11 +393,11 @@ def pen_marker(ax, x, y, w, h, colour, rnd):
     ax.add_patch(plt.Rectangle((x + w * 0.05, y + h * 0.22), w * 0.9, h * 0.5, color=colour, alpha=0.16, zorder=2, lw=0))
 
 
-def pen_wave(ax, x0, x1, y, colour, rnd):
-    xs = [x0 + i * 0.4 for i in range(int((x1 - x0) / 0.4) + 1)]
-    phase = rnd.uniform(0, 6.28)
-    ax.plot(xs, [y + 0.5 * math.sin(2 * math.pi * (x - x0) / 3.4 + phase) + rnd.uniform(-0.06, 0.06) for x in xs],
-            color=colour, lw=1.25, zorder=3.2, solid_capstyle="round")
+def pen_underline(ax, x0, x1, y, colour, rnd):
+    """A straight felt-pen underline in two passes (owner, 2026-12-08: the wavy line looked like a spelling error)."""
+    rise = rnd.uniform(-0.15, 0.15)
+    pen_line(ax, [(x0, y), ((x0 + x1) / 2, y + rise / 2), (x1, y + rise)], colour, 1.6, rnd, amp=0.06)
+    pen_line(ax, [(x0 + 0.4, y + 0.12), (x1 - 0.3, y + rise + 0.1)], colour, 0.9, rnd, amp=0.08, alpha=0.6)
 
 
 _deco_ids = itertools.count(1)
@@ -438,7 +438,7 @@ class Text:
         if self.deco == "result":
             pen_marker(ax, x - 0.8, cy - 0.42 * self.h, self.w + 1.6 + SPACE * 0.6, 0.84 * self.h, MARK, rnd)
         elif self.deco == "formula":
-            pen_wave(ax, x - 0.3, x + self.w + 0.3 + SPACE * 0.4, cy + 0.54 * self.h, FORMULA, rnd)
+            pen_underline(ax, x - 0.3, x + self.w + 0.3 + SPACE * 0.4, cy + 0.54 * self.h, FORMULA, rnd)
         elif self.deco == "warning":
             seen = page.__dict__.setdefault("_warned", set())
             if round(cy) not in seen:                          # one bar and one "!" per line, however many words
@@ -550,7 +550,7 @@ def strip_tags(text):
 
 def inline_boxes(page, text, size, colour=None):
     """Words and inline formulas of a paragraph, each a box to be wrapped. ==result== is drawn over a green
-    marker, ++formula++ under a wavy line, !!warning!! in blue with a bar in the margin (hand-drawn styles)."""
+    marker, ++formula++ underlined, !!warning!! in blue with a bar in the margin (hand-drawn styles)."""
     colour = INK if colour is None else colour
     if TAGS.search(text):
         out, pos = [], 0
@@ -796,6 +796,8 @@ class Writer:
             ax.plot([x, x], [y0, y0 + rowh * len(cells)], color=colour, lw=0.9, zorder=3)
             x += colw[j] if j < n else 0
         self.y = y0 + rowh * len(cells) + CELL / 2
+        # the answer frame must hold the table (TVfizika_group 218529, 2026-12-08: its edge cut the I column)
+        self.last_right = max(getattr(self, "last_right", 0.0), x0 + total)
 
     def image(self, n):
         path = self.figures.get(n)
@@ -820,6 +822,7 @@ class Writer:
         x0 = LEFT + CELL
         self.page.ax.imshow(img, extent=(x0, x0 + w, self.y + h, self.y), zorder=2)
         self.y += math.ceil((h + 2) / CELL) * CELL
+        self.last_right = max(getattr(self, "last_right", 0.0), x0 + w)
 
     def write(self, markdown):
         self.title = next((p for k, p in blocks(markdown) if k == "head1"), "")
@@ -841,7 +844,9 @@ class Writer:
                 if answer and self.answer_on_new_page and self.y > TOP + 2 * CELL:
                     self.new_page()                 # the second pass: the answer starts a page of its own
                 boxes = inline_boxes(self.page, payload, size)
-                self.room(3 * CELL)
+                # a heading keeps its first lines with it: 3 cells left "4. Umumiy qarshilik va tok" alone at the
+                # foot of a page (TVfizika_group 218529, 2026-12-08)
+                self.room((3 if kind == "head3" else 9) * CELL)
                 top = self.y
                 self.line(boxes)
                 if kind != "head3":
@@ -931,7 +936,8 @@ def quote_statement(markdown):
             lines.append(ln)
         else:
             lines.append("> " + re.sub(r"^\s*[-*]\s+", "• ", ln))
-    return markdown[:m.start()] + "\n".join(lines) + rest
+    # every problem's statement, not only the first one (fizika_masalayechim 108057, 2026-12-08: 52 grey, 53-55 plain)
+    return markdown[:m.start()] + "\n".join(lines) + quote_statement(rest)
 
 
 def ensure_marks(markdown, limit=6):

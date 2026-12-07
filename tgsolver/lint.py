@@ -205,9 +205,20 @@ def place_figure(text: str, has_figure: bool, caption: str = "") -> str:
     return place_figures(text, {1: caption} if has_figure else {})
 
 
+SELF_TALK = re.compile(
+    r"\b(?:menga|men|meni|mne|мне|я|меня)\b[^.\n]{0,40}?"
+    r"(?:berilmagan|ko.rinmadi|ko.rsatilmagan|yuborilmagan|olmadim|bilmayman|aniqlay\s+olmadim"
+    r"|не\s+дан\w*|не\s+ви[дж]\w*|не\s+смог\w*|не\s+был\w*\s+дан\w*)", re.I)
+
+
 def lint_reply(text: str, language: str = "uz") -> list:
     """lint() plus what every reply must have: the task stated in full near the top, in the group's language."""
     problems = lint(text)
+    talk = SELF_TALK.search(text)
+    if talk:
+        # 2026-12-08 review: "variantlar matni menga berilmagan" went out while the options were in the photo
+        problems.append(f"the reply talks about you or your input (\"{talk.group(0)[:60]}\"): remove it, "
+                        "read the material again and state only the solution")
     if not any(b.strip().startswith(STATEMENT[language]) for b in blocks_of(text)[:4]):
         problems.append(f"no {STATEMENT[language][0]}.** section near the top: state the complete task, every given value")
     return problems

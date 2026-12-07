@@ -179,6 +179,8 @@ def check(message):
                     continue
                 if unit(left) and unit(right) and unit(left) != unit(right):
                     continue
+                if _unit_definition(left, right) or _unit_definition(right, left):
+                    continue
                 pct = [bool(PERCENT.search(s)) for s in (left, right)]
                 # a percent sign on one side only is either a label ("20+2=22\%") or a conversion
                 # ("80:160=50\%"): the equality stands if either reading holds
@@ -190,6 +192,12 @@ def check(message):
                     continue
                 problems.append(verdicts[0])
     return problems
+
+
+def _unit_definition(side, other):
+    """True for "1 unit = number" with the other unit outside the formula: "$1\\ \\text{MeV}=1{,}6\\cdot10^{-13}$ J"
+    is a conversion, not an equality of numbers (false alarm shown in fizika_masalayechim 108057, 2026-12-08)."""
+    return bool(unit(side)) and not unit(other) and value(side) == 1.0
 
 
 DEGREE = {"°", "circ"}                    # unit() drops the backslash of \circ

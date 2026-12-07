@@ -38,6 +38,13 @@ class WarningDetailTest(unittest.TestCase):
         self.assertIn("tasdiqlay olmadi: M(Ba(NO3)2)=137, aslida 261.3; b. Xato topsangiz", out)
         self.assertNotIn("; c", out)
 
+    def test_a_calc_finding_reaches_the_group_without_latex(self):
+        # fizika_masalayechim 108057 (2026-12-08): "1\ \textMeV = 1,6\cdot10^-13: 1 ≠ 1.6e-13" went out raw
+        out = disclosure.with_warnings("# T\n", ["calc"], {"calc": [r"\frac{20}{10} = 3\ \text{s}: 2 ≠ 3",
+                                                                   r"E = 2{,}5\cdot10^{3}: 2500 ≠ 1.6e-13"]})
+        self.assertIn("(20)/(10) = 3 s: 2 ≠ 3; E = 2,5·10^3: 2500 ≠ 1.6·10^-13.", out)
+        self.assertNotIn("\\", out)
+
     def test_without_details_the_warning_is_as_before(self):
         self.assertEqual(disclosure.with_warnings("# T\n", ["chem"]), disclosure.with_warnings("# T\n", ["chem"], {"chem": []}))
         self.assertIn(disclosure.WARNINGS["chem"]["uz"], disclosure.with_warnings("# T\n", ["chem"], {"calc": ["x"]}))
