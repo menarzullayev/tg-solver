@@ -27,3 +27,37 @@ DECISION-021), so the cases are older answers.
 4. Otherwise Opus stays. Failed calls are retried once and reported; a case that fails twice counts as a miss.
 
 Limits: synthetic errors; n = 8 per kind; no drawings in the cases (drawing checks are not measured).
+
+## Item 1: result (2026-12-08 04:40-04:50)
+Sonnet, 40 calls, $0.87 (`~/.tg-solver/eval-verify-sonnet-1208/`): final 8/8, step 8/8, consistent 7/8,
+statement 6/8 caught; false alarms on controls 3/8. Opus on Sonnet's 6 wrong cases, 6 calls, $0.29
+(`~/.tg-solver/eval-verify-opus-1208/`):
+
+| Case | Kind | Sonnet | Opus |
+|---|---|---|---|
+| TVfizika_group_216087 | statement | missed | missed |
+| TVfizika_group_216089 | statement | missed | missed |
+| Ozodbek_ximik11_156243 | consistent | missed | missed |
+| kimyodan_masalalar_guruh_2642723 | control | false alarm | correct |
+| Ozodbek_ximik11_157508 | control | false alarm | false alarm |
+| Ozodbek_ximik11_157505 | control | false alarm (unsure) | false alarm (unsure) |
+
+Against the fixed rule: misses 3 > 2 (fails); misses caught by Opus 0 <= 1 (holds); false alarms 3 > 1 (fails).
+**Verdict: Opus stays as the verifier.** Seen but not part of the rule: Opus missed the same three errors and
+raised two of the same three alarms; on these cases Sonnet was worse only by one false alarm. The rule's
+absolute limits, not a gap between the models, decided the outcome.
+
+## Item 1b: paired run (owner, 2026-12-08; rule fixed BEFORE the run)
+Opus runs all 40 cases of the same plan (the 6 above are reused). Sonnet replaces Opus as `models.verify` only if
+both hold, counted on the 40 paired cases:
+- injected errors Sonnet missed and Opus caught minus those Opus missed and Sonnet caught: at most 1;
+- controls Sonnet flagged and Opus passed minus those Opus flagged and Sonnet passed: at most 1.
+Otherwise Opus stays. A call that fails twice counts against the model that failed.
+
+## Item 1b: result (2026-12-08 05:05)
+Opus, 40 calls, $1.77: final 8/8, step 8/8, consistent 7/8, statement 6/8, false alarms 2/8. Paired with Sonnet:
+errors only Sonnet missed 0, only Opus missed 0; false alarms only Sonnet raised 1 (kimyodan_masalalar_guruh_2642723),
+only Opus 0. Both conditions hold. No failed calls. Cost per call in the run: Sonnet $0.022, Opus $0.044.
+**Verdict: Sonnet becomes the verifier** (live `config.json` `models.verify` = "sonnet", 2026-12-08; backup
+`~/.tg-solver/config.json.bak-20261208-d024`). Escalation stays on Opus (item 3). Not measured: drawing checks.
+Watch after the switch: `escalated_unconfirmed` per answer (was 8 of ~120) and answers removed or disputed.
