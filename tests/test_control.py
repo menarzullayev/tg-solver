@@ -313,7 +313,8 @@ class ControlTest(unittest.TestCase):
         post = self.tg.sent("grp")[-1]
         self.assertEqual(post["reply_to"], 60)
         self.assertTrue(post["text"].startswith("# Javob\n\n$x=2$"))               # no "Qoralama" header
-        self.assertNotIn("#yechimlar", post["text"])       # "grp" is not in links_ok: no recent block there
+        self.assertIn("#yechimlar", post["text"])          # "grp" is not in links_ok: the hashtag alone (DECISION-021)
+        self.assertNotIn("t.me/", post["text"])
         self.assertIn("t.me/grp/60", answer)
         self.assertTrue(self.svc.store.sent("grp", self.tg.next_id - 1, "reply"))        # so .fix/.undo work on it
 

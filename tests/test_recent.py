@@ -124,12 +124,13 @@ class SendTest(unittest.TestCase):
         self.assertNotIn("#yechimlar", album["caption"])
         self.assertTrue(album["caption"].endswith(NOTES["uz"] + "\n\n" + REACTION_ASK["uz"]))
 
-    def test_a_rich_answer_in_a_guarded_group_has_no_block(self):
+    def test_a_rich_answer_in_a_guarded_group_gets_the_hashtag_alone(self):
         self.svc.cfg["pages_only"] = []
         self.svc.send_answer("guarded", ANSWER, reply_to=7)
         text = self.calls[-1][1]["text"]
-        self.assertNotIn("#yechimlar", text)
+        self.assertLess(text.index("#yechimlar"), text.index(NOTES["uz"]))   # DECISION-021
         self.assertNotIn("yechilgan masalalar", text)
+        self.assertNotIn("t.me/", text)
 
     def test_a_rich_answer_closes_with_the_reaction_ask_after_the_note(self):
         self.svc.cfg["pages_only"] = []
