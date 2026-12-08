@@ -23,10 +23,13 @@ class Probe:
     def __init__(self, svc):
         self.runs, self.lock, self.svc = [], threading.Lock(), svc
         self.fail = {}
+        self.barrier = None  # when set, every batch waits here: "running at the same time" is then an ordering fact
 
     def __call__(self, batch, **kw):
         ids = [r["id"] for r in batch]
         chat = batch[0]["chat"]
+        if self.barrier is not None:
+            self.barrier.wait()
         start = time.time()
         time.sleep(PAUSE)
         with self.lock:
@@ -59,15 +62,16 @@ class OrderAndOverlapTest(WorkersBase):
             self.assertLessEqual(a[3], b[2])  # no overlap inside a group
 
     def test_two_groups_overlap_in_time(self):
+        # Both jobs must be inside process() at once: the barrier releases only when two threads arrive.
+        # Run one after another, the first would wait here until the liveness timeout and fail the test.
+        # No wall-clock bound: under load a time limit measured the machine, not the code (flaky 2.094 > 0.57).
+        self.probe.barrier = threading.Barrier(2, timeout=30)
         self.add(10, chat="ga", sender=1)
         self.add(20, chat="gb", sender=2)
-        started = time.time()
         self.svc.cycle()
-        took = time.time() - started
         a, b = self.done("ga", 10), self.done("gb", 20)
         self.assertLess(a[2], b[3])
         self.assertLess(b[2], a[3])  # each started before the other ended
-        self.assertLess(took, 2 * PAUSE * 0.95)  # two jobs in about one job's time
 
     def test_workers_1_runs_everything_here_one_after_another(self):
         self.svc.workers = 1
