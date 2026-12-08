@@ -838,6 +838,14 @@ def blocks(markdown: Any) -> Any:
                 out.append(("head%d" % len(h.group(1)), h.group(2).strip()))
             elif line.lstrip().startswith(">"):
                 out.append(("quote", line.lstrip()[1:].strip()))
+            elif d and MARKED.search(d.group(1)):
+                # "$$4x=20\Rightarrow ==x=5==$$": mathtext drew the marker as "= =" (icc_kimyo_guruh 2650751);
+                # drawn inline instead, the marked part over the green marker
+                parts = enumerate(MARKED.split(d.group(1)))
+                inline = [
+                    f"==${p}$==" if i % 2 else f"${p.strip()}$" for i, p in parts if p.strip()
+                ]
+                out.append(("para", " ".join(inline)))
             elif d:
                 out.append(("display", d.group(1)))
             else:
