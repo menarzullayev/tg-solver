@@ -1,7 +1,7 @@
 """Test-only SQL reads of the state tables, to check what the code wrote.
 
-Production code never builds SQL strings: it goes through Store and the Core tables. These helpers run
-a query on the store's own engine, so a test sees the same database the code wrote to.
+Production code never builds SQL strings: it goes through Store and the Core tables. These
+helpers run a query on the store's own engine, so a test sees the database the code wrote to.
 """
 
 from typing import Any

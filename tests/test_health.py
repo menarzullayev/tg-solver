@@ -355,7 +355,7 @@ def test_state_persists_across_engine_instances_and_table_created(env):
 
 
 def test_store_open_is_idempotent_and_creates_alert_table(env):
-    data, db = env
+    _, db = env
     for _ in range(2):
         c = Store(db)
         assert raw(c, "SELECT count(*) FROM health_alerts").fetchone()[0] == 0
