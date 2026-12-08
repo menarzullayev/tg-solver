@@ -113,6 +113,33 @@ class LabelLayoutTest(unittest.TestCase):
         for text, b in boxes:
             self.assertFalse(b.overlaps(title), f"{text!r} overlaps the title")
 
+    def test_neighbouring_angle_labels_keep_a_gap_in_the_hand_drawing(self):
+        # IDC_chat 166500: "60°" of C touched "150°" of B and read as "60°150°" on the notebook page
+        r3 = 3**0.5
+        s = spec(
+            [pt("C", 0, 0), pt("D", 10, 0), pt("B", 1, r3), pt("A", 7, 3 * r3), pt("E", 5, 5 * r3)],
+            [
+                seg("A", "B"),
+                seg("B", "C", "2"),
+                seg("C", "D", "10"),
+                seg("D", "A", "x=6"),
+                seg("B", "E", "8", True),
+                seg("A", "E", "4", True),
+            ],
+            [
+                {"at": "A", "from": "B", "to": "D", "right": True, "label": ""},
+                {"at": "B", "from": "A", "to": "C", "right": False, "label": "150°"},
+                {"at": "C", "from": "B", "to": "D", "right": False, "label": "60°"},
+                {"at": "D", "from": "A", "to": "C", "right": False, "label": "60°"},
+            ],
+        )
+        with tempfile.TemporaryDirectory() as d:
+            figure.render_hand(s, Path(d) / "f.png")
+        boxes = SAVED["boxes"]
+        for i, (ta, a) in enumerate(boxes):
+            for tb, b in boxes[i + 1 :]:
+                self.assertFalse(a.padded(2).overlaps(b), f"{ta!r} touches {tb!r}")
+
     def test_hidden_points_get_no_name(self):
         s = spec([pt("A", 0, 0), pt("B", 3, 0), pt("H1", 1, 1, show=False)], [seg("A", "B", "3")])
         self.assertEqual(sorted(t for t, _ in self.draw(s)[0]), ["3", "A", "B"])
