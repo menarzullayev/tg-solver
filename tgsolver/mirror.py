@@ -259,28 +259,31 @@ class Mirror:
                 )
             )
 
-    def remember(self, server: Any, chat: Any, m: Any, status: Any) -> Any:
-        ts = datetime.fromisoformat(m["date"]).timestamp() if m.get("date") else time.time()
-        key = (
-            mirror_rows.c.server == server,
-            mirror_rows.c.chat == chat,
-            mirror_rows.c.id == m["id"],
-        )
-        with self.db.transaction() as tx:  # INSERT OR IGNORE: an id already seen keeps its row
-            if tx.rows(select(mirror_rows.c.id).where(*key)):
-                return
-            tx.run(
-                insert(mirror_rows).values(
-                    server=server,
-                    chat=chat,
-                    id=m["id"],
-                    ts=ts,
-                    media=m.get("media") or "",
-                    text=m.get("text") or "",
-                    status=status,
-                    tries=0,
+    def remember_many(self, server: Any, chat: Any, items: Any) -> Any:
+        """[(message, status)] seen in one pass: one transaction, so one commit per pass (not per message).
+        INSERT OR IGNORE: an id already seen keeps its row."""
+        with self.db.transaction() as tx:
+            for m, status in items:
+                ts = datetime.fromisoformat(m["date"]).timestamp() if m.get("date") else time.time()
+                key = (
+                    mirror_rows.c.server == server,
+                    mirror_rows.c.chat == chat,
+                    mirror_rows.c.id == m["id"],
                 )
-            )
+                if tx.rows(select(mirror_rows.c.id).where(*key)):
+                    continue
+                tx.run(
+                    insert(mirror_rows).values(
+                        server=server,
+                        chat=chat,
+                        id=m["id"],
+                        ts=ts,
+                        media=m.get("media") or "",
+                        text=m.get("text") or "",
+                        status=status,
+                        tries=0,
+                    )
+                )
 
     def pending(self, server: Any, chat: Any) -> Any:
         with self.db.transaction() as tx:
@@ -403,15 +406,15 @@ class Mirror:
         last = self.last_seen(server, chat)
         if last is None and not msgs:
             # an empty chat has no history: mark it seen so her very first media is copied too
-            self.remember(server, chat, {"id": 0}, "history")
+            self.remember_many(server, chat, [({"id": 0}, "history")])
+        fresh = []
         for m in msgs:
             if last is not None and m["id"] <= last:
                 continue
             sid, _ = sender_of(m)
             wanted = last is not None and sid == user and DOWNLOADABLE.match(m.get("media") or "")
-            self.remember(
-                server, chat, m, "todo" if wanted else "history" if last is None else "skip"
-            )
+            fresh.append((m, "todo" if wanted else "history" if last is None else "skip"))
+        self.remember_many(server, chat, fresh)
         if last is None:
             log.info(
                 "%s/%s: watching from message %s", server, chat, msgs[-1]["id"] if msgs else "-"

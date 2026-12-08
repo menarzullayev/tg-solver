@@ -1,8 +1,8 @@
 """The state database.
 
 SQLite uses the synchronous pysqlite engine in the calling thread: an event-loop hop per read cost
-about 1 ms. PostgreSQL and MySQL (policy python-dependencies.md) use the SQLAlchemy async engine behind
-a sync facade on a private loop thread.
+about 1 ms. PostgreSQL and MySQL (policy python-dependencies.md) use the SQLAlchemy async engine
+behind a sync facade on a private loop thread.
 
 Either way one lock keeps one transaction at a time, as the former single sqlite connection did
 (DECISION-006 T6), and each transaction commits or rolls back as a whole.
