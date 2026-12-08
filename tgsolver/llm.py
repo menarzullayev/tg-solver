@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 import threading
 from pathlib import Path
+from typing import Any, cast
 
 MEDIA_TYPES = {
     ".jpg": "image/jpeg",
@@ -39,14 +40,14 @@ _tls = threading.local()
 EFFORTS = ("low", "medium", "high", "xhigh", "max")  # `claude --help` of 2.1.318
 
 
-def record_usage(used):
+def record_usage(used: Any) -> Any:
     """Remember what the call of THIS thread spent (and mirror it into the legacy global)."""
     global last_usage
     _tls.usage = used
     last_usage = used
 
 
-def usage_here():
+def usage_here() -> Any:
     """What the last run() of the calling thread spent, or None (no result came back)."""
     return getattr(_tls, "usage", None)
 
@@ -60,7 +61,7 @@ MODE = "cli"
 FALLBACK_CLI = False
 
 
-def configure(cfg, data_dir):
+def configure(cfg: Any, data_dir: Any) -> Any:
     """config.json "llm": "cli"|"api"; "llm_fallback_cli": try claude -p when the API call fails; "api_key_file";
     "api_daily_budget_usd" (default 15). Called by Service.__init__, so tests and tools stay on the CLI by default."""
     global MODE, FALLBACK_CLI
@@ -78,12 +79,12 @@ def run(
     model: str,
     system: str,
     text: str,
-    schema: dict,
-    images=(),
-    timeout=600,
-    effort=None,
-    max_budget_usd=None,
-) -> dict:
+    schema: dict[str, Any],
+    images: Any = (),
+    timeout: float = 600,
+    effort: str | None = None,
+    max_budget_usd: float | None = None,
+) -> dict[str, Any]:
     """effort: low|medium|high|xhigh|max -> `--effort`; max_budget_usd -> `--max-budget-usd` (run-away guards,
     DECISION-006 T1; both flags exist in `claude` 2.1.318). A budget stop or a timeout raises LLMError whose text
     retry.classify_error reads as an infrastructure failure ("budget exceeded", "timeout after")."""
@@ -91,7 +92,10 @@ def run(
         from . import llm_api
 
         try:
-            return llm_api.run(model, system, text, schema, images, timeout, effort, max_budget_usd)
+            return cast(
+                dict[str, Any],
+                llm_api.run(model, system, text, schema, images, timeout, effort, max_budget_usd),
+            )
         except LLMError:
             if not FALLBACK_CLI:
                 raise
@@ -101,20 +105,22 @@ def run(
 MAX_SIDE = 4000  # the API rejects images over 8000 px a side; 4000 keeps handwriting readable
 
 
-def image_bytes(path):
+def image_bytes(path: Any) -> Any:
     """Bytes of an image for the API: a side over MAX_SIDE is scaled down (long photos, scans); others are untouched."""
     path = Path(path)
     data = path.read_bytes()
     try:
-        from PIL import Image
         import io
+
+        from PIL import Image
 
         with Image.open(io.BytesIO(data)) as im:
             if max(im.size) <= MAX_SIDE:
                 return data
             k = MAX_SIDE / max(im.size)
-            im = im.convert("RGB").resize(
-                (max(1, round(im.width * k)), max(1, round(im.height * k))), Image.LANCZOS
+            im = cast(Any, im.convert("RGB")).resize(
+                (max(1, round(im.width * k)), max(1, round(im.height * k))),
+                Image.Resampling.LANCZOS,
             )
             out = io.BytesIO()
             im.save(out, "JPEG", quality=90)
@@ -127,12 +133,12 @@ def run_cli(
     model: str,
     system: str,
     text: str,
-    schema: dict,
-    images=(),
-    timeout=600,
-    effort=None,
-    max_budget_usd=None,
-) -> dict:
+    schema: dict[str, Any],
+    images: Any = (),
+    timeout: float = 600,
+    effort: str | None = None,
+    max_budget_usd: float | None = None,
+) -> dict[str, Any]:
     content = []
     for path in images:
         path = Path(path)
@@ -236,4 +242,4 @@ def run_cli(
         )
     if result.get("is_error") or not isinstance(result.get("structured_output"), dict):
         raise LLMError(f"{model}: {str(result.get('result'))[:300]}")
-    return result["structured_output"]
+    return cast(dict[str, Any], result["structured_output"])
