@@ -7,6 +7,7 @@ tarqatmang!"): a test on 2026-11-09 kept the links in 5 of 13 groups. Only group
 """
 
 import re
+from typing import Any
 
 from . import handwrite
 
@@ -107,11 +108,11 @@ SYMBOLS = {
 BLACKBOARD = {"R": "ℝ", "N": "ℕ", "Z": "ℤ", "Q": "ℚ", "C": "ℂ"}
 
 
-def links_ok(cfg, chat):
+def links_ok(cfg: Any, chat: Any) -> Any:
     return str(chat) in map(str, cfg.get("links_ok", []))
 
 
-def pick(store, chat, n=5):
+def pick(store: Any, chat: Any, n: Any = 5) -> Any:
     """(message id, title) of the last `n` distinct solved problems: corrections and re-checks of our own
     answers and drawing-only replies are left out, so one problem is listed once."""
     ours = {
@@ -141,14 +142,14 @@ def pick(store, chat, n=5):
     return out
 
 
-def title_of(text):
+def title_of(text: Any) -> Any:
     for line in (text or "").splitlines():
         if line.startswith("# "):
             return plain(line[2:].strip())
     return ""
 
 
-def answer_line(text):
+def answer_line(text: Any) -> Any:
     """The first line of the answer section, as plain text."""
     lines = (text or "").splitlines()
     for i, line in enumerate(lines):
@@ -159,7 +160,7 @@ def answer_line(text):
     return ""
 
 
-def plain(tex):
+def plain(tex: Any) -> Any:
     """Markdown with $...$ formulas -> readable plain text for a caption."""
     s = re.sub(r"\*\*|__|`", "", handwrite.strip_tags(tex))
     s = s.replace("$$", "").replace("$", "")
@@ -194,14 +195,14 @@ def plain(tex):
 TITLE_CHARS = 48
 
 
-def short(title):
+def short(title: Any) -> Any:
     """A title fit for a link text: square brackets would end the link early ("A=(1; 15]" in
     oliy_matematika_tv), so they become their full-width look-alikes; markup characters go."""
     t = re.sub(r"\*\*|__|`|~~|\|\|", "", title).replace("[", "［").replace("]", "］").strip()
     return t if len(t) <= TITLE_CHARS else t[: TITLE_CHARS - 1].rstrip() + "…"
 
 
-def lines(cfg, chat, items):
+def lines(cfg: Any, chat: Any, items: Any) -> Any:
     """One line per problem: its topic as a hidden link to the answer (owner decision of 2026-11-09), or
     the bare topic where links are deleted by the group's guard bot."""
     if links_ok(cfg, chat):
@@ -209,13 +210,13 @@ def lines(cfg, chat, items):
     return [f"• {short(t)}" for i, t in items]
 
 
-def rich_block(cfg, chat, items):
+def rich_block(cfg: Any, chat: Any, items: Any) -> Any:
     """A collapsed section for a rich answer, placed before the AI note."""
     body = "\n".join(lines(cfg, chat, items)) if items else "Shu guruhdagi barcha yechimlar:"
     return f"<details>\n<summary>{SUMMARY}</summary>\n\n{body}\n\n{RICH_HASHTAG}\n\n</details>"
 
 
-def caption_block(cfg, chat, items):
+def caption_block(cfg: Any, chat: Any, items: Any) -> Any:
     if items:
         return f"{TITLE}:\n" + "\n".join(lines(cfg, chat, items)) + f"\n\n{HASHTAG}"
     return f"{TITLE}: {HASHTAG}"
@@ -224,13 +225,13 @@ def caption_block(cfg, chat, items):
 FULL_SUMMARY = "📄 To'liq yechim matni"
 
 
-def unmark(text):
+def unmark(text: Any) -> Any:
     """The ==result==, ++formula++ and !!warning!! tags are for the notebook pages; in a message they would show
     as they are."""
     return handwrite.strip_tags(text)
 
 
-def short_answer(text):
+def short_answer(text: Any) -> Any:
     """The rich text under the notebook pages (owner decision of 2026-11-09: the pages show the solution,
     so the message does not repeat it in the open): the title, the answer, and the whole text in a
     collapsed section. Collapsed sections cannot nest, so the ones inside become bold lines."""
@@ -260,7 +261,7 @@ def short_answer(text):
     return out + (f"\n\n{note}" if note else "")
 
 
-def with_block(text, block):
+def with_block(text: Any, block: Any) -> Any:
     """The rich answer with the block inserted before the closing AI note quote (or at the end)."""
     lines = text.rstrip().split("\n")
     if lines and lines[-1].startswith("> "):
@@ -268,7 +269,7 @@ def with_block(text, block):
     return text.rstrip() + f"\n\n{block}"
 
 
-def caption(cfg, chat, text, items, note, ask=""):
+def caption(cfg: Any, chat: Any, text: Any, items: Any, note: Any, ask: Any = "") -> Any:
     """Album caption for a page-only group: the answer, the block, the AI note, the reaction ask; at most 1024 characters.
     A group whose guard bot deletes links gets no block at all (owner decision of 2026-11-09)."""
     title, answer = title_of(text), answer_line(text)
