@@ -60,6 +60,15 @@ class ExpressionTest(unittest.TestCase):
         _, y = graph.sample(graph.compile_expr("sqrt(x)"), -1, 1, y_span=2)
         self.assertTrue(np.isnan(y[0]) and np.isfinite(y[-1]))
 
+    def test_a_removable_singularity_draws_no_stroke_to_the_axis(self):
+        # Milliy_Sertifikat_BMBA 1033284: rounding made the sample at x ~ 1e-16 exactly 0
+        for span in (7, None):
+            _, y = graph.sample(graph.compile_expr("(1-cos(6*x))/(x*sin(3*x))"), -0.9, 0.9, y_span=span)
+            self.assertGreater(np.nanmin(y), 0.5)
+            self.assertLess(np.isnan(y).sum(), 3)              # only the hole itself is cut
+        _, y = graph.sample(graph.compile_expr("sin(x)"), -3, 3, y_span=2)
+        self.assertFalse(np.isnan(y).any())                    # a smooth curve keeps every sample
+
 
 def two_curves_spec():
     """Region between y = x and y = x² on [0, 1]; its area is 1/6."""

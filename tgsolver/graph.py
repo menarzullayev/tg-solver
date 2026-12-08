@@ -237,6 +237,14 @@ def sample(fn, x0, x1, y_span=None, n=1601):
     x = np.linspace(x0, x1, n)
     y = fn(x)
     y[~np.isfinite(y)] = np.nan
+    # a lone sample far from both neighbours, which agree with each other, is rounding at a removable singularity:
+    # (1 - cos 6x)/(x sin 3x) gave 0 at x ~ 1e-16 and drew a stroke down to the axis (Milliy_Sertifikat_BMBA 1033284)
+    span = y_span or (float(np.nanmax(y) - np.nanmin(y)) if np.isfinite(y).any() else 0.0)
+    if span > 0 and len(y) > 2:
+        a, b, c = y[:-2], y[1:-1], y[2:]
+        with np.errstate(invalid="ignore"):
+            lone = (np.abs(b - a) > 0.1 * span) & (np.abs(b - c) > 0.1 * span) & (np.abs(a - c) < 0.01 * span)
+        y[1:-1][lone] = np.nan
     if y_span:
         y[np.abs(y) > 50 * y_span] = np.nan
         jump = np.abs(np.diff(y)) > 2 * y_span
