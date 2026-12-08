@@ -136,5 +136,68 @@ class ServiceReactionTest(GuardTest):
         self.assertEqual(self.trail(), [])
 
 
+class FailurePathsTest(unittest.TestCase):
+    """What a failing Telegram call leaves behind: nothing placed, nothing claimed, the answer still goes."""
+
+    def test_an_unreadable_setting_is_remembered_as_none_for_a_day(self):
+        calls, now = [], [1000.0]
+
+        def call(tool, args):
+            calls.append(tool)
+            raise RuntimeError("flood wait")
+
+        r = rx.Reactions(call, clock=lambda: now[0])
+        self.assertIsNone(r.setting("g"))
+        self.assertIsNone(r.setting("g"))  # NEGATIVE: cached, not asked again
+        self.assertEqual(calls, ["get_available_reactions"])
+        self.assertIsNone(r.accept("g", 1))  # no setting -> no emoji -> no send
+
+    def test_a_send_that_raises_is_not_placed(self):
+        def call(tool, args):
+            if tool == "get_available_reactions":
+                return ALL
+            raise RuntimeError("chat write forbidden")
+
+        r = rx.Reactions(call)
+        self.assertIsNone(r.accept("g", 1))
+        self.assertNotIn(("g", 1), r.placed)
+
+    def test_a_send_that_is_not_confirmed_is_not_placed(self):
+        r = rx.Reactions(lambda t, a: ALL if t == "get_available_reactions" else "Error: no")
+        self.assertIsNone(r.accept("g", 1))
+        self.assertNotIn(("g", 1), r.placed)
+
+    def test_failed_take_off_is_logged_and_returns_none(self):
+        def call(tool, args):
+            if tool == "send_reaction":
+                return "Reaction set"
+            if tool == "get_available_reactions":
+                return ALL
+            raise RuntimeError("message gone")
+
+        r = rx.Reactions(call)
+        self.assertEqual(r.accept("g", 1), "👀")
+        self.assertIsNone(r.finish("g", 1, False))  # removal raises; still no crash
+        self.assertNotIn(("g", 1), r.placed)
+
+    def test_a_failed_done_reaction_falls_back_to_taking_it_off(self):
+        seen = []
+
+        def call(tool, args):
+            seen.append(tool)
+            if tool == "get_available_reactions":
+                return ALL
+            if tool == "send_reaction" and args["emoji"] == "👍":
+                raise RuntimeError("not allowed")
+            if tool == "send_reaction":
+                return "Reaction set"
+            return "removed"
+
+        r = rx.Reactions(call)
+        self.assertEqual(r.accept("g", 1), "👀")
+        self.assertIsNone(r.finish("g", 1, True))  # "done" refused -> taken off instead
+        self.assertEqual(seen[-1], "remove_reaction")
+
+
 if __name__ == "__main__":
     unittest.main()
