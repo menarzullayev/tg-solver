@@ -7,6 +7,7 @@ keeps the last known answer, or "no limits".
 
 import logging
 import time
+from typing import Any
 
 log = logging.getLogger("tgsolver")
 REFRESH, RETRY = 24 * 3600, 3600
@@ -14,11 +15,11 @@ NO_LIMITS = {"slow": 0, "can_react": True}
 
 
 class GroupRules:
-    def __init__(self, call, clock=time.time):
+    def __init__(self, call: Any, clock: Any = time.time) -> None:
         self.call, self.clock = call, clock
-        self.seen = {}  # chat -> (next read at, rules)
+        self.seen: dict[Any, Any] = {}  # chat -> (next read at, rules)
 
-    def get(self, chat):
+    def get(self, chat: Any) -> Any:
         due, rules = self.seen.get(chat, (0, NO_LIMITS))
         if self.clock() < due:
             return rules
@@ -36,13 +37,13 @@ class GroupRules:
         self.seen[chat] = (due, rules)
         return rules
 
-    def raw(self, method, params):
+    def raw(self, method: Any, params: Any) -> Any:
         res = self.call("raw_call", {"method": method, "params": params})
         if not res.get("ok"):
             raise ValueError(str(res)[:200])
         return res["data"]["result"]
 
-    def read(self, chat):
+    def read(self, chat: Any) -> Any:
         found = self.raw("contacts.ResolveUsername", {"username": str(chat).lstrip("@")})["chats"][
             0
         ]

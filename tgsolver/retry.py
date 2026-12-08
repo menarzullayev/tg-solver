@@ -30,6 +30,7 @@ import re
 import sqlite3
 import threading
 from dataclasses import dataclass
+from typing import Any
 
 INFRA, CONTENT, PERMANENT, BUDGET, TIMEOUT = "infra", "content", "permanent", "budget", "timeout"
 
@@ -72,7 +73,7 @@ SUMMARY_INTERVAL = 3600  # at most one stale summary per hour
 PENDING, DONE, DROPPED, STALE = "pending", "done", "dropped", "stale"
 
 
-def classify_error(exc_or_text):
+def classify_error(exc_or_text: Any) -> Any:
     """'infra' | 'content' | 'permanent' | 'budget' | 'timeout' for an exception or a log/error text."""
     if isinstance(exc_or_text, BaseException):
         text = f"{type(exc_or_text).__name__}: {exc_or_text}"
@@ -96,7 +97,7 @@ class Decision:
 class RetryDB:
     """One sqlite connection (WAL) guarded by one lock; safe to share between threads."""
 
-    def __init__(self, path):
+    def __init__(self, path: Any) -> None:
         self.lock = threading.RLock()
         self.conn = sqlite3.connect(
             str(path), timeout=30, check_same_thread=False, isolation_level=None
@@ -107,12 +108,12 @@ class RetryDB:
             self.conn.execute("PRAGMA busy_timeout=30000")
             ensure_schema(self.conn)
 
-    def close(self):
+    def close(self) -> Any:
         with self.lock:
             self.conn.close()
 
 
-def ensure_schema(conn):
+def ensure_schema(conn: Any) -> Any:
     conn.execute("""CREATE TABLE IF NOT EXISTS retry_queue(
         chat, last_msg_id INTEGER, kind TEXT DEFAULT 'batch',
         first_failed REAL, attempts INTEGER, next_attempt REAL,
@@ -124,21 +125,21 @@ def ensure_schema(conn):
     conn.execute("CREATE TABLE IF NOT EXISTS retry_meta(k TEXT PRIMARY KEY, v REAL)")
 
 
-def open_db(path):
+def open_db(path: Any) -> Any:
     return RetryDB(path)
 
 
-def _key(key):
+def _key(key: Any) -> Any:
     chat, last = key[0], key[1]
     return chat, int(last), (key[2] if len(key) > 2 else "batch")
 
 
-def infra_delay(attempts):
+def infra_delay(attempts: Any) -> Any:
     """Seconds to wait after the Nth consecutive infra failure (N >= 1)."""
     return INFRA_DELAYS[attempts - 1] if attempts <= len(INFRA_DELAYS) else INFRA_TAIL
 
 
-def record_failure(db, key, error, now):
+def record_failure(db: Any, key: Any, error: Any, now: Any) -> Any:
     chat, last, kind = _key(key)
     cls = classify_error(error)
     with db.lock:
@@ -193,7 +194,7 @@ def record_failure(db, key, error, now):
     return dec
 
 
-def due(db, now):
+def due(db: Any, now: Any) -> Any:
     """Keys whose next attempt time has come. Pending infra items past the 2 h window turn stale first."""
     with db.lock:
         db.conn.execute(
@@ -214,7 +215,7 @@ def due(db, now):
     ]
 
 
-def mark_done(db, key):
+def mark_done(db: Any, key: Any) -> Any:
     """The job finished (or was handled elsewhere): idempotent."""
     chat, last, kind = _key(key)
     with db.lock:
@@ -225,7 +226,7 @@ def mark_done(db, key):
         )
 
 
-def status_of(db, key):
+def status_of(db: Any, key: Any) -> Any:
     chat, last, kind = _key(key)
     with db.lock:
         r = db.conn.execute(
@@ -235,7 +236,7 @@ def status_of(db, key):
     return r["status"] if r else None
 
 
-def summary_for_stale(db, now):
+def summary_for_stale(db: Any, now: Any) -> Any:
     """One counts-only message for all items that went stale since the last summary (at most one per hour)."""
     with db.lock:
         db.conn.execute(

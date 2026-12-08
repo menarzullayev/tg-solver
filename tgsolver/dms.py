@@ -8,6 +8,7 @@ half hour is the owner's own conversation: the service stays out of it.
 
 import re
 import time
+from typing import Any
 
 SERVICE_IDS = {777000, 93372553, 42777}  # Telegram notifications, BotFather, Telegram
 BOT_NAME = re.compile(r"bot$", re.I)
@@ -26,7 +27,7 @@ MATH_TEXT = re.compile(
 )
 
 
-def looks_like_a_task(text, media):
+def looks_like_a_task(text: Any, media: Any) -> Any:
     """Kept from a private chat: a picture, or text that reads like a problem. Everything else in such a
     chat (greetings, personal talk) is not stored at all (owner decision of 2026-11-09)."""
     if media and (media == "photo" or re.search(r"\.(jpe?g|png|webp|pdf)$", str(media), re.I)):
@@ -35,13 +36,13 @@ def looks_like_a_task(text, media):
     return bool(TASK_WORDS.search(text) or MATH_TEXT.search(text))
 
 
-def parse_ids(text):
+def parse_ids(text: Any) -> Any:
     """'Contact IDs: 1295, 0, 46438, 0, ...' -> {1295, 46438, ...} (the zeros are padding)."""
     return {int(x) for x in re.findall(r"\d+", str(text).split(":", 1)[-1]) if int(x) > 0}
 
 
 class DMWatch:
-    def __init__(self, svc):
+    def __init__(self, svc: Any) -> None:
         self.svc = svc
         cfg = svc.cfg
         self.enabled = cfg.get("watch_dms", False)  # config.json turns it on
@@ -52,10 +53,11 @@ class DMWatch:
         )  # a first message this recent is still answered
         self.owner_quiet = cfg.get("dm_owner_quiet_seconds", 1800)
         self.ignore = {int(x) for x in cfg.get("dm_ignore", [])}
-        self.active = {}  # chat id (str) -> when it was first seen
-        self.contacts, self.contacts_at, self.scanned_at = set(), 0.0, 0.0
+        self.active: dict[str, float] = {}  # chat id (str) -> when it was first seen
+        self.contacts: set[Any] = set()
+        self.contacts_at, self.scanned_at = 0.0, 0.0
 
-    def refresh_contacts(self):
+    def refresh_contacts(self) -> Any:
         if time.time() - self.contacts_at < self.contacts_every and self.contacts:
             return
         contacts = parse_ids(self.svc.tg.call("get_contact_ids", {}))
@@ -64,7 +66,7 @@ class DMWatch:
             raise RuntimeError("contact list came back empty")
         self.contacts, self.contacts_at = contacts, time.time()
 
-    def allowed(self, chat):
+    def allowed(self, chat: Any) -> Any:
         """A private chat the service may read: a person, not a contact, not a bot, not the owner."""
         uid = chat.get("chat_id")
         if chat.get("type") != "User" or not isinstance(uid, int) or uid <= 0:
@@ -75,7 +77,7 @@ class DMWatch:
             return False
         return uid not in self.contacts
 
-    def scan(self):
+    def scan(self) -> Any:
         """Update the set of private chats to poll; the newest chats come first in the list."""
         if not self.enabled or time.time() - self.scanned_at < self.scan_every:
             return list(self.active)
@@ -91,12 +93,12 @@ class DMWatch:
                 self.active.pop(key, None)  # became a contact, for instance
         return list(self.active)
 
-    def since(self, chat):
+    def since(self, chat: Any) -> Any:
         """Messages written before this are history; a student's first message just before the chat was
         noticed still gets an answer."""
         return self.active.get(chat, time.time()) - self.grace
 
-    def owner_busy(self, chat):
+    def owner_busy(self, chat: Any) -> Any:
         """The owner wrote here in the last half hour: it is the owner's conversation."""
         # the service's own answers are 'me' too: only what the owner typed counts
         row = self.svc.store.db.execute(

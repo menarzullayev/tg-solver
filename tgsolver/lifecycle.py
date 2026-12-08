@@ -22,6 +22,7 @@ import sys
 import time
 import traceback
 from datetime import datetime
+from typing import Any, cast
 
 log = logging.getLogger("tgsolver")
 
@@ -29,11 +30,11 @@ HEARTBEAT_SECONDS = 60
 RUN_MARK = "--- run pid="
 
 
-def _when(ts):
+def _when(ts: Any) -> Any:
     return datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M:%S") if ts else "?"
 
 
-def boot_time():
+def boot_time() -> Any:
     """When the computer last started (epoch seconds), or None. A run that began before it was ended by
     the restart (measured 2026-11-10: the 17:26 and 18:15 "kills" were a power loss and Windows Update)."""
     try:
@@ -43,13 +44,15 @@ def boot_time():
             k32 = ctypes.WinDLL("kernel32")
             k32.GetTickCount64.restype = ctypes.c_ulonglong
             return time.time() - k32.GetTickCount64() / 1000.0
-        return time.time() - time.clock_gettime(time.CLOCK_BOOTTIME)
+        return time.time() - cast(Any, time).clock_gettime(cast(Any, time).CLOCK_BOOTTIME)
     except Exception:
         return None
 
 
 class Lifecycle:
-    def __init__(self, data_dir, clock=time.time, pid=None, booted=boot_time):
+    def __init__(
+        self, data_dir: Any, clock: Any = time.time, pid: Any = None, booted: Any = boot_time
+    ) -> None:
         self.data_dir = data_dir
         self.booted = booted
         self.run_file = data_dir / "run.json"
@@ -60,11 +63,11 @@ class Lifecycle:
         self.started = None
         self.beat_at = 0.0
         self.ended = False
-        self._crash_handle = None
+        self._crash_handle: Any = None
 
     # ---------- start
 
-    def begin(self):
+    def begin(self) -> Any:
         """Report how the previous run ended, then mark this one as running."""
         self.report_previous()
         self.started = self.clock()
@@ -74,7 +77,7 @@ class Lifecycle:
         except OSError:
             pass
 
-    def report_previous(self):
+    def report_previous(self) -> Any:
         try:
             prev = json.loads(self.run_file.read_text(encoding="utf-8"))
         except OSError, ValueError:
@@ -106,14 +109,14 @@ class Lifecycle:
         log.warning(line)
         return line
 
-    def _stop_request(self):
+    def _stop_request(self) -> Any:
         try:
             data = json.loads(self.stop_file.read_text(encoding="utf-8-sig"))
             return data if isinstance(data, dict) else None
         except OSError, ValueError:
             return None
 
-    def _crash_tail(self, since):
+    def _crash_tail(self, since: Any) -> Any:
         """The last line of crash.log when it was written during the previous run."""
         try:
             if since and self.crash_file.stat().st_mtime < float(since):
@@ -129,13 +132,13 @@ class Lifecycle:
 
     # ---------- running
 
-    def heartbeat(self):
+    def heartbeat(self) -> Any:
         now = self.clock()
         if now - self.beat_at >= HEARTBEAT_SECONDS:
             self.beat_at = now
             self._write(now)
 
-    def _write(self, alive):
+    def _write(self, alive: Any) -> Any:
         try:
             tmp = self.run_file.with_suffix(".tmp")
             tmp.write_text(
@@ -148,7 +151,7 @@ class Lifecycle:
 
     # ---------- end
 
-    def end(self, reason):
+    def end(self, reason: Any) -> Any:
         if self.ended:
             return
         self.ended = True
@@ -158,7 +161,7 @@ class Lifecycle:
         except OSError:
             pass
 
-    def install(self):
+    def install(self) -> Any:
         """Record fatal interpreter errors, uncaught exceptions, signals and the normal exit."""
         try:
             self._crash_handle = open(self.crash_file, "a", encoding="utf-8")
@@ -169,7 +172,7 @@ class Lifecycle:
             log.warning("crash.log not opened: %s", e)
         previous_hook = sys.excepthook
 
-        def on_uncaught(kind, value, tb):
+        def on_uncaught(kind: Any, value: Any, tb: Any) -> Any:
             log.critical(
                 "uncaught %s: %s\n%s",
                 kind.__name__,
@@ -189,6 +192,6 @@ class Lifecycle:
                     pass
         atexit.register(lambda: self.end("exit"))
 
-    def _on_signal(self, signum, _frame):
+    def _on_signal(self, signum: Any, _frame: Any) -> Any:
         self.end(f"signal {signal.Signals(signum).name}")
         sys.exit(0)

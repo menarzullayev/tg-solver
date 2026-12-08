@@ -10,13 +10,14 @@ mirror copies and anything in a subfolder stay.
 import logging
 import time
 from pathlib import Path
+from typing import Any
 
 log = logging.getLogger("tgsolver")
 FOLDERS = {"handwrite": "keep_pages_hours", "media": "keep_media_hours"}
 EVERY = 3600  # seconds between two passes
 
 
-def prune(data: Path, cfg: dict, now=None):
+def prune(data: Path, cfg: dict[str, Any], now: Any = None) -> Any:
     """Delete files older than the configured hours; returns {folder: (files, bytes)} deleted."""
     now = time.time() if now is None else now
     done = {}
@@ -47,10 +48,10 @@ def prune(data: Path, cfg: dict, now=None):
 class Pruner:
     """Runs prune() at most once an hour from the main loop, between two polls."""
 
-    def __init__(self, data, cfg, every=EVERY):
+    def __init__(self, data: Any, cfg: Any, every: Any = EVERY) -> None:
         self.data, self.cfg, self.every, self.last = data, cfg, every, 0.0
 
-    def tick(self, now=None):
+    def tick(self, now: Any = None) -> Any:
         now = time.time() if now is None else now
         if now - self.last < self.every:
             return None
