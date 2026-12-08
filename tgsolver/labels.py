@@ -26,6 +26,7 @@ def save_kwargs() -> dict[str, Any]:
 
 DIRECTIONS = 16
 SAMPLES = 40  # points per drawn segment used to test crossings
+GAP = 2.0  # points of free space kept between two labels
 
 
 def _obstacles(ax: Any) -> tuple[Any, Any, Any]:
@@ -78,6 +79,7 @@ def place(fig: Any, ax: Any, requests: list[dict[str, Any]]) -> None:
         return
     fig.canvas.draw()  # the final limits and aspect
     renderer = fig.canvas.get_renderer()
+    gap = renderer.points_to_pixels(GAP)
     points, samples, owner = _obstacles(ax)
     to_px = ax.transData.transform
     # the title is an obstacle too: in a flat figure labels above the line ran into it
@@ -109,7 +111,9 @@ def place(fig: Any, ax: Any, requests: list[dict[str, Any]]) -> None:
             box = t.get_window_extent(renderer)
             t.remove()
             area = max(box.width * box.height, 1.0)
-            cost = sum(_overlap(box, p) for p in placed) / area * 1000
+            # labels that only touched cost nothing and read as one ("60°150°", IDC_chat 166500)
+            near = box.padded(gap)
+            cost = sum(_overlap(near, p) for p in placed) / area * 1000
             inner = box.shrunk(0.85, 0.75)
             for p in points:
                 if (
