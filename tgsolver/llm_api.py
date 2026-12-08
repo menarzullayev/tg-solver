@@ -17,7 +17,9 @@ import logging
 import os
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from . import llm
 from .llm import LLMError
@@ -59,10 +61,15 @@ MIN_TOKENS, MAX_TOKENS, DEFAULT_TOKENS = 4096, 32000, 16000
 DEFAULT_DAILY_BUDGET = 15.0
 
 _lock = threading.Lock()
-_state = {"data_dir": None, "key_file": None, "daily_budget": DEFAULT_DAILY_BUDGET, "client": None}
+_state: dict[str, Any] = {
+    "data_dir": None,
+    "key_file": None,
+    "daily_budget": DEFAULT_DAILY_BUDGET,
+    "client": None,
+}
 
 
-def configure(data_dir, key_file=None, daily_budget=None):
+def configure(data_dir: Any, key_file: Any = None, daily_budget: Any = None) -> Any:
     import logging
 
     for name in (
@@ -81,7 +88,7 @@ def configure(data_dir, key_file=None, daily_budget=None):
         )
 
 
-def api_key():
+def api_key() -> Any:
     key = (os.environ.get("TG_SOLVER_ANTHROPIC_API_KEY") or "").strip()
     if key:
         return key
@@ -93,7 +100,7 @@ def api_key():
     return ""
 
 
-def client():
+def client() -> Any:
     with _lock:
         if _state["client"] is None:
             key = api_key()
@@ -110,16 +117,16 @@ def client():
 
 
 # ---------- schema ----------
-def strict_schema(schema):
+def strict_schema(schema: Any) -> Any:
     """A copy of `schema` that structured outputs accept: every object closed (`additionalProperties: false`), the
     unsupported keywords removed. Property NAMES are never touched, only schema nodes."""
 
-    def walk(node):
+    def walk(node: Any) -> Any:
         if isinstance(node, list):
             return [walk(n) for n in node]
         if not isinstance(node, dict):
             return node
-        out = {}
+        out: dict[str, Any] = {}
         for k, v in node.items():
             if k in UNSUPPORTED:
                 continue
@@ -142,12 +149,12 @@ def strict_schema(schema):
 PACK_MIN_CHARS = 1200
 
 
-def pack_schema(schema):
+def pack_schema(schema: Any) -> Any:
     """(schema with big array items turned into strings, [path of property names to each packed array])."""
     schema = copy.deepcopy(schema)
     paths = []
 
-    def walk(node, path):
+    def walk(node: Any, path: Any) -> Any:
         for name, sub in (node.get("properties") or {}).items():
             if not isinstance(sub, dict):
                 continue
@@ -175,11 +182,11 @@ _EMPTY = {
     "integer": int,
     "number": float,
     "boolean": bool,
-    "object": dict,
+    "object": dict[str, Any],
 }
 
 
-def fill_missing(value, schema):
+def fill_missing(value: Any, schema: Any) -> Any:
     """Add every REQUIRED property the model left out, as an empty value of its type, in place (recursively).
     A packed figure is not grammar-constrained, so the model sometimes drops an empty sub-object such as
     `scheme.nodes` (job TVfizika_group_214636, 2026-11-23: the whole attempt was lost for it). A wrong type or a
@@ -201,7 +208,7 @@ def fill_missing(value, schema):
     return value
 
 
-def unpack(out, paths, model):
+def unpack(out: Any, paths: Any, model: Any) -> Any:
     """Decode the packed arrays of `out` in place and check each item against its original schema (the CLI path had that
     guarantee from the schema itself); a string that is not JSON, or an item that does not fit, is a content failure."""
     try:
@@ -237,15 +244,15 @@ def unpack(out, paths, model):
 
 
 # ---------- daily spend ----------
-def _spend_path():
+def _spend_path() -> Any:
     return Path(_state["data_dir"]) / "api_spend.json" if _state["data_dir"] else None
 
 
-def _today():
+def _today() -> Any:
     return datetime.date.today().isoformat()
 
 
-def spent_today():
+def spent_today() -> Any:
     path = _spend_path()
     if not path or not path.exists():
         return 0.0
@@ -255,7 +262,7 @@ def spent_today():
         return 0.0
 
 
-def book(cost):
+def book(cost: Any) -> Any:
     path = _spend_path()
     if not path or not cost:
         return
@@ -286,7 +293,7 @@ def book(cost):
                 time.sleep(0.15 * (attempt + 1))
 
 
-def check_budget(model):
+def check_budget(model: Any) -> Any:
     limit = _state["daily_budget"]
     if limit and spent_today() >= limit:
         raise LLMError(
@@ -295,9 +302,9 @@ def check_budget(model):
 
 
 # ---------- cost ----------
-def cost_of(model_id, usage):
+def cost_of(model_id: Any, usage: Any) -> Any:
     p_in, p_out, p_read, p_write = PRICES.get(model_id, PRICES["claude-opus-5-5"])
-    g = lambda name: getattr(usage, name, 0) or 0
+    g: Callable[[str], Any] = lambda name: getattr(usage, name, 0) or 0
     return (
         g("input_tokens") * p_in
         + g("output_tokens") * p_out
@@ -306,7 +313,7 @@ def cost_of(model_id, usage):
     ) / 1e6
 
 
-def max_tokens_for(model_id, max_budget_usd):
+def max_tokens_for(model_id: Any, max_budget_usd: Any) -> Any:
     if not max_budget_usd:
         return DEFAULT_TOKENS
     p_out = PRICES.get(model_id, PRICES["claude-opus-5-5"])[1]
@@ -314,7 +321,7 @@ def max_tokens_for(model_id, max_budget_usd):
 
 
 # ---------- errors ----------
-def translate(model, exc, timeout):
+def translate(model: Any, exc: Any, timeout: Any) -> Any:
     """LLMError worded for retry.classify_error: infra (retry), timeout, budget/permanent (never), content."""
     import anthropic
 
@@ -339,7 +346,16 @@ def translate(model, exc, timeout):
 
 
 # ---------- the call ----------
-def run(model, system, text, schema, images=(), timeout=600, effort=None, max_budget_usd=None):
+def run(
+    model: Any,
+    system: Any,
+    text: Any,
+    schema: Any,
+    images: Any = (),
+    timeout: Any = 600,
+    effort: Any = None,
+    max_budget_usd: Any = None,
+) -> Any:
     if effort is not None and effort not in llm.EFFORTS:
         raise LLMError(f"{model}: unknown effort {effort!r}")
     model_id = MODELS.get(model, model)
