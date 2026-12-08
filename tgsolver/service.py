@@ -1569,7 +1569,7 @@ class Service:
                 reply_to=cmd["id"] if mine else None,
             )
             return
-        data = stats.compute(self.store.db, self.cfg, list(self.rt.chats), days)
+        data = stats.compute(self.store, self.cfg, list(self.rt.chats), days)
         out = self.data / "stats"
         out.mkdir(exist_ok=True)
         with self.render_lock:
@@ -1795,14 +1795,14 @@ class Service:
         """Owner, 2026-12-08: is each answer in a "survival_check" chat still there 10 minutes later? A removed one
         is reported in Saved Messages; a second removal in a row turns that chat to drafts only."""
         chats = [c for c in self.cfg.get("survival_check", []) if c in self.rt.chats]
-        for chat, msg_id in survival.due(self.store.db, chats, now):
+        for chat, msg_id in survival.due(self.store, chats, now):
             try:
                 res = self.tg.call("get_messages", {"chat_id": chat, "message_ids": [msg_id]})
             except Exception as e:  # unknown is not "removed": look again at the next poll
                 log.warning("%s/%s: survival not checked: %s", chat, msg_id, e)
                 continue
             alive = not survival.gone(res, msg_id)
-            twice = survival.record(self.store.db, chat, msg_id, alive, now)
+            twice = survival.record(self.store, chat, msg_id, alive, now)
             log.info(
                 "%s/%s: answer %s after 10 min", chat, msg_id, "still there" if alive else "REMOVED"
             )

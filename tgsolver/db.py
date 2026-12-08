@@ -55,6 +55,7 @@ class Database:
     ) -> None:
         self.url = database_url(target, read_only)
         self._lock = threading.RLock()
+        self._closed = False
         self._loop = asyncio.new_event_loop()
         self._thread = threading.Thread(target=self._loop.run_forever, name="state-db", daemon=True)
         self._thread.start()
@@ -93,6 +94,9 @@ class Database:
                 self.call(conn.close())
 
     def close(self) -> None:
+        if self._closed:  # closing twice is harmless, as with the former sqlite connection
+            return
+        self._closed = True
         self.call(self._engine.dispose())
         self._loop.call_soon_threadsafe(self._loop.stop)
         self._thread.join()
