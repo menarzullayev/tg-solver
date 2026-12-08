@@ -66,7 +66,7 @@ WARNINGS = {
 }
 
 
-def split_note(text):
+def split_note(text: str) -> tuple[str, str]:
     """(text without its closing AI-note quote, language code) for a page that carries the note in its footer;
     the text is returned unchanged when it does not end with the note."""
     lang = language_of(text)

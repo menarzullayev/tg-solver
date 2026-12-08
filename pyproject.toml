@@ -129,6 +129,7 @@ select = ["E", "F", "W", "I", "N", "UP", "B", "A", "C4", "SIM", "S", "ASYNC", "R
 "tgsolver/figure.py" = ["C408", "E501", "N803", "N806"]  # shortcut: long lines, dict() kwargs and math names (X, Y, N); reflow when next touched
 "tgsolver/graph.py" = ["B905", "C408", "E501", "N803"]  # shortcut: long lines, dict() kwargs and math names; zip without strict in plotting loops; reflow later
 "tgsolver/scheme.py" = ["B007", "B905", "C408", "E501", "E731", "N806"]  # shortcut: long lines, dict() kwargs, math names, unused loop vars, lambda helper; reflow later
+"tgsolver/handwrite.py" = ["B905", "C408", "E501", "E731", "RUF001", "RUF003", "RUF005", "S311", "UP031"]  # shortcut: long TeX/prose lines, lambdas as typed helpers, zip without strict in layout loops, Cyrillic and typographic text as data, random for drawing jitter (not security); reflow later
 "tgsolver/langcheck.py" = ["E501", "RUF001"]  # data: Uzbek apostrophe variants and Cyrillic letters are the subject; prompt strings are long by design
 "tgsolver/bio.py" = ["RUF001"]  # data: Cyrillic DNK/RNK terms in the regex and Telegram text, not lookalikes
 "tgsolver/lint.py" = ["RUF001"]  # data: the Unicode minus sign is the intended text of the hint
@@ -144,7 +145,6 @@ select = ["E", "F", "W", "I", "N", "UP", "B", "A", "C4", "SIM", "S", "ASYNC", "R
 "tgsolver/plan.py" = ["B905", "C408", "RUF007"]  # shortcut: zip without strict in a fixed-length pair loop and dict() kwargs; reflow later
 "tgsolver/product.py" = ["E501", "T201"]  # data: long prompt strings; T201 print is the CLI output (HANDOFF CLI ruling)
 "tgsolver/reactions.py" = ["E501"]  # data: Uzbek prose docstring
-"tgsolver/handwrite.py" = ["B905", "C408", "E501", "E731", "F841", "I001", "RUF001", "RUF003", "RUF005", "S311", "UP031"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
 "tgsolver/health.py" = ["B905", "DTZ007", "E501", "E731", "N806", "RUF007", "S112", "SIM105"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
 "tgsolver/housekeeping.py" = ["E501"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
 "tgsolver/lifecycle.py" = ["DTZ006", "E501", "E741", "SIM105", "SIM115"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
@@ -202,10 +202,6 @@ disable_error_code = ["no-untyped-call", "no-untyped-def"]  # shortcut: pre-PR1 
 [[tool.mypy.overrides]]
 module = "tgsolver.grouprules"
 disable_error_code = ["no-untyped-call", "no-untyped-def"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
-
-[[tool.mypy.overrides]]
-module = "tgsolver.handwrite"
-disable_error_code = ["arg-type", "attr-defined", "call-overload", "no-untyped-call", "no-untyped-def", "union-attr", "var-annotated"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
 
 [[tool.mypy.overrides]]
 module = "tgsolver.health"
