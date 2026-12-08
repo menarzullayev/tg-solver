@@ -7,10 +7,11 @@ book's), or chosen automatically so that no points or edges overlap.
 """
 
 import math
+from typing import Any
 
 import numpy as np
 
-from . import labels, flow, graph, plan, scheme
+from . import flow, graph, labels, plan, scheme
 
 MAX_POINTS, MAX_SEGMENTS, MAX_CIRCLES, MAX_FACES, MAX_SURFACES = 40, 80, 10, 12, 6
 MAX_ANGLES = 12
@@ -127,7 +128,7 @@ class FigureError(ValueError):
     pass
 
 
-def _num(v, what):
+def _num(v: Any, what: Any) -> Any:
     if (
         isinstance(v, bool)
         or not isinstance(v, (int, float))
@@ -138,7 +139,7 @@ def _num(v, what):
     return float(v)
 
 
-def validate(spec: dict) -> dict:
+def validate(spec: dict[str, Any]) -> dict[str, Any]:
     """Return {name: xyz array}; raise FigureError when the spec cannot be drawn safely."""
     if plan.is_plan(spec):
         try:
@@ -215,18 +216,18 @@ def validate(spec: dict) -> dict:
     return P
 
 
-def is_graph(spec) -> bool:
+def is_graph(spec: Any) -> bool:
     """Coordinate-plane mode: there are functions, or at least an x-range for bare axes."""
     g = spec.get("graph") or {}
     x0, x1 = g.get("x_min"), g.get("x_max")
     ranged = (
         all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (x0, x1))
-        and x1 - x0 > 1e-9
+        and float(x1 or 0) - float(x0 or 0) > 1e-9
     )
     return bool(g.get("functions")) or bool(g.get("curves")) or ranged
 
 
-def angle_mark(P, angle, radius):
+def angle_mark(P: Any, angle: Any, radius: Any) -> Any:
     """3D points of an angle mark at a vertex: an arc, or a small square for a right angle.
     Returns (outline points, label position)."""
     o = P[angle["at"]]
@@ -247,7 +248,7 @@ def angle_mark(P, angle, radius):
     ), o + 1.75 * radius * bisector
 
 
-def arc_on_page(o, a, b, radius):
+def arc_on_page(o: Any, a: Any, b: Any, radius: Any) -> Any:
     """An angle arc drawn in the picture plane between the two drawn rays o->a and o->b (2D points).
     Drawn in space and projected, the arc of an angle whose plane is seen nearly edge-on became a
     loop beside the rays (oliy_matematika_tv 2745856). Returns (outline, label position)."""
@@ -263,7 +264,7 @@ def arc_on_page(o, a, b, radius):
     return outline, o + 1.75 * radius * np.array([math.cos(mid), math.sin(mid)])
 
 
-def is_3d(spec, P) -> bool:
+def is_3d(spec: Any, P: Any) -> bool:
     if any(abs(p[2]) > 1e-9 for p in P.values()):
         return True
     return any(
@@ -271,11 +272,13 @@ def is_3d(spec, P) -> bool:
     )
 
 
-def _unit(v):
+def _unit(v: Any) -> Any:
     return np.asarray(v, float) / np.linalg.norm(v)
 
 
-def circle_points(center, radius, normal, n=181, u=None, flip=False):
+def circle_points(
+    center: Any, radius: Any, normal: Any, n: Any = 181, u: Any = None, flip: Any = False
+) -> Any:
     """Points of a circle; `u` fixes the in-plane direction where the parameter starts."""
     normal = _unit(normal)
     if u is None:
@@ -286,7 +289,7 @@ def circle_points(center, radius, normal, n=181, u=None, flip=False):
     return center + radius * (np.outer(np.cos(t), u) + np.outer(np.sin(t), v))
 
 
-def lateral_surface(spec, P, surface, n=181):
+def lateral_surface(spec: Any, P: Any, surface: Any, n: Any = 181) -> Any:
     """Generators of the surface from one circle to another circle (cylinder, truncated
     cylinder, frustum) or to a single point (cone): two (n, 3) arrays of matching points."""
     circles = {c["center"]: c for c in spec["circles"]}
@@ -309,7 +312,7 @@ def lateral_surface(spec, P, surface, n=181):
     return a, b
 
 
-def ortho_camera(az_deg, el_deg):
+def ortho_camera(az_deg: Any, el_deg: Any) -> Any:
     """3x2 matrix for an orthographic view: z is up, the eye is `el` degrees above the horizon."""
     az, el = math.radians(az_deg), math.radians(el_deg)
     right = np.array([-math.sin(az), math.cos(az), 0.0])
@@ -317,7 +320,7 @@ def ortho_camera(az_deg, el_deg):
     return np.c_[right, up]
 
 
-def view_score(cam, P, segments) -> float:
+def view_score(cam: Any, P: Any, segments: Any) -> float:
     """Smallest gap between any two points, or a point and an edge it is not on (0..1 of size)."""
     names = list(P)
     Q = {n: P[n] @ cam for n in names}
@@ -334,17 +337,17 @@ def view_score(cam, P, segments) -> float:
                 continue
             t = min(1.0, max(0.0, (Q[n] - Q[a]) @ d / L2))
             best = min(best, np.linalg.norm(Q[n] - (Q[a] + t * d)))
-    return best / size
+    return float(best / size)
 
 
-def auto_camera(P, segments):
+def auto_camera(P: Any, segments: Any) -> Any:
     views = [(az, el) for el in (15, 20, 25, 30, 35) for az in range(0, 360, 10)]
     return max(
         (ortho_camera(az, el) for az, el in views), key=lambda cam: view_score(cam, P, segments)
     )
 
 
-def fitted_camera(P, source_points, image_size):
+def fitted_camera(P: Any, source_points: Any, image_size: Any) -> Any:
     """Affine camera that puts the model where the same points sit in the task's picture."""
     w, h = image_size
     rows, target = [], []
@@ -361,7 +364,7 @@ def fitted_camera(P, source_points, image_size):
     return cam
 
 
-def render(spec: dict, out_path, image_size=None) -> str:
+def render(spec: dict[str, Any], out_path: Any, image_size: Any = None) -> str:
     """Draw the figure to a PNG. Returns how the view was chosen: '2d', 'fitted' or 'auto'."""
     import matplotlib
 
@@ -382,6 +385,7 @@ def render(spec: dict, out_path, image_size=None) -> str:
             raise FigureError(str(e)) from None
     segments = [(s["a"], s["b"]) for s in spec.get("segments") or []]
     if not is_3d(spec, P):
+        cam: Any
         cam, how = np.array([[1.0, 0], [0, 1.0], [0, 0]]), "2d"
     else:
         cam = fitted_camera(P, spec.get("source_points") or [], image_size) if image_size else None
@@ -402,10 +406,10 @@ def render(spec: dict, out_path, image_size=None) -> str:
             ax.fill(quad[:, 0], quad[:, 1], color=BLUE, alpha=0.13, lw=0)
         for i in range(0, len(a) - 1, 15):
             ax.plot([a[i, 0], b[i, 0]], [a[i, 1], b[i, 1]], color=BLUE, lw=0.7, alpha=0.85)
-    requests = []  # every label is placed at the end, clear of the others
+    requests: list[Any] = []  # every label is placed at the end, clear of the others
     # several arrowheads at one point covered it and each other (oliy_matematika_tv 2746074): there
     # they stop a little short of the point
-    heads = {}
+    heads: dict[Any, Any] = {}
     for s in spec.get("segments") or []:
         if s.get("arrow"):
             heads[s["b"]] = heads.get(s["b"], 0) + 1
@@ -494,7 +498,7 @@ HAND_INK = {
 _SOURCE_INK = {"ink": INK, "red": RED, "blue": BLUE, "label": "#C00000"}
 
 
-def hand_ink(path):
+def hand_ink(path: Any) -> Any:
     """Recolour a figure picture from the clean palette to the pencil one, and let the paper show through where
     a label box was white. Colours that belong to no palette entry (the curves of a graph) are kept."""
     import numpy as np
@@ -513,10 +517,11 @@ def hand_ink(path):
     Image.fromarray(a).save(path)
 
 
-def render_hand(spec: dict, out_path, image_size=None) -> str:
+def render_hand(spec: dict[str, Any], out_path: Any, image_size: Any = None) -> str:
     """The same figure as `render`, sketched in pencil on a transparent picture. A site plan stays exact:
     it is an AutoCAD-style drawing, and a wobbly road is a wrong road."""
     import matplotlib.pyplot as plt
+
     from . import handwrite
 
     if plan.is_plan(spec):
@@ -533,7 +538,7 @@ def render_hand(spec: dict, out_path, image_size=None) -> str:
     return how
 
 
-def image_size(path):
+def image_size(path: Any) -> Any:
     import matplotlib.image as mpimg
 
     h, w = mpimg.imread(path).shape[:2]

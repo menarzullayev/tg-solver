@@ -123,7 +123,7 @@ def _no_bold_face(record):
     return not record.getMessage().startswith("findfont: Failed to find font weight")
 
 
-def _setup():
+def _setup() -> None:
     global _ready
     if _ready:
         return
