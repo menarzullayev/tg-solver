@@ -1,3 +1,17 @@
 service.pid
 __pycache__/
 .venv/
+
+# local state and secrets: never commit (SQLite DBs, session files, env files, logs)
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.session
+*.session-journal
+.env
+.env.*
+!.env.example
+*.log
