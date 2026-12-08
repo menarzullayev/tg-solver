@@ -6,6 +6,8 @@ import datetime as dt
 import re
 import statistics
 import time
+from collections.abc import Callable
+from typing import Any, cast
 
 OWNERS_KEY = "owner_ids"
 THANKS = re.compile(r"ra[xh]mat|рахмат|raxmat|baraka|spasibo|спасибо", re.I)
@@ -23,7 +25,7 @@ REASONS = {
 }
 
 
-def parse_period(arg):
+def parse_period(arg: Any) -> Any:
     """None for all time, else the number of days; raises ValueError on anything else."""
     arg = (arg or "").strip().lower()
     if not arg:
@@ -36,7 +38,7 @@ def parse_period(arg):
     return days
 
 
-def _since(days):
+def _since(days: Any) -> Any:
     if days is None:
         return 0.0
     start = dt.datetime.now().replace(hour=0, minute=0, second=0, microsecond=0) - dt.timedelta(
@@ -45,16 +47,16 @@ def _since(days):
     return start.timestamp()
 
 
-def _num(n):
+def _num(n: Any) -> Any:
     return f"{n:,}".replace(",", " ")
 
 
-def compute(db, cfg, live_chats, days=None):
+def compute(db: Any, cfg: Any, live_chats: Any, days: Any = None) -> Any:
     """Everything the message shows, from state.db; read only."""
     since = _since(days)
     owners = {cfg.get("my_user_id"), *cfg.get(OWNERS_KEY, [])}
     drafts_chat = cfg.get("drafts_chat", "me")
-    q = lambda sql, *a: db.execute(sql, a).fetchall()
+    q: Callable[..., list[Any]] = lambda sql, *a: db.execute(sql, a).fetchall()
     chats = sorted(
         {r[0] for r in q("SELECT DISTINCT chat FROM jobs WHERE created>=?", since)} - {drafts_chat}
     )
@@ -139,7 +141,7 @@ def compute(db, cfg, live_chats, days=None):
         )
     }
     total["wait"] = statistics.median(waits_all) / 60 if waits_all else None
-    reasons = collections.Counter()
+    reasons: collections.Counter[Any] = collections.Counter()
     for o, d in q(
         "SELECT outcome, detail FROM jobs WHERE outcome LIKE 'draft%' AND created>=? AND chat!=?",
         since,
@@ -155,7 +157,7 @@ def compute(db, cfg, live_chats, days=None):
         since,
     )
     usage_from = q("SELECT min(ts) FROM usage")[0][0]
-    daily = collections.OrderedDict()
+    daily: collections.OrderedDict[Any, Any] = collections.OrderedDict()
     start = max(since, time.time() - 30 * 86400)
     for (ts,) in q(
         "SELECT min(created) FROM sent WHERE kind='reply' AND created>=? AND chat!=? GROUP BY chat, first_id",
@@ -192,7 +194,7 @@ def compute(db, cfg, live_chats, days=None):
     )
 
 
-def period_text(data):
+def period_text(data: Any) -> Any:
     first = dt.datetime.fromtimestamp(data["first"]).strftime("%Y-%m-%d") if data["first"] else "—"
     now = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
     if data["days"] is None:
@@ -200,7 +202,7 @@ def period_text(data):
     return "bugun" if data["days"] == 1 else f"oxirgi {data['days']} kun"
 
 
-def text(data):
+def text(data: Any) -> Any:
     """The summary under the pictures; short enough for an album caption (1024 characters)."""
     t, rows = data["total"], data["rows"]
     lines = [f"📊 tg-solver statistikasi — {period_text(data)}", ""]
@@ -232,7 +234,7 @@ def text(data):
     return out[:1000]
 
 
-def render(data, out_dir):
+def render(data: Any, out_dir: Any) -> Any:
     """Two PNGs: the table of groups and the daily chart. Returns their paths (the chart only when there
     is more than one day to show)."""
     import matplotlib
@@ -321,8 +323,8 @@ def render(data, out_dir):
         elif i % 2 == 0:
             cell.set_facecolor("#f7f9fd")
         if j == 0 and i > 0:
-            cell.get_text().set_ha("left")
-            cell._loc = "left"
+            cast(Any, cell.get_text()).set_ha("left")
+            cast(Any, cell)._loc = "left"
     ax.set_title(f"Guruhlar — {period_text(data)}", color=INK, fontsize=14, loc="left", pad=8)
     p = out_dir / "stat_groups.png"
     fig.savefig(p, bbox_inches="tight", facecolor="white")

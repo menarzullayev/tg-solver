@@ -10,6 +10,7 @@ import re
 import time
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from . import folders
 
@@ -62,7 +63,7 @@ Istalgan kuzatiladigan guruhda reply'siz:
 `.stat [kun|bugun]` — to'liq statistika shu guruhga"""
 
 
-def parse_command(text):
+def parse_command(text: Any) -> Any:
     """('name', 'argument') for a known command, else None. `.Solve x` and `.solve\\nx` both count."""
     m = _COMMAND.match((text or "").strip())
     if not m:
@@ -78,7 +79,7 @@ _LINK = re.compile(
 )
 
 
-def parse_message_link(arg):
+def parse_message_link(arg: Any) -> Any:
     """(chat, message id, note) from "https://t.me/guruh/123 izoh", "t.me/guruh/123" or "@guruh 123 izoh"; None
     for anything else (a private t.me/c/... link included)."""
     m = _LINK.match((arg or "").strip())
@@ -87,7 +88,7 @@ def parse_message_link(arg):
     return m.group(1), int(m.group(2)), m.group(3).strip()
 
 
-def chat_name(raw):
+def chat_name(raw: Any) -> Any:
     """'@Group', 't.me/Group', 'https://t.me/Group/12' -> 'Group'; None for anything else."""
     name = (
         re.sub(r"^(https?://)?t\.me/", "", (raw or "").strip(), flags=re.I)
@@ -100,7 +101,7 @@ def chat_name(raw):
 class Runtime:
     """Settings the owner changes from Telegram. Seeded from config.json once, then kept in a file."""
 
-    def __init__(self, path: Path, cfg: dict):
+    def __init__(self, path: Path, cfg: dict[str, Any]) -> None:
         self.path = path
         if path.exists():
             data = json.loads(path.read_text(encoding="utf-8"))
@@ -119,7 +120,7 @@ class Runtime:
             data["blocked"],
         )
 
-    def save(self):
+    def save(self) -> Any:
         self.path.write_text(
             json.dumps(
                 {
@@ -135,21 +136,21 @@ class Runtime:
             encoding="utf-8",
         )
 
-    def is_live(self, chat):
+    def is_live(self, chat: Any) -> Any:
         return self.live and self.chats.get(chat, {}).get("live", True)
 
-    def find_chat(self, raw):
+    def find_chat(self, raw: Any) -> Any:
         """A watched chat by the name the owner typed: '@Name', a t.me link, or the bare name."""
         name = (chat_name(raw) or (raw or "").strip().lstrip("@")).lower()
         return next((c for c in self.chats if c.lower() == name), None)
 
 
-def _since(days):
+def _since(days: Any) -> Any:
     start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
     return start - (days - 1) * 86400
 
 
-def summary(svc, days=1, chat=None):
+def summary(svc: Any, days: Any = 1, chat: Any = None) -> Any:
     """Counts of what happened to requests in the last `days` days (today = 1)."""
     rows = svc.store.jobs_since(_since(days))
     rows = [r for r in rows if chat is None or r["chat"] == chat]
@@ -170,11 +171,11 @@ def summary(svc, days=1, chat=None):
     return out, rows
 
 
-def _mode(svc, chat):
+def _mode(svc: Any, chat: Any) -> Any:
     return "jonli" if svc.rt.is_live(chat) else "qoralama"
 
 
-def handle_me(svc, cmd, name, arg):
+def handle_me(svc: Any, cmd: Any, name: Any, arg: Any) -> Any:
     """Run one management command and return the text of the answer (None: say nothing)."""
     rt = svc.rt
     if name == "help":

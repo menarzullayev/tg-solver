@@ -10,6 +10,7 @@ import json
 import logging
 import time
 from pathlib import Path
+from typing import Any, cast
 
 from . import llm
 
@@ -18,7 +19,7 @@ NEIGHBOUR_SECONDS = 180  # one person's messages closer than this belong to one 
 RETRY_SECONDS, MAX_TRIES = 1800, 3
 
 
-def answered(store, chat, rows):
+def answered(store: Any, chat: Any, rows: Any) -> Any:
     """Somebody replied with text or a picture to these messages, or to the message they reply to."""
     sender = rows[0]["sender_id"]
     ids = [r["id"] for r in rows]
@@ -32,12 +33,12 @@ def answered(store, chat, rows):
     return bool(store.replies_about(chat, ids))
 
 
-def candidates(store, chats, since, skip=lambda row: False):
+def candidates(store: Any, chats: Any, since: Any, skip: Any = lambda row: False) -> Any:
     """[(chat, [message ids])] of stale requests written after `since` and still unanswered, oldest first. A stale job
     may hold everything one person wrote during a long stop, so it is split where they paused."""
     out = []
     for chat in chats:
-        stale = set()
+        stale: set[Any] = set()
         for job in store.db.execute(
             "SELECT msg_ids FROM jobs WHERE chat=? AND outcome='stale'", (chat,)
         ):
@@ -45,7 +46,7 @@ def candidates(store, chats, since, skip=lambda row: False):
         if not stale:
             continue
         rows = [r for r in store.rows(chat, sorted(stale)) if r["ts"] >= since]
-        groups = []
+        groups: list[Any] = []
         for r in sorted(rows, key=lambda r: (r["sender_id"], r["id"])):
             last = groups[-1][-1] if groups else None
             if (
@@ -65,24 +66,24 @@ def candidates(store, chats, since, skip=lambda row: False):
 
 
 class Backlog:
-    def __init__(self, svc, clock=time.time):
+    def __init__(self, svc: Any, clock: Any = time.time) -> None:
         self.svc, self.clock = svc, clock
         self.path = Path(svc.data) / "backlog.json"
         self.running = False
         self.wait_until = 0
 
-    def load(self):
+    def load(self) -> Any:
         try:
             return json.loads(self.path.read_text(encoding="utf-8"))
         except FileNotFoundError:
             return {"items": [], "done": []}
 
-    def save(self, state):
+    def save(self, state: Any) -> Any:
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
         tmp.replace(self.path)
 
-    def add_job(self, groups, busy):
+    def add_job(self, groups: Any, busy: Any) -> Any:
         """One backlog item at a time, only in a chat that has nothing else to do."""
         if self.running or self.clock() < self.wait_until or not self.path.exists():
             return
@@ -102,11 +103,11 @@ class Backlog:
             ]
             return
 
-    def run(self, item, rows):
+    def run(self, item: Any, rows: Any) -> Any:
         """Never raises: the normal retry queue is for live messages. A model error happens before anything is sent,
         so it is tried again later; any other error drops the item, because the answer may already be in the group."""
         try:
-            outcome = "gone"
+            outcome: str | None = "gone"
             if rows and answered(self.svc.store, item["chat"], rows):
                 outcome = "answered_meanwhile"
             elif rows:
@@ -146,7 +147,7 @@ class Backlog:
         )
 
 
-def report(svc):
+def report(svc: Any) -> Any:
     state = svc.backlog.load()
     print(f"left {len(state['items'])}, done {len(state['done'])}")
     for d in state["done"]:
@@ -166,7 +167,7 @@ def report(svc):
         )
 
 
-def main():
+def main() -> Any:
     from .service import BOT_SENDER, ROOT, Service, is_small_talk
 
     ap = argparse.ArgumentParser(
@@ -175,13 +176,13 @@ def main():
     ap.add_argument("--days", type=float, default=7)
     ap.add_argument("--report", action="store_true")
     args = ap.parse_args()
-    svc = Service(json.loads((ROOT / "config.json").read_text(encoding="utf-8")))
+    svc = cast(Any, Service)(json.loads((ROOT / "config.json").read_text(encoding="utf-8")))
     if args.report:
         return report(svc)
     skip = lambda r: (
         bool(BOT_SENDER.search(r["sender"] or ""))
         or (r["sender_id"] or 0) < 0
-        or is_small_talk(r["text"], r["media"])
+        or cast(Any, is_small_talk)(r["text"], r["media"])
     )
     found = candidates(svc.store, list(svc.rt.chats), time.time() - args.days * 86400, skip)
     state = svc.backlog.load()

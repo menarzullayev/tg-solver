@@ -1,17 +1,18 @@
 """Minimal MCP stdio client for the shared Telegram server (mcp_share.py shim)."""
 
 import json
-import re
 import queue
+import re
 import subprocess
 import sys
 import threading
 from pathlib import Path
+from typing import Any
 
 SENDER_ID_MARK = re.compile(r"\[id=-?\d+\]")
 
 
-def legacy_senders(payload):
+def legacy_senders(payload: Any) -> Any:
     """Write every message's sender the way the older chigwell/telegram-mcp did: "Name (@user) [id=123]".
 
     Upstream (2026-11) puts only the name in "sender" and the id and username in "sender_id" and
@@ -45,9 +46,9 @@ class McpError(RuntimeError):
 class _Conn:
     """One server process and the callers waiting on it, keyed by request id."""
 
-    def __init__(self, proc):
+    def __init__(self, proc: Any) -> None:
         self.proc = proc
-        self.waiters = {}
+        self.waiters: dict[Any, Any] = {}
         self.closed = False
         self.lock = threading.Lock()  # waiters, closed
         self.write_lock = threading.Lock()  # one request line at a time on stdin
@@ -57,20 +58,20 @@ class McpClient:
     """Thread-safe (DECISION-006 T6): several worker threads may call() at once over the one server process.
     Each request has its own reply queue, so a reply is never taken by (or lost to) another caller."""
 
-    def __init__(self, server: str, command=None):
+    def __init__(self, server: str, command: Any = None) -> None:
         """server: an MCP server name, or "name#session" for a multi-account server (telegram-userbot-pro):
         every call then carries that `session`, so one shared server serves each account separately."""
         self.server = server
         name, _, session = server.partition("#")
         self.session = session or None
         self.command = command or [sys.executable, str(SHIM), name]
-        self.proc = None
-        self._conn = None
+        self.proc: Any = None
+        self._conn: Any = None
         self._id = 0
         self._id_lock = threading.Lock()
         self._conn_lock = threading.RLock()
 
-    def start(self):
+    def start(self) -> None:
         # A fresh connection object per start: the reader of a connection that was closed still wakes
         # its own waiters at end-of-stream, and must not end the new connection with it.
         with self._conn_lock:
@@ -99,14 +100,14 @@ class McpClient:
             )
             self._send(conn, {"jsonrpc": "2.0", "method": "notifications/initialized"})
 
-    def close(self):
+    def close(self) -> Any:
         with self._conn_lock:
             if self.proc and self.proc.poll() is None:
                 self.proc.terminate()
             self.proc = None
 
     @staticmethod
-    def _reader(conn):
+    def _reader(conn: Any) -> Any:
         for line in conn.proc.stdout:
             line = line.strip()
             if not line:
@@ -126,7 +127,7 @@ class McpClient:
             q.put(None)
 
     @staticmethod
-    def _send(conn, obj):
+    def _send(conn: Any, obj: Any) -> Any:
         try:
             with conn.write_lock:
                 conn.proc.stdin.write(json.dumps(obj, ensure_ascii=False) + "\n")
@@ -134,11 +135,11 @@ class McpClient:
         except (OSError, AttributeError, ValueError) as e:
             raise McpError(f"connection lost: {e}") from e
 
-    def _request(self, conn, method, params, timeout):
+    def _request(self, conn: Any, method: Any, params: Any, timeout: Any) -> Any:
         with self._id_lock:
             self._id += 1
             rid = self._id
-        q: queue.Queue = queue.Queue()
+        q: queue.Queue[Any] = queue.Queue()
         with conn.lock:
             if conn.closed:
                 raise McpError("server closed the connection")
@@ -158,7 +159,7 @@ class McpClient:
             raise McpError(str(msg["error"]))
         return msg.get("result", {})
 
-    def call(self, tool: str, args: dict, timeout: float = 120):
+    def call(self, tool: str, args: dict[str, Any], timeout: float = 120) -> Any:
         """Call a tool; return its text payload parsed as JSON when possible."""
         with self._conn_lock:
             if self.proc is None or self.proc.poll() is not None:

@@ -141,12 +141,16 @@ select = ["E", "F", "W", "I", "N", "UP", "B", "A", "C4", "SIM", "S", "ASYNC", "R
 "tgsolver/retry.py" = ["E501"]  # shortcut: long lines; reflow when next touched
 "tgsolver/survival.py" = ["E501", "S608"]  # shortcut: long lines and a SQL string built from constants only; reflow later
 "tgsolver/watch.py" = ["E501"]  # shortcut: long lines; reflow when next touched
+"tgsolver/backlog.py" = ["B023", "E501", "E731", "S608", "T201"]  # shortcut: E501 and one closure over the loop item that is returned at once (B023 false alarm); SQL built from constants; T201 is the backlog CLI output
+"tgsolver/control.py" = ["DTZ005", "DTZ006", "E501"]  # shortcut: local-time formatting of schedule times and long lines; reflow later
+"tgsolver/dmcopy.py" = ["E501", "RUF001", "RUF059", "S110"]  # data: Uzbek text in patterns; shortcut: long lines, one try/except-pass and an unused unpacked name; reflow later
+"tgsolver/mcp_client.py" = ["E501", "S603"]  # shortcut: long lines; S603 is the MCP server command from our own config (argv list, no shell)
+"tgsolver/recent.py" = ["E501", "E741", "RUF001"]  # data: Uzbek apostrophe variants are the subject of the matching; shortcut: long lines and a short loop variable
+"tgsolver/stats.py" = ["B905", "C408", "DTZ005", "DTZ006", "DTZ012", "E501", "E731", "S608"]  # shortcut: local calendar days and long lines; SQL built from constants; reflow later
+"tgsolver/store.py" = ["E501", "S101", "S608"]  # shortcut: long lines; an assert kept as an invariant check; SQL placeholders built from constants
 "tgsolver/langcheck.py" = ["E501", "RUF001"]  # data: Uzbek apostrophe variants and Cyrillic letters are the subject; prompt strings are long by design
 "tgsolver/bio.py" = ["RUF001"]  # data: Cyrillic DNK/RNK terms in the regex and Telegram text, not lookalikes
 "tgsolver/lint.py" = ["RUF001"]  # data: the Unicode minus sign is the intended text of the hint
-"tgsolver/backlog.py" = ["B023", "E501", "E731", "S608", "T201"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
-"tgsolver/control.py" = ["DTZ005", "DTZ006", "E501"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
-"tgsolver/dmcopy.py" = ["E501", "RUF001", "RUF059", "S110"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
 "tgsolver/autofix.py" = ["E501", "RUF005"]  # shortcut: long Uzbek docstrings and one list concatenation; reflow when next touched
 "tgsolver/flow.py" = ["B905", "C408", "E501", "RUF007"]  # shortcut: long docstring, dict() kwargs, zip in plotting loops; reflow later
 "tgsolver/plan.py" = ["B905", "C408", "RUF007"]  # shortcut: zip without strict in a fixed-length pair loop and dict() kwargs; reflow later
@@ -155,12 +159,8 @@ select = ["E", "F", "W", "I", "N", "UP", "B", "A", "C4", "SIM", "S", "ASYNC", "R
 "tgsolver/health.py" = ["B905", "DTZ007", "E501", "E731", "N806", "RUF007", "S112", "SIM105"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
 "tgsolver/llm.py" = ["E501", "I001", "S603", "SIM105"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
 "tgsolver/llm_api.py" = ["C408", "DTZ011", "E501", "E731", "RUF005"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
-"tgsolver/mcp_client.py" = ["E501", "I001", "S603"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
 "tgsolver/mirror.py" = ["DTZ006", "E501"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
-"tgsolver/recent.py" = ["E501", "E741", "RUF001"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
 "tgsolver/service.py" = ["B007", "C416", "DTZ005", "DTZ006", "E501", "E731", "F401", "I001", "N818", "RUF001", "RUF005", "RUF012", "S110", "S608", "SIM102", "SIM105", "SIM115", "SIM905", "T201", "UP031"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
-"tgsolver/stats.py" = ["B905", "C408", "DTZ005", "DTZ006", "DTZ012", "E501", "E731", "S608"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
-"tgsolver/store.py" = ["E501", "S101", "S608"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
 "tools/day_report.py" = ["B007", "DTZ005", "DTZ007", "E501", "F401", "RUF021", "T201"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
 "tools/draft_eval.py" = ["DTZ001", "DTZ005", "E501", "E731", "E741", "I001", "S608", "T201"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
 "tools/latency_report.py" = ["DTZ007", "E501", "E731", "T201"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
@@ -176,18 +176,6 @@ files = ["tgsolver"]
 explicit_package_bases = true
 
 [[tool.mypy.overrides]]
-module = "tgsolver.backlog"
-disable_error_code = ["assignment", "no-untyped-call", "no-untyped-def", "var-annotated"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
-
-[[tool.mypy.overrides]]
-module = "tgsolver.control"
-disable_error_code = ["no-untyped-call", "no-untyped-def", "type-arg"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
-
-[[tool.mypy.overrides]]
-module = "tgsolver.dmcopy"
-disable_error_code = ["no-untyped-call", "no-untyped-def"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
-
-[[tool.mypy.overrides]]
 module = "tgsolver.health"
 disable_error_code = ["assignment", "no-untyped-call", "no-untyped-def", "type-arg", "var-annotated"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
 
@@ -200,28 +188,12 @@ module = "tgsolver.llm_api"
 disable_error_code = ["arg-type", "assignment", "call-overload", "comparison-overlap", "no-untyped-call", "no-untyped-def"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
 
 [[tool.mypy.overrides]]
-module = "tgsolver.mcp_client"
-disable_error_code = ["assignment", "no-untyped-call", "no-untyped-def", "type-arg"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
-
-[[tool.mypy.overrides]]
 module = "tgsolver.mirror"
 disable_error_code = ["no-untyped-call", "no-untyped-def", "operator", "union-attr"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
 
 [[tool.mypy.overrides]]
-module = "tgsolver.recent"
-disable_error_code = ["no-untyped-call", "no-untyped-def"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
-
-[[tool.mypy.overrides]]
 module = "tgsolver.service"
 disable_error_code = ["arg-type", "assignment", "attr-defined", "dict-item", "index", "no-untyped-call", "no-untyped-def", "var-annotated"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
-
-[[tool.mypy.overrides]]
-module = "tgsolver.stats"
-disable_error_code = ["attr-defined", "no-untyped-call", "no-untyped-def", "var-annotated"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
-
-[[tool.mypy.overrides]]
-module = "tgsolver.store"
-disable_error_code = ["no-untyped-call", "no-untyped-def", "type-arg", "var-annotated"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
 
 [[tool.mypy.overrides]]
 module = ["jsonschema", "jsonschema.*"]

@@ -15,6 +15,7 @@ import logging
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
+from typing import Any
 
 log = logging.getLogger("tgsolver")
 
@@ -31,13 +32,13 @@ OPT_OUT = re.compile(
 )
 
 
-def is_opt_out(text):
+def is_opt_out(text: Any) -> Any:
     """A short reply that means "stop writing to me". Long messages are questions or tasks, never an opt-out."""
     text = (text or "").strip()
     return 0 < len(text) <= 60 and OPT_OUT.search(text) is not None
 
 
-def classify_error(text):
+def classify_error(text: Any) -> Any:
     """'flood' | 'blocked' | 'refused' | 'unknown' from the server's error text (Telegram RPC names)."""
     s = (text or "").upper()
     if (
@@ -70,15 +71,15 @@ def classify_error(text):
 
 
 class DMCopy:
-    def __init__(self, svc):
+    def __init__(self, svc: Any) -> None:
         self.svc = svc
-        self.pool = None
+        self.pool: Any = None
 
     # ---------- state ----------
-    def enabled(self):
+    def enabled(self) -> Any:
         return bool(self.svc.cfg.get("dm_copy", False))
 
-    def pause_until(self):
+    def pause_until(self) -> Any:
         try:
             return float(
                 json.loads((self.svc.data / PAUSE_FILE).read_text(encoding="utf-8")).get("until", 0)
@@ -86,7 +87,7 @@ class DMCopy:
         except OSError, ValueError:
             return 0.0
 
-    def pause(self, why):
+    def pause(self, why: Any) -> Any:
         until = time.time() + PAUSE_SECONDS
         (self.svc.data / PAUSE_FILE).write_text(
             json.dumps({"until": until, "why": why}), encoding="utf-8"
@@ -104,7 +105,7 @@ class DMCopy:
             log.warning("dm pause alert not sent: %s", e)
 
     # ---------- who gets a copy ----------
-    def recipient(self, chat, target, sender_id):
+    def recipient(self, chat: Any, target: Any, sender_id: Any) -> Any:
         """The person the group reply is addressed to: the author of the message it answers (`target`, the requester's
         own message). A third person whose photo the requester pointed at did not ask us and gets nothing; if the
         message is unknown the sender of the request is used."""
@@ -116,7 +117,7 @@ class DMCopy:
             pass
         return int(sender_id) if sender_id else 0
 
-    def eligible(self, chat, target, asker):
+    def eligible(self, chat: Any, target: Any, asker: Any) -> Any:
         """(True, "") or (False, why)."""
         s = self.svc
         if not self.enabled():
@@ -142,7 +143,9 @@ class DMCopy:
         return True, ""
 
     # ---------- delivery ----------
-    def queue(self, chat, target, text, photos, answer_ids, sender_id):
+    def queue(
+        self, chat: Any, target: Any, text: Any, photos: Any, answer_ids: Any, sender_id: Any
+    ) -> Any:
         """Called after the group answer is posted. Returns at once; the copy is sent on the worker."""
         try:
             asker = self.recipient(chat, target, sender_id)
@@ -162,7 +165,9 @@ class DMCopy:
             log.warning("dm copy not queued: %s", e)
             return False
 
-    def deliver(self, chat, target, text, photos, answer_ids, asker):
+    def deliver(
+        self, chat: Any, target: Any, text: Any, photos: Any, answer_ids: Any, asker: Any
+    ) -> Any:
         s = self.svc
         ok, why = self.eligible(
             chat, target, asker
@@ -199,7 +204,7 @@ class DMCopy:
         log.info("%s/%s: DM copy sent to %s: %s", chat, target, asker, sent)
         time.sleep(GAP_SECONDS)
 
-    def check_refusals(self):
+    def check_refusals(self) -> Any:
         recent = self.svc.store.dm_recent_statuses(REFUSAL_WINDOW)
         if (
             len(recent) >= REFUSAL_WINDOW
@@ -207,7 +212,7 @@ class DMCopy:
         ):
             self.pause(f"so'nggi {REFUSAL_WINDOW} urinishdan {REFUSAL_LIMIT} tasi rad etildi/xato")
 
-    def shutdown(self):
+    def shutdown(self) -> Any:
         if self.pool is not None:
             self.pool.shutdown(wait=True)
             self.pool = None
