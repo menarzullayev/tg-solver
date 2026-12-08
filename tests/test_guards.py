@@ -13,6 +13,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
+from rawsql import raw
+
 from tgsolver import service
 from tgsolver.service import SOLVE_SCHEMA, TRIAGE_SCHEMA, VERIFY_SCHEMA, Service
 
@@ -184,7 +186,7 @@ class DeletedPhotoTest(GuardTest):
         with mock.patch.object(service.llm, "run", self.fake_run):
             self.svc.process(st.rows(GROUP, [20]))
         self.assertEqual(self.svc.tg.chats(), [])
-        self.assertEqual(st.db.execute("select outcome from jobs").fetchone()[0], "deleted")
+        self.assertEqual(raw(st, "select outcome from jobs").fetchone()[0], "deleted")
 
     def test_text_with_a_deleted_photo_is_still_solved(self):
         self.gone({10, 11})
@@ -339,7 +341,7 @@ class ChemistryGateTest(GuardTest):
         self.solve["message"] = self.UNBALANCED
         self.verify.update(verdict="incorrect", issue_kind="answer", issues="wrong product")
         self.assertEqual(self.run_request(), ["me"])
-        detail = self.svc.store.db.execute("select detail from jobs").fetchone()[0]
+        detail = raw(self.svc.store, "select detail from jobs").fetchone()[0]
         self.assertIn("tekshiruv: incorrect", detail)
         self.assertIn("ham: chem", detail)
 
@@ -668,7 +670,7 @@ class RemovedPhotoQuestionTest(unittest.TestCase):
         )
 
     def outcome(self):
-        return self.g.svc.store.db.execute("select outcome from jobs").fetchone()[0]
+        return raw(self.g.svc.store, "select outcome from jobs").fetchone()[0]
 
     def test_no_question_and_no_draft_when_the_photo_was_removed(self):
         self.assertEqual(self.g.run_request(), [])

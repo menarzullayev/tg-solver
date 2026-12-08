@@ -11,6 +11,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
+from rawsql import raw
+
 from tgsolver import service
 from tgsolver.langcheck import LANG_FIX_SCHEMA
 from tgsolver.service import REPAIR_SCHEMA, SOLVE_SCHEMA, TRIAGE_SCHEMA, VERIFY_SCHEMA, Service
@@ -237,9 +239,7 @@ class Base(unittest.TestCase):
         self.svc.process(self.svc.store.rows(chat, [i]), **kw)
 
     def job(self):
-        return self.svc.store.db.execute(
-            "SELECT outcome, detail FROM jobs ORDER BY job DESC"
-        ).fetchone()
+        return raw(self.svc.store, "SELECT outcome, detail FROM jobs ORDER BY job DESC").fetchone()
 
     def outcomes(self):
-        return [r[0] for r in self.svc.store.db.execute("SELECT outcome FROM jobs ORDER BY job")]
+        return [r[0] for r in raw(self.svc.store, "SELECT outcome FROM jobs ORDER BY job")]

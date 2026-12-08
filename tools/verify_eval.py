@@ -17,7 +17,6 @@ import json
 import math
 import random
 import re
-import sqlite3
 import sys
 from datetime import datetime
 from fractions import Fraction
@@ -28,6 +27,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from tgsolver import llm  # noqa: E402
+from tgsolver.store import Store  # noqa: E402
 from tgsolver.service import CHECK_IN, VERIFY_SCHEMA, prompt as load_prompt  # noqa: E402
 
 DATA = Path.home() / ".tg-solver"
@@ -252,8 +252,7 @@ def load_cases(data=DATA, conf=None):
     the 15-message context, and the author's photos from the last 30 minutes. A job is skipped
     when its photos are not cached or when earlier answers were part of its prompt (not rebuilt)."""
     conf = conf or json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
-    db = sqlite3.connect(f"file:{(data / 'state.db').as_posix()}?mode=ro", uri=True)
-    db.row_factory = sqlite3.Row
+    db = Store(data / "state.db", read_only=True)
     langs = conf.get("languages", {})
     cases = []
     for f in sorted((data / "jobs").glob("*.json")):
@@ -272,16 +271,10 @@ def load_cases(data=DATA, conf=None):
         ):
             continue
         ids, chat = j.get("ids") or [], j["chat"]
-        q = ",".join("?" * len(ids))
-        batch = db.execute(
-            f"SELECT * FROM messages WHERE chat=? AND id IN ({q}) ORDER BY id", (chat, *ids)
-        ).fetchall()
+        batch = db.rows(chat, ids)
         if not batch or len(batch) != len(ids):
             continue
-        context = db.execute(
-            "SELECT * FROM messages WHERE chat=? AND id<? ORDER BY id DESC LIMIT ?",
-            (chat, min(ids), conf["context_messages"]),
-        ).fetchall()[::-1]
+        context = db.context(chat, min(ids), conf["context_messages"])
         recent = max(r["ts"] for r in batch) - conf["context_image_minutes"] * 60
         sender = batch[0]["sender_id"]
         photo_rows = (
@@ -295,15 +288,7 @@ def load_cases(data=DATA, conf=None):
         paths = [data / "media" / f"{chat}_{r['id']}.jpg" for r in photo_rows]
         if any(not p.exists() for p in paths):
             continue
-        try:
-            questions = {
-                r[0]
-                for r in db.execute(
-                    "SELECT msg_id FROM sent WHERE chat=? AND kind='question'", (chat,)
-                )
-            }
-        except sqlite3.Error:
-            questions = set()
+        questions = db.question_ids(chat)
         cases.append(
             {
                 "case": f.stem,

@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 from matplotlib import font_manager
+from rawsql import raw
 
 from tgsolver import handwrite as hw
 from tgsolver import service
@@ -162,16 +163,14 @@ class ProcessTest(unittest.TestCase):
         self.run_in("ruchat")
         self.assertEqual((self.lang_fixes, self.repairs), (1, 0))
         self.assertIn("Reply language: Russian", self.systems[id(LANG_FIX_SCHEMA)])
-        self.assertEqual(
-            self.svc.store.db.execute("SELECT outcome FROM jobs").fetchone()[0], "replied"
-        )
+        self.assertEqual(raw(self.svc.store, "SELECT outcome FROM jobs").fetchone()[0], "replied")
         self.assertEqual(self.svc.lang.snapshot()["fix_ok"], 1)
 
     def test_a_language_fix_that_does_not_help_makes_a_draft_not_a_post(self):
         self.answers = [UZ, UZ, UZ]  # solve, the language fix, the layout repair
         self.run_in("ruchat")
         self.assertEqual(self.lang_fixes, 1)  # one call, no second try
-        out = self.svc.store.db.execute("SELECT outcome, detail FROM jobs").fetchone()
+        out = raw(self.svc.store, "SELECT outcome, detail FROM jobs").fetchone()
         self.assertEqual(out["outcome"], "draft")
         self.assertIn("tili/yozuvi", out["detail"])
         self.assertEqual(self.svc.lang.snapshot()["unverified"], 1)

@@ -9,6 +9,7 @@ import threading
 import time
 import unittest
 
+from rawsql import raw
 from tgsolver import llm, service
 from tgsolver.mcp_client import McpClient
 from tgsolver.store import Store
@@ -251,8 +252,8 @@ class SharedStateTest(unittest.TestCase):
             for t in threads:
                 t.join(60)
             self.assertEqual(errors, [])
-            self.assertEqual(store.db.execute("SELECT count(*) FROM jobs").fetchone()[0], 200)
-            self.assertEqual(store.db.execute("SELECT count(*) FROM usage").fetchone()[0], 200)
+            self.assertEqual(raw(store, "SELECT count(*) FROM jobs").fetchone()[0], 200)
+            self.assertEqual(raw(store, "SELECT count(*) FROM usage").fetchone()[0], 200)
             store.db.close()
 
     def test_usage_is_booked_to_the_thread_that_spent_it(self):

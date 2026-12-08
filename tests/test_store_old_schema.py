@@ -1,7 +1,8 @@
-"""A state.db written by the pre-SQLAlchemy build (master 91e5282) must open with the current Store and read back.
+"""A state.db written by the pre-SQLAlchemy build (master 91e5282) must open with the current Store.
 
-The DDL below is the SCHEMA of tgsolver/store.py on master 91e5282, copied verbatim: it is the frozen shape of
-every live state.db. The rows are written with the stdlib driver on purpose: the test simulates the old build.
+The DDL below is the SCHEMA of tgsolver/store.py on master 91e5282, copied verbatim: it is the frozen
+shape of every live state.db. The rows are written with the stdlib driver on purpose: the test simulates
+the old build.
 """
 
 import sqlite3

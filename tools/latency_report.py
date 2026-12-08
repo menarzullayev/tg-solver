@@ -17,8 +17,9 @@ import argparse
 import collections
 import datetime
 import os
-import sqlite3
 import statistics as st
+import sys
+from pathlib import Path
 
 
 def pct(v, p):
@@ -26,20 +27,21 @@ def pct(v, p):
     return v[min(len(v) - 1, int(len(v) * p))] if v else float("nan")
 
 
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from tgsolver.store import Store  # noqa: E402
+
+
 def load(db, since, until):
-    c = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
-    mts = {
-        (r[0], r[1]): (r[2], r[3]) for r in c.execute("SELECT chat, id, ts, media FROM messages")
-    }
+    c = Store(db, read_only=True)
+    mts = {(r[0], r[1]): (r[2], r[3]) for r in c.all_messages()}
     usage = collections.defaultdict(list)
-    for ts, chat, mid, stage, model in c.execute(
-        "SELECT ts, chat, msg_id, stage, model FROM usage ORDER BY ts"
-    ):
+    for ts, chat, mid, stage, model in c.usage_rows():
         usage[(chat, mid)].append((ts, stage, model))
     rows = []
-    for chat, origin, batch, target, created in c.execute(
-        "SELECT chat, origin_chat, batch_ids, target_id, created FROM sent WHERE kind='reply'"
-    ):
+    for chat, origin, batch, target, created in c.reply_rows():
         if created < since or created > until:
             continue
         ch = origin or chat

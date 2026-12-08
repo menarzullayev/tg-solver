@@ -5,6 +5,7 @@ import unittest
 from unittest import mock
 
 from test_clarify import GROUP, Base
+from rawsql import raw
 from tgsolver import service
 from tgsolver.service import SOLVE_SCHEMA, TRIAGE_SCHEMA, is_image
 
@@ -79,7 +80,7 @@ class ProcessTest(Base):
             self.svc.process(self.svc.store.rows(GROUP, [11]))
 
     def outcome(self):
-        return self.svc.store.db.execute("SELECT outcome FROM jobs").fetchone()[0]
+        return raw(self.svc.store, "SELECT outcome FROM jobs").fetchone()[0]
 
     def test_the_photo_up_the_chain_reaches_the_models(self):
         self.add(1, media="photo")

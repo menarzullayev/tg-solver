@@ -6,9 +6,11 @@ import json
 import sqlite3
 
 import pytest
+from rawsql import raw
 
-from tgsolver import health, store
+from tgsolver import health
 from tgsolver.health import TASHKENT, Thresholds
+from tgsolver.store import Store
 
 NOW = dt.datetime(2026, 11, 17, 12, 0, tzinfo=TASHKENT).timestamp()
 TH = Thresholds(check_every_s=0)
@@ -27,10 +29,7 @@ def env(tmp_path):
     data = tmp_path / "data"
     data.mkdir()
     db = data / "state.db"
-    conn = sqlite3.connect(db)
-    conn.executescript(store.SCHEMA)
-    conn.commit()
-    conn.close()
+    Store(db).close()
     return data, db
 
 
@@ -102,7 +101,7 @@ def add_cost(db, ts, cost, stage="solve", chat="g1"):
 
 def sig_for(env, now=NOW, th=TH):
     data, db = env
-    conn = sqlite3.connect(db)
+    conn = Store(db)
     try:
         return health.collect(now, data, conn, th)
     finally:
@@ -295,7 +294,7 @@ def active_sig(**kw):
 
 
 def run_engine(db, sig, now):
-    conn = sqlite3.connect(db)
+    conn = Store(db)
     eng = health.AlertEngine(conn, TH)
     sent = eng.step(sig, now)
     for p in sent:
@@ -347,21 +346,20 @@ def test_types_are_independent(env):
 def test_state_persists_across_engine_instances_and_table_created(env):
     _, db = env
     run_engine(db, active_sig(cost_today=25.0), NOW)
-    c = sqlite3.connect(db)
-    assert c.execute("SELECT type, state FROM health_alerts").fetchall() == [
+    c = Store(db)
+    assert raw(c, "SELECT type, state FROM health_alerts").fetchall() == [
         ("daily_cost", "alerting")
     ]
     c.close()
     assert run_engine(db, active_sig(cost_today=25.0), NOW + 10) == []  # a new engine remembers
 
 
-def test_ensure_schema_is_idempotent(env):
-    _, db = env
-    c = sqlite3.connect(db)
-    health.ensure_schema(c)
-    health.ensure_schema(c)
-    assert c.execute("SELECT count(*) FROM health_alerts").fetchone()[0] == 0
-    c.close()
+def test_store_open_is_idempotent_and_creates_alert_table(env):
+    data, db = env
+    for _ in range(2):
+        c = Store(db)
+        assert raw(c, "SELECT count(*) FROM health_alerts").fetchone()[0] == 0
+        c.close()
 
 
 # ---------------------------------------------------------------- tick
@@ -498,7 +496,7 @@ def test_report_empty_db_and_optional_lines(env):
 def test_report_accepts_open_connection(env):
     _, db = env
     day = report_db(db)
-    c = sqlite3.connect(db)
+    c = Store(db)
     assert health.build_daily_report(c, day) == health.build_daily_report(db, day)
-    c.execute("SELECT 1")  # still open: the report did not close it
+    raw(c, "SELECT 1")  # still open: the report did not close it
     c.close()

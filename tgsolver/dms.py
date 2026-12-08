@@ -101,9 +101,5 @@ class DMWatch:
     def owner_busy(self, chat: Any) -> Any:
         """The owner wrote here in the last half hour: it is the owner's conversation."""
         # the service's own answers are 'me' too: only what the owner typed counts
-        row = self.svc.store.db.execute(
-            "SELECT max(ts) FROM messages WHERE chat=? AND status='me' AND id NOT IN "
-            "(SELECT msg_id FROM sent WHERE chat=?)",
-            (chat, chat),
-        ).fetchone()
-        return bool(row and row[0] and time.time() - row[0] < self.owner_quiet)
+        last = self.svc.store.owner_last_ts(chat)
+        return bool(last and time.time() - last < self.owner_quiet)

@@ -4,6 +4,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from rawsql import raw
+
 from tgsolver import survival
 from tgsolver.store import Store
 
@@ -19,19 +21,19 @@ class SurvivalTest(unittest.TestCase):
         self.addCleanup(self.db.close)  # runs before the folder goes (Windows keeps open files)
 
     def post(self, chat, msg_id, at):
-        self.db.execute(
+        raw(
+            self.store,
             "INSERT INTO sent VALUES (?,?,?,?,?,?,?,?,?,?,0)",
             (chat, msg_id, msg_id, "reply", chat, 1, "1", "t", None, at),
         )
-        self.db.commit()
 
     def test_only_old_enough_unchecked_replies_in_watched_chats_are_due(self):
         self.post("KIMYO_S_A", 10, T0)
         self.post("KIMYO_S_A", 11, T0 + 590)  # younger than 10 minutes
         self.post("other", 12, T0)  # NEGATIVE: not a watched chat
-        self.assertEqual(survival.due(self.db, ["KIMYO_S_A"], T0 + 600), [("KIMYO_S_A", 10)])
-        survival.record(self.db, "KIMYO_S_A", 10, True, T0 + 600)
-        self.assertEqual(survival.due(self.db, ["KIMYO_S_A"], T0 + 600), [])  # checked once only
+        self.assertEqual(survival.due(self.store, ["KIMYO_S_A"], T0 + 600), [("KIMYO_S_A", 10)])
+        survival.record(self.store, "KIMYO_S_A", 10, True, T0 + 600)
+        self.assertEqual(survival.due(self.store, ["KIMYO_S_A"], T0 + 600), [])  # checked once only
 
     def test_a_removed_message_is_seen(self):
         self.assertTrue(survival.gone({"ok": True, "data": [{"id": 5, "empty": True}]}, 5))
@@ -41,10 +43,12 @@ class SurvivalTest(unittest.TestCase):
         )  # NEGATIVE: still there
 
     def test_the_second_removal_in_a_row_is_flagged(self):
-        self.assertFalse(survival.record(self.db, "K", 1, False, T0))
-        self.assertTrue(survival.record(self.db, "K", 2, False, T0 + 1))
-        survival.record(self.db, "K", 3, True, T0 + 2)
-        self.assertFalse(survival.record(self.db, "K", 4, False, T0 + 3))  # NEGATIVE: not in a row
+        self.assertFalse(survival.record(self.store, "K", 1, False, T0))
+        self.assertTrue(survival.record(self.store, "K", 2, False, T0 + 1))
+        survival.record(self.store, "K", 3, True, T0 + 2)
+        self.assertFalse(
+            survival.record(self.store, "K", 4, False, T0 + 3)
+        )  # NEGATIVE: not in a row
 
 
 if __name__ == "__main__":

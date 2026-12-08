@@ -8,6 +8,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
+from rawsql import raw
+
 from tgsolver import service
 from tgsolver.service import SOLVE_SCHEMA, TRIAGE_SCHEMA, Service, clean_question
 
@@ -99,9 +101,7 @@ class ServerWordsTest(Base):
     def test_the_real_success_text_records_the_question(self):
         self.run_task()
         self.assertEqual(self.svc.store.questions_since(GROUP, 0), 1)
-        self.assertEqual(
-            self.svc.store.db.execute("SELECT outcome FROM jobs").fetchone()[0], "asked"
-        )
+        self.assertEqual(raw(self.svc.store, "SELECT outcome FROM jobs").fetchone()[0], "asked")
 
     def test_an_error_text_is_still_a_failure(self):
         self.svc.tg = FakeTg("Error replying to message: CHAT_WRITE_FORBIDDEN")
@@ -344,6 +344,6 @@ class NoQuestionsByDefaultTest(Base):
     def test_the_case_is_kept_for_the_owner(self):
         self.run_task()
         self.assertEqual(
-            self.svc.store.db.execute("SELECT outcome FROM jobs").fetchone()[0],
+            raw(self.svc.store, "SELECT outcome FROM jobs").fetchone()[0],
             "draft_need_clarification",
         )

@@ -7,6 +7,7 @@ import time
 import unittest
 
 from tests.wiring import GROUP, HER, Base
+from rawsql import raw
 from tgsolver import watch
 
 
@@ -50,7 +51,7 @@ class Look(Base):
         self.add(11, age_seconds=10)
         self.look()
         self.assertEqual(self.outcomes(), [])  # no job row
-        status = self.svc.store.db.execute("SELECT status FROM messages WHERE id=11").fetchone()[0]
+        status = raw(self.svc.store, "SELECT status FROM messages WHERE id=11").fetchone()[0]
         self.assertEqual(status, "new")  # still waiting for its real run
         self.assertEqual(self.tg.tools(), [])  # nothing sent, no reaction
         self.assertFalse((self.svc.data / "jobs" / f"{GROUP}_11.json").exists())

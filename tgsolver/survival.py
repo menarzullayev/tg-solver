@@ -9,28 +9,34 @@ a removed one is logged and reported to the owner, and a second removal in a row
 import time
 from typing import Any
 
+from sqlalchemy import delete, insert, select
+
+from .store import sent, survival
+
 SURVIVAL_DELAY = 600  # 10 minutes, as decided
 SURVIVAL_WINDOW = (
     6 * 3600
 )  # older answers are not looked at any more (a restart must not re-check a week)
 
-SCHEMA = """CREATE TABLE IF NOT EXISTS survival (
-    chat TEXT, msg_id INTEGER, checked REAL, alive INTEGER, PRIMARY KEY (chat, msg_id))"""
 
-
-def due(conn: Any, chats: Any, now: Any = None) -> Any:
+def due(store: Any, chats: Any, now: Any = None) -> Any:
     """[(chat, first message id)] of replies in `chats` that are old enough and not checked yet."""
     now = now or time.time()
     if not chats:
         return []
-    conn.execute(SCHEMA)
-    marks = ",".join("?" * len(chats))
-    rows = conn.execute(
-        f"SELECT chat, first_id FROM sent WHERE kind='reply' AND deleted=0 AND chat IN ({marks}) "
-        "AND created <= ? AND created >= ? GROUP BY chat, first_id",
-        (*chats, now - SURVIVAL_DELAY, now - SURVIVAL_WINDOW),
-    ).fetchall()
-    done = {(c, m) for c, m in conn.execute("SELECT chat, msg_id FROM survival")}
+    with store.db.transaction() as tx:
+        rows = tx.tuples(
+            select(sent.c.chat, sent.c.first_id)
+            .where(
+                sent.c.kind == "reply",
+                sent.c.deleted == 0,
+                sent.c.chat.in_(list(chats)),
+                sent.c.created <= now - SURVIVAL_DELAY,
+                sent.c.created >= now - SURVIVAL_WINDOW,
+            )
+            .group_by(sent.c.chat, sent.c.first_id)
+        )
+        done = set(tx.tuples(select(survival.c.chat, survival.c.msg_id)))
     return [(c, m) for c, m in rows if (c, m) not in done]
 
 
@@ -45,15 +51,19 @@ def gone(result: Any, msg_id: Any) -> Any:
     return True
 
 
-def record(conn: Any, chat: Any, msg_id: Any, alive: Any, now: Any = None) -> Any:
+def record(store: Any, chat: Any, msg_id: Any, alive: Any, now: Any = None) -> Any:
     """Store the verdict; True when this removal is the second in a row in that chat."""
-    conn.execute(SCHEMA)
-    last = conn.execute(
-        "SELECT alive FROM survival WHERE chat=? ORDER BY checked DESC LIMIT 1", (chat,)
-    ).fetchone()
-    conn.execute(
-        "INSERT OR REPLACE INTO survival VALUES (?,?,?,?)",
-        (chat, msg_id, now or time.time(), int(alive)),
-    )
-    conn.commit()
-    return not alive and last is not None and last[0] == 0
+    with store.db.transaction() as tx:
+        last = tx.tuples(
+            select(survival.c.alive)
+            .where(survival.c.chat == chat)
+            .order_by(survival.c.checked.desc())
+            .limit(1)
+        )
+        tx.run(delete(survival).where(survival.c.chat == chat, survival.c.msg_id == msg_id))
+        tx.run(
+            insert(survival).values(
+                chat=chat, msg_id=msg_id, checked=now or time.time(), alive=int(alive)
+            )
+        )
+    return not alive and bool(last) and last[0][0] == 0
