@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tgsolver.lint import lint, split_message, visible_len
+from tgsolver.modules.checks.domain.lint import lint, split_message, visible_len
 from tgsolver.store import Store, parse_sender
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -110,7 +110,7 @@ class DetailsTest(unittest.TestCase):
         )
 
     def test_section_is_never_split_or_broken_by_the_picture(self):
-        from tgsolver.lint import blocks_of, place_figure
+        from tgsolver.modules.checks.domain.lint import blocks_of, place_figure
 
         parts = split_message(DETAILS + "\n\n" + "p" * 300, 150)
         self.assertTrue(all(p.count("<details>") == p.count("</details>") for p in parts))
@@ -181,7 +181,7 @@ class TableTest(unittest.TestCase):
         self.bad(f"<table bordered compact>\n{wide}\n</table>", "wider than 26 characters")
 
     def test_table_survives_splitting_and_picture_placement(self):
-        from tgsolver.lint import place_figure
+        from tgsolver.modules.checks.domain.lint import place_figure
 
         parts = split_message(TABLE + "\n\n" + "p" * 300, 120)
         self.assertTrue(all(p.count("<table") == p.count("</table>") for p in parts))

@@ -5,7 +5,14 @@ import unittest
 from pathlib import Path
 
 from tgsolver import figure, graph
-from tgsolver.lint import FIGURE_REF, figure_ref, lint, lint_reply, place_figure, place_figures
+from tgsolver.modules.checks.domain.lint import (
+    FIGURE_REF,
+    figure_ref,
+    lint,
+    lint_reply,
+    place_figure,
+    place_figures,
+)
 from tgsolver.service import Service, figures_of, figures_text
 
 MSG = "# 1-misol\n\n**Shart.** $x^2=4$ tenglamani yeching.\n\n## Yechim\n\n$$x=\\pm2$$"

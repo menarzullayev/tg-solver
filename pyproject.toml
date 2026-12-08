@@ -9,6 +9,10 @@ dependencies = [
     "ezdxf>=1.4.5",
 ]
 
+[project.optional-dependencies]
+# the optional API backend (config "llm": "api"): imported by tgsolver/llm_api.py, so deptry needs it declared
+api = ["anthropic", "jsonschema"]
+
 [dependency-groups]
 dev = [
     # tests; anthropic, httpx2 and jsonschema also serve the optional API backend (config "llm": "api")
@@ -124,8 +128,8 @@ select = ["E", "F", "W", "I", "N", "UP", "B", "A", "C4", "SIM", "S", "ASYNC", "R
 "tests/test_product.py" = ["S101"]  # permanent: test asserts
 "tests/test_stats.py" = ["S101"]  # permanent: test asserts
 "tests/wiring.py" = ["E501", "RUF012", "UP017"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
-"tgsolver/arith.py" = ["E501", "RUF001"]  # shortcut: long docstring lines and Unicode minus/times in parsed text; reflow when next touched
-"tgsolver/chem.py" = ["E501", "RUF001"]  # shortcut: long docstring lines; Unicode minus/times in parsed text
+"tgsolver/modules/checks/domain/arith.py" = ["E501", "RUF001"]  # shortcut: long docstring lines and Unicode minus/times in parsed text; reflow when next touched
+"tgsolver/modules/checks/domain/chem.py" = ["E501", "RUF001"]  # shortcut: long docstring lines; Unicode minus/times in parsed text
 "tgsolver/figure.py" = ["E501", "N803", "N806"]  # shortcut: long lines and math names (X, Y, N); reflow when next touched
 "tgsolver/graph.py" = ["B905", "E501", "N803"]  # shortcut: long lines and math names; zip without strict in plotting loops; reflow later
 "tgsolver/scheme.py" = ["B007", "B905", "E501", "E731", "N806"]  # shortcut: long lines, math names, unused loop vars, lambda helper; reflow later
@@ -149,8 +153,8 @@ select = ["E", "F", "W", "I", "N", "UP", "B", "A", "C4", "SIM", "S", "ASYNC", "R
 "tgsolver/stats.py" = ["B905", "DTZ005", "DTZ006", "DTZ012", "E501", "E731", "S608"]  # shortcut: local calendar days and long lines; SQL built from constants; reflow later
 "tgsolver/store.py" = ["E501", "S101", "S608"]  # shortcut: long lines; an assert kept as an invariant check; SQL placeholders built from constants
 "tgsolver/langcheck.py" = ["E501", "RUF001"]  # data: Uzbek apostrophe variants and Cyrillic letters are the subject; prompt strings are long by design
-"tgsolver/bio.py" = ["RUF001"]  # data: Cyrillic DNK/RNK terms in the regex and Telegram text, not lookalikes
-"tgsolver/lint.py" = ["RUF001"]  # data: the Unicode minus sign is the intended text of the hint
+"tgsolver/modules/checks/domain/bio.py" = ["RUF001"]  # data: Cyrillic DNK/RNK terms in the regex and Telegram text, not lookalikes
+"tgsolver/modules/checks/domain/lint.py" = ["RUF001"]  # data: the Unicode minus sign is the intended text of the hint
 "tgsolver/autofix.py" = ["E501"]  # shortcut: long Uzbek docstrings and one list concatenation; reflow when next touched
 "tgsolver/flow.py" = ["B905", "E501"]  # shortcut: long docstring, zip in plotting loops; reflow later
 "tgsolver/plan.py" = ["B905"]  # shortcut: zip without strict in a fixed-length pair loop; reflow later
@@ -182,3 +186,19 @@ ignore_missing_imports = true  # untyped third-party: no stubs in the lock (not 
 [tool.pytest.ini_options]
 # tests import helper modules from tests/ (wiring, test_control); needed with --import-mode=importlib (0007 template lesson)
 pythonpath = ["tests"]
+
+[tool.importlinter]
+root_packages = ["tgsolver"]
+
+# Domain code is pure: it must not import the application, infrastructure or presentation layers,
+# nor the runtime. Forbidden (not layers): each name is checked on its own.
+[[tool.importlinter.contracts]]
+name = "Domain layers do not import outer layers"
+type = "forbidden"
+source_modules = ["tgsolver.modules.*.domain"]
+forbidden_modules = [
+    "tgsolver.modules.*.application",
+    "tgsolver.modules.*.infrastructure",
+    "tgsolver.modules.*.presentation",
+]
+# tgsolver.runtime joins this list when the runtime package exists (import-linter rejects missing modules)

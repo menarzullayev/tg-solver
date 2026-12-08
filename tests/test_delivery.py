@@ -3,8 +3,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tgsolver.lint import FIGURE_MARK, FIGURE_REF, lint, place_figure
 from tgsolver.mcp_client import McpError
+from tgsolver.modules.checks.domain.lint import FIGURE_MARK, FIGURE_REF, lint, place_figure
 from tgsolver.service import Service
 
 TEXT = "# 1-misol\n\n**Shart.** Uchburchak.\n\n{{figure}}\n\n## Yechim\n\n$$a=5$$"

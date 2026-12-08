@@ -1168,6 +1168,12 @@ dependencies = [
     { name = "pillow" },
 ]
 
+[package.optional-dependencies]
+api = [
+    { name = "anthropic" },
+    { name = "jsonschema" },
+]
+
 [package.dev-dependencies]
 dev = [
     { name = "anthropic" },
@@ -1182,11 +1188,14 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "anthropic", marker = "extra == 'api'" },
     { name = "ezdxf", specifier = ">=1.4.5" },
+    { name = "jsonschema", marker = "extra == 'api'" },
     { name = "matplotlib", specifier = ">=3.11.2" },
     { name = "numpy", specifier = ">=2.5.5" },
     { name = "pillow", specifier = ">=13.0.0" },
 ]
+provides-extras = ["api"]
 
 [package.metadata.requires-dev]
 dev = [

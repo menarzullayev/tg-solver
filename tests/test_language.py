@@ -13,7 +13,7 @@ from matplotlib import font_manager
 from tgsolver import handwrite as hw
 from tgsolver import service
 from tgsolver.langcheck import LANG_FIX_SCHEMA
-from tgsolver.lint import lint_reply
+from tgsolver.modules.checks.domain.lint import lint_reply
 from tgsolver.service import REPAIR_SCHEMA, SOLVE_SCHEMA, TRIAGE_SCHEMA, VERIFY_SCHEMA, Service
 
 ROOT = Path(__file__).resolve().parent.parent
