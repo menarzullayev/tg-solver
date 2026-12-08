@@ -5,10 +5,13 @@ item 4). Every reply posted in a chat of config "survival_check" is looked at ag
 a removed one is logged and reported to the owner, and a second removal in a row turns that chat to drafts only
 (`.live off <chat>`, reversible with `.live on <chat>`).
 """
+
 import time
 
-SURVIVAL_DELAY = 600            # 10 minutes, as decided
-SURVIVAL_WINDOW = 6 * 3600      # older answers are not looked at any more (a restart must not re-check a week)
+SURVIVAL_DELAY = 600  # 10 minutes, as decided
+SURVIVAL_WINDOW = (
+    6 * 3600
+)  # older answers are not looked at any more (a restart must not re-check a week)
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS survival (
     chat TEXT, msg_id INTEGER, checked REAL, alive INTEGER, PRIMARY KEY (chat, msg_id))"""
@@ -23,7 +26,8 @@ def due(conn, chats, now=None):
     marks = ",".join("?" * len(chats))
     rows = conn.execute(
         f"SELECT chat, first_id FROM sent WHERE kind='reply' AND deleted=0 AND chat IN ({marks}) "
-        "AND created <= ? AND created >= ? GROUP BY chat, first_id", (*chats, now - SURVIVAL_DELAY, now - SURVIVAL_WINDOW)
+        "AND created <= ? AND created >= ? GROUP BY chat, first_id",
+        (*chats, now - SURVIVAL_DELAY, now - SURVIVAL_WINDOW),
     ).fetchall()
     done = {(c, m) for c, m in conn.execute("SELECT chat, msg_id FROM survival")}
     return [(c, m) for c, m in rows if (c, m) not in done]
@@ -43,7 +47,12 @@ def gone(result, msg_id):
 def record(conn, chat, msg_id, alive, now=None):
     """Store the verdict; True when this removal is the second in a row in that chat."""
     conn.execute(SCHEMA)
-    last = conn.execute("SELECT alive FROM survival WHERE chat=? ORDER BY checked DESC LIMIT 1", (chat,)).fetchone()
-    conn.execute("INSERT OR REPLACE INTO survival VALUES (?,?,?,?)", (chat, msg_id, now or time.time(), int(alive)))
+    last = conn.execute(
+        "SELECT alive FROM survival WHERE chat=? ORDER BY checked DESC LIMIT 1", (chat,)
+    ).fetchone()
+    conn.execute(
+        "INSERT OR REPLACE INTO survival VALUES (?,?,?,?)",
+        (chat, msg_id, now or time.time(), int(alive)),
+    )
     conn.commit()
     return not alive and last is not None and last[0] == 0

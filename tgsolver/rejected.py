@@ -2,6 +2,7 @@
 
 Observation only: nothing is sent again and the answer takes the path it took before.
 """
+
 import hashlib
 import json
 import logging
@@ -11,12 +12,19 @@ from pathlib import Path
 
 log = logging.getLogger("tgsolver")
 MARK = "IMAGE_PROCESS_FAILED"
-KEEP = 30                                    # cases; the oldest are removed
+KEEP = 30  # cases; the oldest are removed
 
 
 def paths_of(args):
     one = args.get("file_path")
-    return [str(p) for p in [*(args.get("photos") or []), *(args.get("file_paths") or []), *([one] if one else [])]]
+    return [
+        str(p)
+        for p in [
+            *(args.get("photos") or []),
+            *(args.get("file_paths") or []),
+            *([one] if one else []),
+        ]
+    ]
 
 
 def describe(path):
@@ -24,8 +32,11 @@ def describe(path):
     out = {"file": Path(path).name, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
     try:
         from PIL import Image
+
         with Image.open(path) as im:
-            out.update(format=im.format, mode=im.mode, size=list(im.size), info=sorted(map(str, im.info)))
+            out.update(
+                format=im.format, mode=im.mode, size=list(im.size), info=sorted(map(str, im.info))
+            )
     except Exception as e:
         out["unreadable"] = str(e)[:120]
     return out
@@ -42,9 +53,21 @@ def keep(data_dir, chat, tool, original, sent, error):
             if Path(path).is_file():
                 shutil.copy2(path, folder / Path(path).name)
                 files.append(describe(path))
-        (folder / "case.json").write_text(json.dumps(
-            {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "chat": str(chat), "tool": tool, "error": str(error)[:500],
-             "sent": [Path(p).name for p in paths_of(sent)], "files": files}, ensure_ascii=False, indent=1), encoding="utf-8")
+        (folder / "case.json").write_text(
+            json.dumps(
+                {
+                    "time": time.strftime("%Y-%m-%d %H:%M:%S"),
+                    "chat": str(chat),
+                    "tool": tool,
+                    "error": str(error)[:500],
+                    "sent": [Path(p).name for p in paths_of(sent)],
+                    "files": files,
+                },
+                ensure_ascii=False,
+                indent=1,
+            ),
+            encoding="utf-8",
+        )
         for old in sorted(p for p in root.iterdir() if p.is_dir())[:-KEEP]:
             shutil.rmtree(old, ignore_errors=True)
         log.warning("%s: Telegram refused a picture, kept in %s", chat, folder)

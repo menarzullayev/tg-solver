@@ -3,6 +3,7 @@
 8860264905 (Ifora) asked in private "Amaliy qo'sh kross 20+16/10000 bo'lmaydimi" about 5.1, answered in
 icc_kimyo_guruh minutes before; the service had no idea and asked her to send the task again.
 """
+
 import json
 import tempfile
 import time
@@ -39,15 +40,22 @@ class DmGroupContext(unittest.TestCase):
         self.prompts = []
 
     def message(self, chat, mid, sender, text, ago=0, media=None):
-        raw = {"id": mid, "sender": f"X [id={sender}]", "date": time.strftime("%Y-%m-%dT%H:%M:%S+00:00",
-               time.gmtime(time.time() - ago)), "text": text, "media": media}
+        raw = {
+            "id": mid,
+            "sender": f"X [id={sender}]",
+            "date": time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(time.time() - ago)),
+            "text": text,
+            "media": media,
+        }
         self.svc.store.add(chat, raw, ME, status="done")
 
     def group_answer(self, task_id, sender, ago=60, deleted=False):
         self.message(GROUP, task_id, sender, "5.1 qaravorilar", ago=ago + 60)
         self.svc.store.record_sent(GROUP, [task_id + 1], "reply", GROUP, task_id, [task_id], ANSWER)
-        self.svc.store.db.execute("UPDATE sent SET created=?, deleted=? WHERE chat=? AND msg_id=?",
-                                  (time.time() - ago, int(deleted), GROUP, task_id + 1))
+        self.svc.store.db.execute(
+            "UPDATE sent SET created=?, deleted=? WHERE chat=? AND msg_id=?",
+            (time.time() - ago, int(deleted), GROUP, task_id + 1),
+        )
         self.svc.store.db.commit()
 
     def fake_run(self, model, system, user, schema, images=(), timeout=0, **kw):
@@ -71,17 +79,17 @@ class DmGroupContext(unittest.TestCase):
         self.assertIn("do not ask the person to send the task again", seen)
 
     def test_nothing_is_added_for_someone_elses_task(self):
-        self.group_answer(2649753, OTHER)                                   # NEGATIVE: not her task
+        self.group_answer(2649753, OTHER)  # NEGATIVE: not her task
         self.assertNotIn("<group_task", self.ask_in_private())
 
     def test_an_old_or_deleted_answer_is_not_used(self):
-        self.group_answer(2649700, HER, ago=30 * 3600)                     # NEGATIVE: older than 24 h
-        self.group_answer(2649753, HER, deleted=True)                      # NEGATIVE: taken back with .undo
+        self.group_answer(2649700, HER, ago=30 * 3600)  # NEGATIVE: older than 24 h
+        self.group_answer(2649753, HER, deleted=True)  # NEGATIVE: taken back with .undo
         self.assertNotIn("<group_task", self.ask_in_private())
 
     def test_a_group_request_gets_no_group_task_block(self):
         self.group_answer(2649753, HER)
-        self.message(GROUP, 2649760, HER, "yana bitta savol")              # NEGATIVE: in the group itself
+        self.message(GROUP, 2649760, HER, "yana bitta savol")  # NEGATIVE: in the group itself
         rows = self.svc.store.rows(GROUP, [2649760])
         with mock.patch.object(service.llm, "run", self.fake_run):
             self.svc.process(rows)

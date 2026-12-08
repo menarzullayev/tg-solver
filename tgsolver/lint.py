@@ -3,22 +3,23 @@
 Telegram does not wrap formulas or tables, so anything wider than a phone screen forces
 horizontal scrolling. The limits below encode the layout that was confirmed on a phone.
 """
+
 import re
 
-MAX_FORMULA_CHARS = 30      # visible characters in a formula without a matrix
+MAX_FORMULA_CHARS = 30  # visible characters in a formula without a matrix
 MAX_MATRIX_COLS = 4
-MAX_AROUND_MATRIX = 14      # visible characters next to a matrix in the same block
+MAX_AROUND_MATRIX = 14  # visible characters next to a matrix in the same block
 MAX_CODE_LINE = 38
 MAX_DETAILS = 4
 MAX_TABLES, MAX_TABLE_COLS, MAX_TABLE_ROWS = 3, 6, 10
-MAX_TABLE_ROW_CHARS = 26    # visible characters in one row, all cells together
+MAX_TABLE_ROW_CHARS = 26  # visible characters in one row, all cells together
 TABLE_OPEN = ("<table bordered compact>", "<table compact>")
 TABLE_ROW = re.compile(r"<tr>((?:<t[hd]>[^<>]*</t[hd]>)+)</tr>")
 TABLE_CELL = re.compile(r"<t[hd]>([^<>]*)</t[hd]>")
 MAX_SUMMARY_CHARS = 32
-TELEGRAM_LIMIT = 20000     # rich messages: a 19 909-character one was accepted on 2026-10-10
+TELEGRAM_LIMIT = 20000  # rich messages: a 19 909-character one was accepted on 2026-10-10
 FIGURE_MARK = "{{figure}}"
-FIGURE_REF = "tg://photo?id=f1"   # figure 1; send() renumbers to the p1, p2 ... the server expects
+FIGURE_REF = "tg://photo?id=f1"  # figure 1; send() renumbers to the p1, p2 ... the server expects
 FIGURE_MARK_RE = re.compile(r"\{\{figure(?:\s+(\d))?\}\}")
 # the section a reply must open with, by the language of its group; an Uzbek group is answered in the
 # person's own language and script (decision of 2026-11-08), a Russian group always in Russian
@@ -33,7 +34,7 @@ def visible_len(tex: str) -> int:
     """Rough rendered width of a LaTeX fragment, in characters."""
     t = re.sub(r"\\(left|right|,|;|!|quad|qquad| )", "", tex)
     t = re.sub(r"\\(frac|dfrac|tfrac)", "", t)
-    t = re.sub(r"\\[a-zA-Z]+", "x", t)       # \Delta, \cdot, \alpha -> one glyph
+    t = re.sub(r"\\[a-zA-Z]+", "x", t)  # \Delta, \cdot, \alpha -> one glyph
     t = re.sub(r"[{}_^\s&]", "", t)
     return len(t)
 
@@ -41,7 +42,7 @@ def visible_len(tex: str) -> int:
 def lint(text: str) -> list:
     """Return a list of problems; empty means the message fits a phone screen."""
     problems = []
-    text = text.replace("\\$", "")              # an escaped dollar is a character, not a formula
+    text = text.replace("\\$", "")  # an escaped dollar is a character, not a formula
     if text.count("$$") % 2:
         problems.append("unbalanced $$")
     in_code = False
@@ -54,7 +55,9 @@ def lint(text: str) -> list:
                 problems.append(f"line {n}: code line longer than {MAX_CODE_LINE} chars")
             continue
         if re.match(r"^\s*\|.*\|\s*$", line):
-            problems.append(f"line {n}: Markdown table row (not compact; use <table bordered compact>)")
+            problems.append(
+                f"line {n}: Markdown table row (not compact; use <table bordered compact>)"
+            )
         if line.count("$$") == 1:
             problems.append(f"line {n}: $$ block must open and close on one line")
     problems += lint_details(text) + lint_tables(text)
@@ -88,7 +91,9 @@ def lint_tables(text: str) -> list:
         if rows is None:
             if s.startswith("<table"):
                 if s not in TABLE_OPEN:
-                    problems.append(f"line {n}: a table must start with {TABLE_OPEN[0]} alone on its line")
+                    problems.append(
+                        f"line {n}: a table must start with {TABLE_OPEN[0]} alone on its line"
+                    )
                 rows, start, tables = [], n, tables + 1
             elif "</table>" in s or s.startswith(("<tr", "<td", "<th")):
                 problems.append(f"line {n}: table markup outside a table")
@@ -107,14 +112,18 @@ def lint_tables(text: str) -> list:
             continue
         m = TABLE_ROW.fullmatch(s)
         if not m:
-            problems.append(f"line {n}: each table row is one line: <tr><th>..</th><td>..</td></tr>, "
-                            "and cells may not contain < or > (write intervals such as (−∞; 1))")
+            problems.append(
+                f"line {n}: each table row is one line: <tr><th>..</th><td>..</td></tr>, "
+                "and cells may not contain < or > (write intervals such as (−∞; 1))"
+            )
             continue
         cells = TABLE_CELL.findall(s)
         if any(re.search(r"(?<!\\)\$", c) for c in cells):
             # Telegram shows $...$ inside a table cell as raw text (phone screenshot, 2026-10-31).
-            problems.append(f"line {n}: no formulas in table cells: Telegram shows $...$ there as raw text; "
-                            "write plain Unicode such as −62, √14, arccos(2/√7), x²")
+            problems.append(
+                f"line {n}: no formulas in table cells: Telegram shows $...$ there as raw text; "
+                "write plain Unicode such as −62, √14, arccos(2/√7), x²"
+            )
         if sum(cell_width(c) for c in cells) > MAX_TABLE_ROW_CHARS:
             problems.append(f"line {n}: table row wider than {MAX_TABLE_ROW_CHARS} characters")
         rows.append(cells)
@@ -150,7 +159,9 @@ def lint_details(text: str) -> list:
             elif not re.fullmatch(r"<summary>[^<>]+</summary>", s):
                 problems.append(f"line {n}: details/summary tags must stand alone on their line")
         elif depth and re.match(r"#+\s", s):
-            problems.append(f"line {n}: heading inside <details> (the answer and section titles stay visible)")
+            problems.append(
+                f"line {n}: heading inside <details> (the answer and section titles stay visible)"
+            )
     if depth:
         problems.append("unclosed <details>")
     if opened > MAX_DETAILS:
@@ -208,7 +219,9 @@ def place_figure(text: str, has_figure: bool, caption: str = "") -> str:
 SELF_TALK = re.compile(
     r"\b(?:menga|men|meni|mne|мне|я|меня)\b[^.\n]{0,40}?"
     r"(?:berilmagan|ko.rinmadi|ko.rsatilmagan|yuborilmagan|olmadim|bilmayman|aniqlay\s+olmadim"
-    r"|не\s+дан\w*|не\s+ви[дж]\w*|не\s+смог\w*|не\s+был\w*\s+дан\w*)", re.I)
+    r"|не\s+дан\w*|не\s+ви[дж]\w*|не\s+смог\w*|не\s+был\w*\s+дан\w*)",
+    re.I,
+)
 
 
 def lint_reply(text: str, language: str = "uz") -> list:
@@ -217,10 +230,14 @@ def lint_reply(text: str, language: str = "uz") -> list:
     talk = SELF_TALK.search(text)
     if talk:
         # 2026-12-08 review: "variantlar matni menga berilmagan" went out while the options were in the photo
-        problems.append(f"the reply talks about you or your input (\"{talk.group(0)[:60]}\"): remove it, "
-                        "read the material again and state only the solution")
+        problems.append(
+            f'the reply talks about you or your input ("{talk.group(0)[:60]}"): remove it, '
+            "read the material again and state only the solution"
+        )
     if not any(b.strip().startswith(STATEMENT[language]) for b in blocks_of(text)[:4]):
-        problems.append(f"no {STATEMENT[language][0]}.** section near the top: state the complete task, every given value")
+        problems.append(
+            f"no {STATEMENT[language][0]}.** section near the top: state the complete task, every given value"
+        )
     return problems
 
 

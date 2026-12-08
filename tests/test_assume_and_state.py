@@ -1,17 +1,20 @@
 """DECISION-006 T8: when solve says need_clarification, one extra call assumes a reading and the answer, headed by a
 visible `**Taxmin.**` line, is posted to the group (outcome replied_assumed). Guard rails fall back to today's behaviour."""
+
 import time
 import unittest
 
 from tgsolver import llm
 from wiring import GOOD_UZ, QUESTION, Base
 
-TAXMIN_MSG = GOOD_UZ        # DECISION-013: no Taxmin line any more; the reading sits in the Shart section
+TAXMIN_MSG = GOOD_UZ  # DECISION-013: no Taxmin line any more; the reading sits in the Shart section
 
 
 class AssumeBase(Base):
     def unclear(self, question=QUESTION):
-        self.llm.solve = [self.llm.solved("uzun izoh", status="need_clarification", question=question)]
+        self.llm.solve = [
+            self.llm.solved("uzun izoh", status="need_clarification", question=question)
+        ]
 
     def group_texts(self):
         return self.tg.texts("grp")
@@ -24,7 +27,7 @@ class PostedTest(AssumeBase):
         self.process()
         self.assertEqual(self.job()["outcome"], "replied_assumed")
         self.assertEqual(self.tg.tools("grp"), ["send_rich_message"])
-        self.assertNotIn("reply_to_message", self.tg.tools())          # nobody was interrogated
+        self.assertNotIn("reply_to_message", self.tg.tools())  # nobody was interrogated
         self.assertNotIn("Taxmin", self.group_texts()[0])
         self.assertEqual(self.svc.counters["assumed_posted"], 1)
 
@@ -73,8 +76,10 @@ class GuardRailsTest(AssumeBase):
         self.assertEqual(self.job()["outcome"], "asked")
 
     def test_old_assumed_posts_do_not_count(self):
-        self.svc.store.db.execute("INSERT INTO jobs (chat, sender_id, msg_ids, created, outcome) VALUES (?,?,?,?,?)",
-                                  ("grp", HER, "100", time.time() - 7200, "replied_assumed"))
+        self.svc.store.db.execute(
+            "INSERT INTO jobs (chat, sender_id, msg_ids, created, outcome) VALUES (?,?,?,?,?)",
+            ("grp", HER, "100", time.time() - 7200, "replied_assumed"),
+        )
         self.svc.cfg["max_assumed_per_hour"] = 1
         self.unclear()
         self.llm.solve_assumed = [self.llm.solved(TAXMIN_MSG)]
@@ -88,12 +93,17 @@ class GuardRailsTest(AssumeBase):
     def test_verify_rejects_the_assumed_answer_so_it_is_a_draft(self):
         self.unclear()
         self.llm.solve_assumed = [self.llm.solved(TAXMIN_MSG)]
-        self.llm.verify = {**self.llm.verify, "verdict": "incorrect", "issues": "javob xato", "issue_kind": "answer"}
+        self.llm.verify = {
+            **self.llm.verify,
+            "verdict": "incorrect",
+            "issues": "javob xato",
+            "issue_kind": "answer",
+        }
         self.process()
         out = self.job()
         self.assertEqual(out["outcome"], "draft")
         self.assertIn("taxmin bilan yechildi", out["detail"])
-        self.assertEqual(self.tg.tools("grp"), [])                      # nothing reached the group
+        self.assertEqual(self.tg.tools("grp"), [])  # nothing reached the group
         self.assertEqual(self.tg.tools("me"), ["send_rich_message"])
         self.assertEqual(self.svc.counters["assumed_posted"], 0)
 
@@ -112,8 +122,11 @@ class GuardRailsTest(AssumeBase):
 
     def test_the_specific_reading_note_is_shown_and_no_generic_banner(self):
         self.unclear()
-        self.llm.solve_assumed = [self.llm.solved(GOOD_UZ, reading_changed=True,
-                                                  reading_note="Rasmda 7 yoki 1 ko'rinadi: 7 olindi.")]
+        self.llm.solve_assumed = [
+            self.llm.solved(
+                GOOD_UZ, reading_changed=True, reading_note="Rasmda 7 yoki 1 ko'rinadi: 7 olindi."
+            )
+        ]
         self.process()
         self.assertEqual(self.job()["outcome"], "replied_assumed")
         text = self.group_texts()[0]

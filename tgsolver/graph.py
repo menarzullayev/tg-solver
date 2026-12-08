@@ -3,6 +3,7 @@
 Expressions come from the model, so they are never passed to eval(): they are parsed with
 `ast` and only arithmetic on `x`, a few constants and a fixed list of functions is allowed.
 """
+
 import ast
 import math
 
@@ -16,48 +17,144 @@ COLORS = ["#C00000", "#2E75B6", "#2E7D32", "#7B3FA0", "#D98200", "#00838F"]
 INK = "#1F3864"
 
 FUNCS = {
-    "sin": np.sin, "cos": np.cos, "tan": np.tan, "tg": np.tan,
-    "cot": lambda v: 1 / np.tan(v), "ctg": lambda v: 1 / np.tan(v),
-    "asin": np.arcsin, "acos": np.arccos, "atan": np.arctan,
-    "arcsin": np.arcsin, "arccos": np.arccos, "arctan": np.arctan, "arctg": np.arctan,
-    "sinh": np.sinh, "cosh": np.cosh, "tanh": np.tanh,
-    "sqrt": np.sqrt, "cbrt": np.cbrt, "abs": np.abs, "exp": np.exp,
-    "ln": np.log, "log": np.log, "lg": np.log10, "log10": np.log10, "log2": np.log2,
-    "sign": np.sign, "floor": np.floor, "ceil": np.ceil,
+    "sin": np.sin,
+    "cos": np.cos,
+    "tan": np.tan,
+    "tg": np.tan,
+    "cot": lambda v: 1 / np.tan(v),
+    "ctg": lambda v: 1 / np.tan(v),
+    "asin": np.arcsin,
+    "acos": np.arccos,
+    "atan": np.arctan,
+    "arcsin": np.arcsin,
+    "arccos": np.arccos,
+    "arctan": np.arctan,
+    "arctg": np.arctan,
+    "sinh": np.sinh,
+    "cosh": np.cosh,
+    "tanh": np.tanh,
+    "sqrt": np.sqrt,
+    "cbrt": np.cbrt,
+    "abs": np.abs,
+    "exp": np.exp,
+    "ln": np.log,
+    "log": np.log,
+    "lg": np.log10,
+    "log10": np.log10,
+    "log2": np.log2,
+    "sign": np.sign,
+    "floor": np.floor,
+    "ceil": np.ceil,
 }
 CONSTS = {"pi": math.pi, "e": math.e}
-BINOPS = {ast.Add: np.add, ast.Sub: np.subtract, ast.Mult: np.multiply, ast.Div: np.divide, ast.Pow: np.power}
+BINOPS = {
+    ast.Add: np.add,
+    ast.Sub: np.subtract,
+    ast.Mult: np.multiply,
+    ast.Div: np.divide,
+    ast.Pow: np.power,
+}
 
 GRAPH_SCHEMA = {
     "type": "object",
-    "required": ["functions", "curves", "x_min", "x_max", "y_min", "y_max", "equal", "marks", "lines", "fills"],
+    "required": [
+        "functions",
+        "curves",
+        "x_min",
+        "x_max",
+        "y_min",
+        "y_max",
+        "equal",
+        "marks",
+        "lines",
+        "fills",
+    ],
     "properties": {
-        "curves": {"type": "array", "items": {
-            "type": "object",
-            "required": ["kind", "x_expr", "y_expr", "r_expr", "t_min", "t_max", "label", "dashed", "fill"],
-            "properties": {"kind": {"type": "string", "enum": ["parametric", "polar"]},
-                           "x_expr": {"type": "string"}, "y_expr": {"type": "string"}, "r_expr": {"type": "string"},
-                           "t_min": {"type": "number"}, "t_max": {"type": "number"}, "label": {"type": "string"},
-                           "dashed": {"type": "boolean"}, "fill": {"type": "boolean"}}}},
-        "functions": {"type": "array", "items": {
-            "type": "object", "required": ["expr", "label", "x_min", "x_max", "dashed"],
-            "properties": {"expr": {"type": "string"}, "label": {"type": "string"}, "x_min": {"type": "number"},
-                           "x_max": {"type": "number"}, "dashed": {"type": "boolean"}}}},
-        "x_min": {"type": "number"}, "x_max": {"type": "number"},
-        "y_min": {"type": "number"}, "y_max": {"type": "number"},
+        "curves": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": [
+                    "kind",
+                    "x_expr",
+                    "y_expr",
+                    "r_expr",
+                    "t_min",
+                    "t_max",
+                    "label",
+                    "dashed",
+                    "fill",
+                ],
+                "properties": {
+                    "kind": {"type": "string", "enum": ["parametric", "polar"]},
+                    "x_expr": {"type": "string"},
+                    "y_expr": {"type": "string"},
+                    "r_expr": {"type": "string"},
+                    "t_min": {"type": "number"},
+                    "t_max": {"type": "number"},
+                    "label": {"type": "string"},
+                    "dashed": {"type": "boolean"},
+                    "fill": {"type": "boolean"},
+                },
+            },
+        },
+        "functions": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["expr", "label", "x_min", "x_max", "dashed"],
+                "properties": {
+                    "expr": {"type": "string"},
+                    "label": {"type": "string"},
+                    "x_min": {"type": "number"},
+                    "x_max": {"type": "number"},
+                    "dashed": {"type": "boolean"},
+                },
+            },
+        },
+        "x_min": {"type": "number"},
+        "x_max": {"type": "number"},
+        "y_min": {"type": "number"},
+        "y_max": {"type": "number"},
         "equal": {"type": "boolean"},
-        "marks": {"type": "array", "items": {
-            "type": "object", "required": ["x", "y", "label", "open"],
-            "properties": {"x": {"type": "number"}, "y": {"type": "number"}, "label": {"type": "string"},
-                           "open": {"type": "boolean"}}}},
-        "lines": {"type": "array", "items": {
-            "type": "object", "required": ["axis", "value", "label"],
-            "properties": {"axis": {"type": "string", "enum": ["x", "y"]}, "value": {"type": "number"},
-                           "label": {"type": "string"}}}},
-        "fills": {"type": "array", "items": {
-            "type": "object", "required": ["function", "to_function", "x_from", "x_to"],
-            "properties": {"function": {"type": "integer"}, "to_function": {"type": "integer"},
-                           "x_from": {"type": "number"}, "x_to": {"type": "number"}}}},
+        "marks": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["x", "y", "label", "open"],
+                "properties": {
+                    "x": {"type": "number"},
+                    "y": {"type": "number"},
+                    "label": {"type": "string"},
+                    "open": {"type": "boolean"},
+                },
+            },
+        },
+        "lines": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["axis", "value", "label"],
+                "properties": {
+                    "axis": {"type": "string", "enum": ["x", "y"]},
+                    "value": {"type": "number"},
+                    "label": {"type": "string"},
+                },
+            },
+        },
+        "fills": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["function", "to_function", "x_from", "x_to"],
+                "properties": {
+                    "function": {"type": "integer"},
+                    "to_function": {"type": "integer"},
+                    "x_from": {"type": "number"},
+                    "x_to": {"type": "number"},
+                },
+            },
+        },
     },
 }
 
@@ -80,7 +177,7 @@ def compile_expr(expr: str, var: str = "x"):
         if isinstance(node, ast.Expression):
             return build(node.body)
         if isinstance(node, ast.Constant) and type(node.value) in (int, float):
-            value = np.float64(node.value)          # floats: 9**9**9 overflows to inf, never a huge int
+            value = np.float64(node.value)  # floats: 9**9**9 overflows to inf, never a huge int
             return lambda x: value
         if isinstance(node, ast.Name):
             if node.id == var:
@@ -95,8 +192,13 @@ def compile_expr(expr: str, var: str = "x"):
         if isinstance(node, ast.BinOp) and type(node.op) in BINOPS:
             op, left, right = BINOPS[type(node.op)], build(node.left), build(node.right)
             return lambda x: op(left(x), right(x))
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in FUNCS \
-                and len(node.args) == 1 and not node.keywords:
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id in FUNCS
+            and len(node.args) == 1
+            and not node.keywords
+        ):
             fn, arg = FUNCS[node.func.id], build(node.args[0])
             return lambda x: fn(arg(x))
         raise GraphError(f"not allowed in an expression: {type(node).__name__}")
@@ -107,6 +209,7 @@ def compile_expr(expr: str, var: str = "x"):
         with np.errstate(all="ignore"):
             y = np.asarray(f(np.asarray(x, dtype=np.float64)), dtype=np.float64)
         return np.broadcast_to(y, np.shape(x)).copy()
+
     return evaluate
 
 
@@ -126,10 +229,22 @@ def draw_segment(ax, a, b, seg, centre=None, labels=None):
     dashed = bool(seg.get("dashed"))
     lw, ls = (1.2, (0, (5, 4))) if dashed else (1.8, "-")
     if seg.get("arrow"):
-        ax.plot([a[0], b[0]], [a[1], b[1]], alpha=0)       # annotations do not extend the axis limits
-        ax.annotate("", xy=b, xytext=a, zorder=4, arrowprops=dict(
-            arrowstyle="-|>", color=INK, lw=lw, linestyle=ls, shrinkA=0, shrinkB=seg.get("shrink", 0),
-            mutation_scale=17))
+        ax.plot([a[0], b[0]], [a[1], b[1]], alpha=0)  # annotations do not extend the axis limits
+        ax.annotate(
+            "",
+            xy=b,
+            xytext=a,
+            zorder=4,
+            arrowprops=dict(
+                arrowstyle="-|>",
+                color=INK,
+                lw=lw,
+                linestyle=ls,
+                shrinkA=0,
+                shrinkB=seg.get("shrink", 0),
+                mutation_scale=17,
+            ),
+        )
     else:
         ax.plot([a[0], b[0]], [a[1], b[1]], color=INK, lw=lw, ls=ls, solid_capstyle="round")
     if seg.get("label"):
@@ -138,17 +253,41 @@ def draw_segment(ax, a, b, seg, centre=None, labels=None):
         if centre is not None and normal @ (mid - np.asarray(centre)[:2]) < 0:
             normal = -normal
         if labels is not None:
-            labels.append(dict(text=seg["label"], at=mid, prefer=normal, size=11, color="#C00000",
-                               weight="normal", box=True, along=d))
+            labels.append(
+                dict(
+                    text=seg["label"],
+                    at=mid,
+                    prefer=normal,
+                    size=11,
+                    color="#C00000",
+                    weight="normal",
+                    box=True,
+                    along=d,
+                )
+            )
             return
         ha, va = label_anchor(normal)
-        ax.annotate(seg["label"], mid, textcoords="offset points", xytext=normal * 6, fontsize=11,
-                    ha=ha, va=va, color="#C00000", zorder=6,
-                    bbox=dict(boxstyle="round,pad=0.12", fc="white", ec="none", alpha=0.75))
+        ax.annotate(
+            seg["label"],
+            mid,
+            textcoords="offset points",
+            xytext=normal * 6,
+            fontsize=11,
+            ha=ha,
+            va=va,
+            color="#C00000",
+            zorder=6,
+            bbox=dict(boxstyle="round,pad=0.12", fc="white", ec="none", alpha=0.75),
+        )
 
 
 def _num(v, what, limit=1e6):
-    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or abs(v) > limit:
+    if (
+        isinstance(v, bool)
+        or not isinstance(v, (int, float))
+        or not math.isfinite(v)
+        or abs(v) > limit
+    ):
         raise GraphError(f"bad number in {what}: {v!r}")
     return float(v)
 
@@ -156,14 +295,17 @@ def _num(v, what, limit=1e6):
 def validate(g: dict):
     """Return the compiled functions; raise GraphError when the graph cannot be drawn safely."""
     fns = g.get("functions") or []
-    if len(fns) > MAX_FUNCTIONS:                       # none is fine: a bare coordinate plane
+    if len(fns) > MAX_FUNCTIONS:  # none is fine: a bare coordinate plane
         raise GraphError(f"at most {MAX_FUNCTIONS} functions")
-    if len(g.get("marks") or []) > MAX_MARKS or len(g.get("lines") or []) > MAX_LINES \
-            or len(g.get("fills") or []) > MAX_FILLS:
+    if (
+        len(g.get("marks") or []) > MAX_MARKS
+        or len(g.get("lines") or []) > MAX_LINES
+        or len(g.get("fills") or []) > MAX_FILLS
+    ):
         raise GraphError("too many graph elements")
     curves = compile_curves(g)
     x0, x1 = _num(g.get("x_min"), "x_min"), _num(g.get("x_max"), "x_max")
-    if not x1 - x0 > 1e-9 and (fns or not curves):     # only curves can size the picture themselves
+    if not x1 - x0 > 1e-9 and (fns or not curves):  # only curves can size the picture themselves
         raise GraphError("x_min must be less than x_max")
     _num(g.get("y_min"), "y_min"), _num(g.get("y_max"), "y_max")
     compiled = []
@@ -185,9 +327,13 @@ def validate(g: dict):
     for fl in g.get("fills") or []:
         if not isinstance(fl.get("function"), int) or not 0 <= fl["function"] < len(fns):
             raise GraphError("fill refers to unknown function")
-        other = fl.get("to_function", -1)             # -1: fill down (or up) to the x-axis
-        if isinstance(other, bool) or not isinstance(other, int) or not -1 <= other < len(fns) \
-                or other == fl["function"]:
+        other = fl.get("to_function", -1)  # -1: fill down (or up) to the x-axis
+        if (
+            isinstance(other, bool)
+            or not isinstance(other, int)
+            or not -1 <= other < len(fns)
+            or other == fl["function"]
+        ):
             raise GraphError("fill needs a different second function, or -1 for the x-axis")
         _num(fl.get("x_from"), "fill"), _num(fl.get("x_to"), "fill")
     return compiled
@@ -224,10 +370,12 @@ def sample_curve(curve, fn, n=2401):
     if (~bad).sum() < 2:
         raise GraphError(f"curve has no finite points: {curve.get('label') or curve.get('kind')}")
     lo, hi = np.nanpercentile(np.c_[x, y], [5, 95], axis=0)
-    span = max(float((hi - lo).max()), 1e-9)                  # size of the bulk of the curve
-    far = (np.abs(x - (lo[0] + hi[0]) / 2) > 25 * span) | (np.abs(y - (lo[1] + hi[1]) / 2) > 25 * span)
+    span = max(float((hi - lo).max()), 1e-9)  # size of the bulk of the curve
+    far = (np.abs(x - (lo[0] + hi[0]) / 2) > 25 * span) | (
+        np.abs(y - (lo[1] + hi[1]) / 2) > 25 * span
+    )
     x[far] = y[far] = np.nan
-    jump = np.hypot(np.diff(x), np.diff(y)) > 2 * span         # a branch change, not a real stroke
+    jump = np.hypot(np.diff(x), np.diff(y)) > 2 * span  # a branch change, not a real stroke
     x[1:][jump] = y[1:][jump] = np.nan
     return x, y
 
@@ -243,7 +391,11 @@ def sample(fn, x0, x1, y_span=None, n=1601):
     if span > 0 and len(y) > 2:
         a, b, c = y[:-2], y[1:-1], y[2:]
         with np.errstate(invalid="ignore"):
-            lone = (np.abs(b - a) > 0.1 * span) & (np.abs(b - c) > 0.1 * span) & (np.abs(a - c) < 0.01 * span)
+            lone = (
+                (np.abs(b - a) > 0.1 * span)
+                & (np.abs(b - c) > 0.1 * span)
+                & (np.abs(a - c) < 0.01 * span)
+            )
         y[1:-1][lone] = np.nan
     if y_span:
         y[np.abs(y) > 50 * y_span] = np.nan
@@ -262,6 +414,7 @@ def fill_region(fns, fill, a, b, y_span=None, n=400):
 
 def render(spec: dict, P: dict, out_path):
     import matplotlib
+
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
@@ -272,7 +425,7 @@ def render(spec: dict, P: dict, out_path):
     extra_y = [np.array([p[1] for p in P.values()] + [m["y"] for m in g.get("marks") or []])]
     x0, x1 = float(g["x_min"]), float(g["x_max"])
     y0, y1 = float(g["y_min"]), float(g["y_max"])
-    if not x1 - x0 > 1e-9:                           # automatic horizontal range, from the curves
+    if not x1 - x0 > 1e-9:  # automatic horizontal range, from the curves
         xs = np.concatenate([xy[0] for _, xy in curves] + extra_x)
         xs = xs[np.isfinite(xs)]
         pad = max(0.1 * np.ptp(xs), 0.5)
@@ -280,8 +433,10 @@ def render(spec: dict, P: dict, out_path):
     for f, fn in zip(g["functions"], fns):
         if not np.isfinite(sample(fn, x0, x1)[1]).any():
             raise GraphError(f"function has no finite values on the interval: {f['expr']}")
-    if not y1 - y0 > 1e-9:                           # automatic vertical range
-        ys = np.concatenate([sample(fn, x0, x1)[1] for fn in fns] + [xy[1] for _, xy in curves] + extra_y)
+    if not y1 - y0 > 1e-9:  # automatic vertical range
+        ys = np.concatenate(
+            [sample(fn, x0, x1)[1] for fn in fns] + [xy[1] for _, xy in curves] + extra_y
+        )
         ys = ys[np.isfinite(ys)]
         if not len(ys):
             raise GraphError("nothing to show: no finite function values, points or marks")
@@ -298,40 +453,86 @@ def render(spec: dict, P: dict, out_path):
     for i, (f, fn) in enumerate(zip(g["functions"], fns)):
         a, b = (f["x_min"], f["x_max"]) if f["x_max"] - f["x_min"] > 1e-9 else (x0, x1)
         x, y = sample(fn, max(a, x0), min(b, x1), span)
-        ax.plot(x, y, color=COLORS[i % len(COLORS)], lw=2, ls=(0, (5, 3)) if f.get("dashed") else "-",
-                label=f.get("label") or None)
+        ax.plot(
+            x,
+            y,
+            color=COLORS[i % len(COLORS)],
+            lw=2,
+            ls=(0, (5, 3)) if f.get("dashed") else "-",
+            label=f.get("label") or None,
+        )
     for i, (c, (x, y)) in enumerate(curves, len(fns)):
         color = COLORS[i % len(COLORS)]
         if c.get("fill"):
             ok = np.isfinite(x)
             ax.fill(x[ok], y[ok], color=color, alpha=0.18, lw=0)
-        ax.plot(x, y, color=color, lw=2, ls=(0, (5, 3)) if c.get("dashed") else "-", label=c.get("label") or None)
+        ax.plot(
+            x,
+            y,
+            color=color,
+            lw=2,
+            ls=(0, (5, 3)) if c.get("dashed") else "-",
+            label=c.get("label") or None,
+        )
     for ln in g.get("lines") or []:
         draw = ax.axvline if ln["axis"] == "x" else ax.axhline
         draw(ln["value"], color="#555555", lw=1.1, ls=(0, (4, 3)))
         if ln.get("label"):
             pos = (ln["value"], y1) if ln["axis"] == "x" else (x1, ln["value"])
-            ax.annotate(ln["label"], pos, textcoords="offset points", xytext=(4, -12) if ln["axis"] == "x" else (-4, 5),
-                        fontsize=10, color="#555555", ha="left" if ln["axis"] == "x" else "right")
+            ax.annotate(
+                ln["label"],
+                pos,
+                textcoords="offset points",
+                xytext=(4, -12) if ln["axis"] == "x" else (-4, 5),
+                fontsize=10,
+                color="#555555",
+                ha="left" if ln["axis"] == "x" else "right",
+            )
     for s in spec.get("segments") or []:
         draw_segment(ax, P[s["a"]], P[s["b"]], s)
     for m in g.get("marks") or []:
         # an open circle: a point the function does not reach (a limit, a hole, an excluded end)
-        ax.plot(m["x"], m["y"], "o", ms=6.5 if m.get("open") else 5.5, color=INK, zorder=5,
-                mfc="white" if m.get("open") else INK, mew=1.6)
+        ax.plot(
+            m["x"],
+            m["y"],
+            "o",
+            ms=6.5 if m.get("open") else 5.5,
+            color=INK,
+            zorder=5,
+            mfc="white" if m.get("open") else INK,
+            mew=1.6,
+        )
         if m.get("label"):
-            ax.annotate(m["label"], (m["x"], m["y"]), textcoords="offset points", xytext=(7, 7), fontsize=10.5,
-                        color=INK, bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="none", alpha=0.8))
+            ax.annotate(
+                m["label"],
+                (m["x"], m["y"]),
+                textcoords="offset points",
+                xytext=(7, 7),
+                fontsize=10.5,
+                color=INK,
+                bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="none", alpha=0.8),
+            )
     for p in spec.get("points") or []:
         if p.get("show", True):
             ax.plot(p["x"], p["y"], "o", ms=5.5, color=INK, zorder=5)
             # names go up-left, mark labels up-right, so "A" and "(3; 2)" at one point do not collide
-            ax.annotate(p["name"], (p["x"], p["y"]), textcoords="offset points", xytext=(-7, 7), fontsize=12,
-                        fontweight="bold", color=INK, ha="right", zorder=6)
+            ax.annotate(
+                p["name"],
+                (p["x"], p["y"]),
+                textcoords="offset points",
+                xytext=(-7, 7),
+                fontsize=12,
+                fontweight="bold",
+                color=INK,
+                ha="right",
+                zorder=6,
+            )
 
     ax.set_xlim(x0, x1)
     ax.set_ylim(y0, y1)
-    if g.get("equal") or any(c["kind"] == "polar" for c, _ in curves):   # polar shapes need true proportions
+    if g.get("equal") or any(
+        c["kind"] == "polar" for c, _ in curves
+    ):  # polar shapes need true proportions
         ax.set_aspect("equal", adjustable="box")
     for side in ("top", "right"):
         ax.spines[side].set_visible(False)
@@ -340,17 +541,51 @@ def render(spec: dict, P: dict, out_path):
     for side in ("left", "bottom"):
         ax.spines[side].set_color(INK)
         ax.spines[side].set_linewidth(1.2)
-    ax.plot(1, min(max(0, y0), y1), ">", transform=ax.get_yaxis_transform(), color=INK, clip_on=False, ms=6)
-    ax.plot(min(max(0, x0), x1), 1, "^", transform=ax.get_xaxis_transform(), color=INK, clip_on=False, ms=6)
-    ax.annotate("x", (1, min(max(0, y0), y1)), xycoords=ax.get_yaxis_transform(), textcoords="offset points",
-                xytext=(4, 8), fontsize=12, color=INK, style="italic")
-    ax.annotate("y", (min(max(0, x0), x1), 1), xycoords=ax.get_xaxis_transform(), textcoords="offset points",
-                xytext=(8, 0), fontsize=12, color=INK, style="italic")
+    ax.plot(
+        1,
+        min(max(0, y0), y1),
+        ">",
+        transform=ax.get_yaxis_transform(),
+        color=INK,
+        clip_on=False,
+        ms=6,
+    )
+    ax.plot(
+        min(max(0, x0), x1),
+        1,
+        "^",
+        transform=ax.get_xaxis_transform(),
+        color=INK,
+        clip_on=False,
+        ms=6,
+    )
+    ax.annotate(
+        "x",
+        (1, min(max(0, y0), y1)),
+        xycoords=ax.get_yaxis_transform(),
+        textcoords="offset points",
+        xytext=(4, 8),
+        fontsize=12,
+        color=INK,
+        style="italic",
+    )
+    ax.annotate(
+        "y",
+        (min(max(0, x0), x1), 1),
+        xycoords=ax.get_xaxis_transform(),
+        textcoords="offset points",
+        xytext=(8, 0),
+        fontsize=12,
+        color=INK,
+        style="italic",
+    )
     ax.grid(color="#D9D9D9", lw=0.6)
     ax.tick_params(colors=INK, labelsize=9)
     if any(f.get("label") for f in list(g["functions"]) + [c for c, _ in curves]):
         # under the plot, never over the axes and their numbers
-        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.07), ncol=3, fontsize=10, frameon=False)
+        ax.legend(
+            loc="upper center", bbox_to_anchor=(0.5, -0.07), ncol=3, fontsize=10, frameon=False
+        )
     if spec.get("title"):
         ax.set_title(spec["title"], fontsize=11, color=INK, wrap=True, pad=14)
     fig.savefig(out_path, bbox_inches="tight", **paper.save_kwargs())

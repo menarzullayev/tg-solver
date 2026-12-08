@@ -1,4 +1,5 @@
 """Minimal MCP stdio client for the shared Telegram server (mcp_share.py shim)."""
+
 import json
 import re
 import queue
@@ -33,6 +34,7 @@ def legacy_senders(payload):
             m["sender"] = f"{sender} [id={m['sender_id']}]".strip()
     return payload
 
+
 SHIM = Path.home() / ".mcp-registry" / "mcp_share.py"
 
 
@@ -47,7 +49,7 @@ class _Conn:
         self.proc = proc
         self.waiters = {}
         self.closed = False
-        self.lock = threading.Lock()       # waiters, closed
+        self.lock = threading.Lock()  # waiters, closed
         self.write_lock = threading.Lock()  # one request line at a time on stdin
 
 
@@ -74,17 +76,27 @@ class McpClient:
         with self._conn_lock:
             proc = subprocess.Popen(
                 self.command,
-                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                text=True, encoding="utf-8", bufsize=1,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                encoding="utf-8",
+                bufsize=1,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
             conn = _Conn(proc)
             self.proc, self._conn = proc, conn
             threading.Thread(target=self._reader, args=(conn,), daemon=True).start()
-            self._request(conn, "initialize", {
-                "protocolVersion": "2024-11-05", "capabilities": {},
-                "clientInfo": {"name": "tg-solver", "version": "0.1"},
-            }, timeout=60)
+            self._request(
+                conn,
+                "initialize",
+                {
+                    "protocolVersion": "2024-11-05",
+                    "capabilities": {},
+                    "clientInfo": {"name": "tg-solver", "version": "0.1"},
+                },
+                timeout=60,
+            )
             self._send(conn, {"jsonrpc": "2.0", "method": "notifications/initialized"})
 
     def close(self):
@@ -107,7 +119,7 @@ class McpClient:
                 q = conn.waiters.get(msg.get("id")) if isinstance(msg, dict) else None
             if q is not None:
                 q.put(msg)
-        with conn.lock:                      # end of stream: wake everyone, refuse new waiters
+        with conn.lock:  # end of stream: wake everyone, refuse new waiters
             conn.closed = True
             waiting = list(conn.waiters.values())
         for q in waiting:
@@ -155,7 +167,9 @@ class McpClient:
         if self.session and "session" not in args:
             args = {**args, "session": self.session}
         res = self._request(conn, "tools/call", {"name": tool, "arguments": args}, timeout)
-        text = "\n".join(c.get("text", "") for c in res.get("content", []) if c.get("type") == "text")
+        text = "\n".join(
+            c.get("text", "") for c in res.get("content", []) if c.get("type") == "text"
+        )
         if res.get("isError"):
             raise McpError(f"{tool}: {text[:500]}")
         try:

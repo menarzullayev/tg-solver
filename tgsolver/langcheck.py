@@ -12,6 +12,7 @@ and word lists that separate Uzbek Cyrillic (ў қ ғ ҳ) from Russian (ы щ ь
 Group config `languages` (config.json) values: "uz" / "auto" / missing = follow the person; "ru",
 "uz-latn", "uz-cyrl", "en" = fixed for that group (overrides the person, as the Alg_Matan decision of 2026-11-05).
 """
+
 import re
 import threading
 from typing import NamedTuple, Optional
@@ -21,10 +22,10 @@ EXPECTED = LANGUAGES + ("cyrl",)
 UNKNOWN = "unknown"
 AUTO = ("", "uz", "auto", "person", None)
 
-MIN_LETTERS = 8          # fewer prose letters than this: no verdict (unknown)
-MIN_LINT_LETTERS = 15    # a reply with less prose than this is not judged
-MIN_CONFIDENCE = 0.6     # below this a detection is not used as an expectation
-CYR_SHARE_MIN = 0.6      # Cyrillic share of a Cyrillic reply
+MIN_LETTERS = 8  # fewer prose letters than this: no verdict (unknown)
+MIN_LINT_LETTERS = 15  # a reply with less prose than this is not judged
+MIN_CONFIDENCE = 0.6  # below this a detection is not used as an expectation
+CYR_SHARE_MIN = 0.6  # Cyrillic share of a Cyrillic reply
 CYR_SHARE_MAX_LATN = 0.2  # Cyrillic share allowed in a Latin reply
 
 _CYR = re.compile(r"[Ѐ-ӿ]")
@@ -32,39 +33,269 @@ _LAT = re.compile(r"[A-Za-z]")
 _WORD = re.compile(r"[^\W\d_]+(?:['‘’ʻʼ`][^\W\d_]+)?", re.U)
 _UZ_CYR_LETTERS = set("ўқғҳЎҚҒҲ")
 _RU_ONLY_LETTERS = set("ыщьЫЩЬ")
-_UZ_CYR_WORDS = {"ва", "учун", "билан", "тенглама", "тенгламани", "ечинг", "масала", "масалани", "топинг", "керак", "нима",
-                 "қандай", "ёрдам", "эмас", "ҳам", "бу", "бўлади", "бор", "йўқ", "жавоб", "ечим", "мисол", "ҳисобланг",
-                 "кўрсатинг", "исботланг", "берилган", "агар", "унда", "чунки", "лекин", "ёзинг", "айтинг", "тушунтиринг"}
-_RU_WORDS = {"и", "что", "как", "найти", "найдите", "решить", "решите", "уравнение", "уравнения", "помогите", "задача", "задачу",
-             "пожалуйста", "это", "для", "если", "то", "при", "по", "из", "от", "на", "не", "ответ", "решение", "вычислите",
-             "докажите", "покажите", "объясните", "потому", "чтобы", "где", "тогда", "значит", "является", "равно"}
-_UZ_LAT_WORDS = {"va", "bu", "nima", "qanday", "yechib", "yeching", "ber", "bering", "masala", "tenglama", "hisobla", "topish",
-                 "topin", "uchun", "bilan", "men", "siz", "salom", "rahmat", "kerak", "iltimos", "yordam", "xato", "tashlang",
-                 "javob", "yechim", "misol", "tekshir", "tushuntir", "tushuntiring", "aka", "opa", "nechi", "nega", "qilib",
-                 "assalomu", "alaykum", "hisoblang", "toping", "isbotlang", "ham", "emas", "bor", "yoq", "agar", "unda",
-                 "chunki", "lekin", "yozing", "ayting", "berilgan", "tenglamani", "masalani", "qiling", "qaysi", "qancha"}
-_UZ_LAT_SUFFIXES = ("ning", "lar", "dan", "miz", "siz", "moq", "ish", "ini", "ani", "lik", "gan", "yapti", "ayotgan")
-_EN_WORDS = {"the", "is", "are", "what", "solve", "find", "please", "how", "of", "and", "to", "hello", "thanks", "thank", "you",
-             "answer", "equation", "explain", "why", "can", "help", "with", "this", "problem", "give", "me", "for", "that",
-             "from", "have", "has", "does", "show", "prove", "calculate", "compute", "value", "when", "where", "which",
-             "than", "then", "there", "your", "not", "was", "were", "but", "its", "his", "her", "who", "will", "would"}
-_MATH_WORDS = {"sin", "cos", "tan", "tg", "ctg", "cot", "log", "ln", "lg", "lim", "sqrt", "exp", "max", "min", "det", "mod",
-               "arcsin", "arccos", "arctan", "arctg", "sinh", "cosh", "tanh", "rank", "sup", "inf", "const", "gcd", "lcm"}
+_UZ_CYR_WORDS = {
+    "ва",
+    "учун",
+    "билан",
+    "тенглама",
+    "тенгламани",
+    "ечинг",
+    "масала",
+    "масалани",
+    "топинг",
+    "керак",
+    "нима",
+    "қандай",
+    "ёрдам",
+    "эмас",
+    "ҳам",
+    "бу",
+    "бўлади",
+    "бор",
+    "йўқ",
+    "жавоб",
+    "ечим",
+    "мисол",
+    "ҳисобланг",
+    "кўрсатинг",
+    "исботланг",
+    "берилган",
+    "агар",
+    "унда",
+    "чунки",
+    "лекин",
+    "ёзинг",
+    "айтинг",
+    "тушунтиринг",
+}
+_RU_WORDS = {
+    "и",
+    "что",
+    "как",
+    "найти",
+    "найдите",
+    "решить",
+    "решите",
+    "уравнение",
+    "уравнения",
+    "помогите",
+    "задача",
+    "задачу",
+    "пожалуйста",
+    "это",
+    "для",
+    "если",
+    "то",
+    "при",
+    "по",
+    "из",
+    "от",
+    "на",
+    "не",
+    "ответ",
+    "решение",
+    "вычислите",
+    "докажите",
+    "покажите",
+    "объясните",
+    "потому",
+    "чтобы",
+    "где",
+    "тогда",
+    "значит",
+    "является",
+    "равно",
+}
+_UZ_LAT_WORDS = {
+    "va",
+    "bu",
+    "nima",
+    "qanday",
+    "yechib",
+    "yeching",
+    "ber",
+    "bering",
+    "masala",
+    "tenglama",
+    "hisobla",
+    "topish",
+    "topin",
+    "uchun",
+    "bilan",
+    "men",
+    "siz",
+    "salom",
+    "rahmat",
+    "kerak",
+    "iltimos",
+    "yordam",
+    "xato",
+    "tashlang",
+    "javob",
+    "yechim",
+    "misol",
+    "tekshir",
+    "tushuntir",
+    "tushuntiring",
+    "aka",
+    "opa",
+    "nechi",
+    "nega",
+    "qilib",
+    "assalomu",
+    "alaykum",
+    "hisoblang",
+    "toping",
+    "isbotlang",
+    "ham",
+    "emas",
+    "bor",
+    "yoq",
+    "agar",
+    "unda",
+    "chunki",
+    "lekin",
+    "yozing",
+    "ayting",
+    "berilgan",
+    "tenglamani",
+    "masalani",
+    "qiling",
+    "qaysi",
+    "qancha",
+}
+_UZ_LAT_SUFFIXES = (
+    "ning",
+    "lar",
+    "dan",
+    "miz",
+    "siz",
+    "moq",
+    "ish",
+    "ini",
+    "ani",
+    "lik",
+    "gan",
+    "yapti",
+    "ayotgan",
+)
+_EN_WORDS = {
+    "the",
+    "is",
+    "are",
+    "what",
+    "solve",
+    "find",
+    "please",
+    "how",
+    "of",
+    "and",
+    "to",
+    "hello",
+    "thanks",
+    "thank",
+    "you",
+    "answer",
+    "equation",
+    "explain",
+    "why",
+    "can",
+    "help",
+    "with",
+    "this",
+    "problem",
+    "give",
+    "me",
+    "for",
+    "that",
+    "from",
+    "have",
+    "has",
+    "does",
+    "show",
+    "prove",
+    "calculate",
+    "compute",
+    "value",
+    "when",
+    "where",
+    "which",
+    "than",
+    "then",
+    "there",
+    "your",
+    "not",
+    "was",
+    "were",
+    "but",
+    "its",
+    "his",
+    "her",
+    "who",
+    "will",
+    "would",
+}
+_MATH_WORDS = {
+    "sin",
+    "cos",
+    "tan",
+    "tg",
+    "ctg",
+    "cot",
+    "log",
+    "ln",
+    "lg",
+    "lim",
+    "sqrt",
+    "exp",
+    "max",
+    "min",
+    "det",
+    "mod",
+    "arcsin",
+    "arccos",
+    "arctan",
+    "arctg",
+    "sinh",
+    "cosh",
+    "tanh",
+    "rank",
+    "sup",
+    "inf",
+    "const",
+    "gcd",
+    "lcm",
+}
 
-_PROSE_STRIP = [re.compile(p, re.S) for p in (
-    r"```.*?```", r"~~~.*?~~~", r"\$\$.*?\$\$", r"\\\[.*?\\\]", r"\\\(.*?\\\)", r"(?<!\$)\$(?!\$)[^$\n]+?\$(?!\$)",
-    r"`[^`\n]*`", r"<[^<>\n]*>", r"&[a-z]+;", r"https?://\S+", r"tg://\S+", r"\{\{figure[^}]*\}\}", r"@\w+", r"\\[A-Za-z]+",
-)]
+_PROSE_STRIP = [
+    re.compile(p, re.S)
+    for p in (
+        r"```.*?```",
+        r"~~~.*?~~~",
+        r"\$\$.*?\$\$",
+        r"\\\[.*?\\\]",
+        r"\\\(.*?\\\)",
+        r"(?<!\$)\$(?!\$)[^$\n]+?\$(?!\$)",
+        r"`[^`\n]*`",
+        r"<[^<>\n]*>",
+        r"&[a-z]+;",
+        r"https?://\S+",
+        r"tg://\S+",
+        r"\{\{figure[^}]*\}\}",
+        r"@\w+",
+        r"\\[A-Za-z]+",
+    )
+]
 
 
 class ScriptGuess(NamedTuple):
-    lang: str          # "uz-latn" | "uz-cyrl" | "ru" | "en" | "unknown"
+    lang: str  # "uz-latn" | "uz-cyrl" | "ru" | "en" | "unknown"
     confidence: float  # 0..1, 0 for unknown
 
 
 class Resolved(NamedTuple):
     lang: Optional[str]  # one of EXPECTED, or None = no expectation
-    source: str          # "override" | "detected" | "default" | "none"
+    source: str  # "override" | "detected" | "default" | "none"
     confidence: float
 
 
@@ -77,7 +308,14 @@ def prose(text: str) -> str:
 
 
 def _norm(w: str) -> str:
-    return w.lower().replace("’", "'").replace("‘", "'").replace("ʻ", "'").replace("ʼ", "'").replace("`", "'")
+    return (
+        w.lower()
+        .replace("’", "'")
+        .replace("‘", "'")
+        .replace("ʻ", "'")
+        .replace("ʼ", "'")
+        .replace("`", "'")
+    )
 
 
 def _latin_words(words):
@@ -100,16 +338,22 @@ def detect_script(text: str) -> ScriptGuess:
     if cyr + lat < MIN_LETTERS:
         return ScriptGuess(UNKNOWN, 0.0)
     if cyr >= lat:
-        uz = sum(3 for ch in t if ch in _UZ_CYR_LETTERS) + sum(1 for w in words if w in _UZ_CYR_WORDS)
+        uz = sum(3 for ch in t if ch in _UZ_CYR_LETTERS) + sum(
+            1 for w in words if w in _UZ_CYR_WORDS
+        )
         ru = sum(3 for ch in t if ch in _RU_ONLY_LETTERS) + sum(1 for w in words if w in _RU_WORDS)
         if uz == ru:
-            return ScriptGuess("ru", 0.5)  # Cyrillic, language unclear: callers treat < MIN_CONFIDENCE as "cyrl"
+            return ScriptGuess(
+                "ru", 0.5
+            )  # Cyrillic, language unclear: callers treat < MIN_CONFIDENCE as "cyrl"
         lang = "uz-cyrl" if uz > ru else "ru"
         return ScriptGuess(lang, _conf(abs(uz - ru), len(words)))
     uz = sum(1 for w in lat_words if w in _UZ_LAT_WORDS) + sum(1 for w in lat_words if "'" in w)
     en = sum(1 for w in lat_words if w in _EN_WORDS)
     if not uz and not en:
-        uz += sum(1 for w in lat_words if len(w) >= 5 and w.endswith(_UZ_LAT_SUFFIXES))  # weak: only when nothing else is known
+        uz += sum(
+            1 for w in lat_words if len(w) >= 5 and w.endswith(_UZ_LAT_SUFFIXES)
+        )  # weak: only when nothing else is known
         if not uz:
             return ScriptGuess(UNKNOWN, 0.0)
         return ScriptGuess("uz-latn", min(0.6, _conf(uz, len(words))))
@@ -160,15 +404,15 @@ def expected_language(chat_language, message_texts=(), default=None) -> Optional
 # ---------------------------------------------------------------- directive (goes into the USER turn)
 _DIRECTIVE = {
     "uz-latn": "Reply language: Uzbek, LATIN script (o', g', sh, ch). Write the whole reply, including the section labels "
-               "(**Shart.**, ## Javob), in Uzbek Latin; do not use Cyrillic letters in the prose.",
+    "(**Shart.**, ## Javob), in Uzbek Latin; do not use Cyrillic letters in the prose.",
     "uz-cyrl": "Reply language: Uzbek, CYRILLIC script (ў қ ғ ҳ). Write the whole reply, including the section labels "
-               "(**Шарт.**, ## Жавоб), in Cyrillic; do not use Latin letters in the prose.",
+    "(**Шарт.**, ## Жавоб), in Cyrillic; do not use Latin letters in the prose.",
     "ru": "Reply language: Russian, Cyrillic script. Write the whole reply, including the section labels "
-          "(**Условие.**, ## Ответ), in Russian.",
+    "(**Условие.**, ## Ответ), in Russian.",
     "en": "Reply language: English. Write the prose in English; keep the section labels exactly as the format names them "
-          "(**Shart.**, ## Javob).",
+    "(**Shart.**, ## Javob).",
     "cyrl": "Reply script: CYRILLIC, in the language the person wrote (Uzbek or Russian). Write the whole reply, including the "
-            "section labels (**Шарт.** and ## Жавоб, or **Условие.** and ## Ответ), in Cyrillic; do not use Latin letters in the prose.",
+    "section labels (**Шарт.** and ## Жавоб, or **Условие.** and ## Ответ), in Cyrillic; do not use Latin letters in the prose.",
 }
 
 
@@ -214,7 +458,9 @@ def lint_language(reply_markdown: str, expected_lang) -> list:
     if lang in ("ru", "uz-cyrl") and share >= CYR_SHARE_MIN:
         g = detect_script(p)
         if lang == "ru" and sum(1 for ch in p if ch in _UZ_CYR_LETTERS) >= 2:
-            problems.append("ru_has_uz_letters: Russian reply contains Uzbek Cyrillic letters (ў қ ғ ҳ).")
+            problems.append(
+                "ru_has_uz_letters: Russian reply contains Uzbek Cyrillic letters (ў қ ғ ҳ)."
+            )
         elif g.lang in ("ru", "uz-cyrl") and g.lang != lang and g.confidence >= 0.7:
             problems.append(f"uz_cyrl_vs_ru: reply reads as {g.lang}, expected {lang}.")
     return problems
@@ -231,7 +477,11 @@ LANG_FIX_SYSTEM = (
     "and the section labels; never change any number, sign, formula, step or the final answer. Keep the layout and every "
     "Markdown/LaTeX construct, table, <details> block and {{figure}} mark exactly as they are. Return only the rewritten message."
 )
-LANG_FIX_SCHEMA = {"type": "object", "required": ["message"], "properties": {"message": {"type": "string"}}}
+LANG_FIX_SCHEMA = {
+    "type": "object",
+    "required": ["message"],
+    "properties": {"message": {"type": "string"}},
+}
 
 
 def lang_fix_system(lang) -> str:
@@ -246,8 +496,18 @@ def lang_fix_user(problems, message: str) -> str:
 
 
 # ---------------------------------------------------------------- counters
-COUNTER_NAMES = ("expected_override", "expected_detected", "expected_none", "directive_added", "lint_ok", "lint_problem",
-                 "fix_called", "fix_ok", "fix_failed", "unverified")
+COUNTER_NAMES = (
+    "expected_override",
+    "expected_detected",
+    "expected_none",
+    "directive_added",
+    "lint_ok",
+    "lint_problem",
+    "fix_called",
+    "fix_ok",
+    "fix_failed",
+    "unverified",
+)
 
 
 class Counters:
@@ -266,7 +526,11 @@ class Counters:
             return dict(self._n)
 
     def note_resolved(self, r: Resolved) -> None:
-        self.bump({"override": "expected_override", "detected": "expected_detected"}.get(r.source, "expected_none"))
+        self.bump(
+            {"override": "expected_override", "detected": "expected_detected"}.get(
+                r.source, "expected_none"
+            )
+        )
         if r.lang:
             self.bump("lang_" + r.lang.replace("-", "_"))
 

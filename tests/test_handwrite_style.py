@@ -1,4 +1,5 @@
 """DECISION-009: sepia paper, ++formula++ / !!warning!! tags, the cap on marks, the open notebook."""
+
 import tempfile
 import unittest
 import unittest.mock
@@ -9,26 +10,43 @@ from PIL import Image
 from tgsolver import handwrite as hw
 from tgsolver import recent
 
-SHORT = ("# 1-masala\n\n**Shart.** Soddalashtiring: 2+3.\n\n**1. Hisob.** ++Qo'shish qoidasi++ bo'yicha:\n\n$$2+3=5$$\n\n"
-         "Demak, ==5== chiqadi.\n\n!!Diqqat: ishorani tekshiring.!!\n\n## Javob\n\n5\n")
+SHORT = (
+    "# 1-masala\n\n**Shart.** Soddalashtiring: 2+3.\n\n**1. Hisob.** ++Qo'shish qoidasi++ bo'yicha:\n\n$$2+3=5$$\n\n"
+    "Demak, ==5== chiqadi.\n\n!!Diqqat: ishorani tekshiring.!!\n\n## Javob\n\n5\n"
+)
 
 
 def long_markdown(steps=60):
-    body = "\n\n".join(f"**{i}. Qadam.** Hisoblaymiz:\n\n$$a_{{{i}}}={i}\\cdot{i}={i * i}$$" for i in range(1, steps))
+    body = "\n\n".join(
+        f"**{i}. Qadam.** Hisoblaymiz:\n\n$$a_{{{i}}}={i}\\cdot{i}={i * i}$$"
+        for i in range(1, steps)
+    )
     return f"# Uzun\n\n**Shart.** Hisoblang.\n\n{body}\n\n## Javob\n\n42\n"
 
 
 class TagsTest(unittest.TestCase):
     def test_strip_tags_removes_all_three(self):
-        self.assertEqual(hw.strip_tags("Demak, ==$x=1$==. ++Pifagor++ !!Diqqat!!"), "Demak, $x=1$. Pifagor Diqqat")
+        self.assertEqual(
+            hw.strip_tags("Demak, ==$x=1$==. ++Pifagor++ !!Diqqat!!"),
+            "Demak, $x=1$. Pifagor Diqqat",
+        )
 
     def test_code_and_exclamations_are_not_tags(self):
-        for text in ("i++ and j++ in a loop", "C++ va Java++", "Ajoyib!! zo'r", "a ++ b ++ c", "Wow!!", "x!! y!!"):
+        for text in (
+            "i++ and j++ in a loop",
+            "C++ va Java++",
+            "Ajoyib!! zo'r",
+            "a ++ b ++ c",
+            "Wow!!",
+            "x!! y!!",
+        ):
             self.assertEqual(hw.strip_tags(text), text, text)
 
     def test_tags_must_start_at_a_word(self):
-        self.assertEqual(hw.strip_tags("(++Avogadro++)"), "(Avogadro)")      # after "(" is fine: not a word character
-        self.assertEqual(hw.strip_tags("n++m++"), "n++m++")                    # inside a word it is code
+        self.assertEqual(
+            hw.strip_tags("(++Avogadro++)"), "(Avogadro)"
+        )  # after "(" is fine: not a word character
+        self.assertEqual(hw.strip_tags("n++m++"), "n++m++")  # inside a word it is code
 
     def test_boxes_carry_the_kind_and_one_id_per_tag(self):
         hw._setup()
@@ -37,8 +55,17 @@ class TagsTest(unittest.TestCase):
             self.addCleanup(hw.plt.close, page.fig)
             boxes = hw.inline_boxes(page, "bir ==ikki uch== ++to'rt++ !!besh!! olti", 10)
         kinds = [(b.s, b.deco) for b in boxes if b.s]
-        self.assertEqual(kinds, [("bir", None), ("ikki", "result"), ("uch", "result"), ("to'rt", "formula"), ("besh", "warning"),
-                                 ("olti", None)])
+        self.assertEqual(
+            kinds,
+            [
+                ("bir", None),
+                ("ikki", "result"),
+                ("uch", "result"),
+                ("to'rt", "formula"),
+                ("besh", "warning"),
+                ("olti", None),
+            ],
+        )
         ids = {b.deco_id for b in boxes if b.deco == "result"}
         self.assertEqual(len(ids), 1)
         self.assertEqual(len({b.deco_id for b in boxes if b.deco}), 3)
@@ -79,20 +106,24 @@ class PrepareTest(unittest.TestCase):
         self.assertEqual(hw.ensure_marks(text), text)
 
     def test_the_statement_becomes_a_quote_and_the_steps_do_not(self):
-        out = hw.quote_statement("# T\n\n**Shart.** Birinchi qator.\nIkkinchi qator.\n\n$$x=1$$\n\n**1. Qadam.** Yechamiz.\n")
+        out = hw.quote_statement(
+            "# T\n\n**Shart.** Birinchi qator.\nIkkinchi qator.\n\n$$x=1$$\n\n**1. Qadam.** Yechamiz.\n"
+        )
         self.assertIn("> **Shart.** Birinchi qator.", out)
         self.assertIn("> Ikkinchi qator.", out)
-        self.assertIn("\n$$x=1$$\n", out)                    # a display formula stays a formula
+        self.assertIn("\n$$x=1$$\n", out)  # a display formula stays a formula
         self.assertIn("\n**1. Qadam.** Yechamiz.", out)
         self.assertNotIn("> **1.", out)
 
     def test_every_problem_statement_is_quoted(self):
         # fizika_masalayechim 108057 (2026-12-08): 52 was grey, the statements of 53-55 plain
-        out = hw.quote_statement("# T\n\n## 52-masala\n\n**Shart.** Birinchi.\n\nYechamiz: $a=1$.\n\n"
-                                 "## 53-masala\n\n**Shart.** Ikkinchi.\n\nYechamiz: $b=2$.\n")
+        out = hw.quote_statement(
+            "# T\n\n## 52-masala\n\n**Shart.** Birinchi.\n\nYechamiz: $a=1$.\n\n"
+            "## 53-masala\n\n**Shart.** Ikkinchi.\n\nYechamiz: $b=2$.\n"
+        )
         self.assertIn("> **Shart.** Birinchi.", out)
         self.assertIn("> **Shart.** Ikkinchi.", out)
-        self.assertNotIn("> Yechamiz", out)                         # NEGATIVE: the solutions stay plain
+        self.assertNotIn("> Yechamiz", out)  # NEGATIVE: the solutions stay plain
 
     def test_the_answer_frame_holds_a_table(self):
         # TVfizika_group 218529 (2026-12-08): the red frame's right edge cut through the table
@@ -104,27 +135,46 @@ class PrepareTest(unittest.TestCase):
 
     def test_the_first_solution_paragraph_is_not_quoted_when_the_steps_have_no_marker(self):
         # oliy_matematika_tv 2746453: "Maxrajni ko'paytuvchilarga ajratamiz" came after the Shart and was set in grey
-        out = hw.quote_statement("# T\n\n## 1-masala\n\n**Shart.** Qator yig'indisini toping: $S=1$.\n\n"
-                                 "Maxrajni ajratamiz: $4n=1$.\n\n$$a=b$$\n\nDemak, 5.\n")
+        out = hw.quote_statement(
+            "# T\n\n## 1-masala\n\n**Shart.** Qator yig'indisini toping: $S=1$.\n\n"
+            "Maxrajni ajratamiz: $4n=1$.\n\n$$a=b$$\n\nDemak, 5.\n"
+        )
         self.assertIn("> **Shart.** Qator", out)
         self.assertIn("\nMaxrajni ajratamiz: $4n=1$.", out)
         self.assertNotIn("> Maxrajni", out)
         self.assertIn("\n$$a=b$$\n", out)
 
     def test_display_formulas_and_options_after_the_shart_stay_with_it(self):
-        out = hw.quote_statement("# T\n\n**Shart.** Hisoblang:\n\n$$x^2=4$$\n\nA) 1\n\nB) 2\n\nYechamiz: $x=2$.\n")
-        self.assertIn("\n$$x^2=4$$\n", out)                        # formulas are never quoted, they stay in place
+        out = hw.quote_statement(
+            "# T\n\n**Shart.** Hisoblang:\n\n$$x^2=4$$\n\nA) 1\n\nB) 2\n\nYechamiz: $x=2$.\n"
+        )
+        self.assertIn("\n$$x^2=4$$\n", out)  # formulas are never quoted, they stay in place
         self.assertIn("> A) 1", out)
         self.assertIn("> B) 2", out)
         self.assertNotIn("> Yechamiz", out)
 
     def test_text_without_a_statement_is_unchanged(self):
-        self.assertEqual(hw.quote_statement("# T\n\n**1. Qadam.** Yechamiz.\n"), "# T\n\n**1. Qadam.** Yechamiz.\n")
+        self.assertEqual(
+            hw.quote_statement("# T\n\n**1. Qadam.** Yechamiz.\n"),
+            "# T\n\n**1. Qadam.** Yechamiz.\n",
+        )
 
 
 class PaperContextTest(unittest.TestCase):
     def test_the_context_changes_and_restores_everything(self):
-        names = ("STYLE", "INK", "RED", "MARK", "H", "BOTTOM", "CELL", "TEXT", "MIN_LINE", "GRAIN", "PARA_GAP")
+        names = (
+            "STYLE",
+            "INK",
+            "RED",
+            "MARK",
+            "H",
+            "BOTTOM",
+            "CELL",
+            "TEXT",
+            "MIN_LINE",
+            "GRAIN",
+            "PARA_GAP",
+        )
         before = {n: getattr(hw, n) for n in names}
         with hw.paper("sepia", 0.5, 2.0):
             self.assertEqual(hw.STYLE, "sepia")
@@ -148,9 +198,16 @@ class MarksCapTest(unittest.TestCase):
         drawn = []
         real = hw.Text.decorate
         hw.set_layout("a4")
-        with tempfile.TemporaryDirectory() as tmp, hw.paper("sepia"), \
-                unittest.mock.patch.object(hw, "MARKS_PER_SPREAD", 3), \
-                unittest.mock.patch.object(hw.Text, "decorate", lambda self, page, x, cy: (drawn.append(self.deco_id), real(self, page, x, cy))):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            hw.paper("sepia"),
+            unittest.mock.patch.object(hw, "MARKS_PER_SPREAD", 3),
+            unittest.mock.patch.object(
+                hw.Text,
+                "decorate",
+                lambda self, page, x, cy: (drawn.append(self.deco_id), real(self, page, x, cy)),
+            ),
+        ):
             hw._render_pages(md, Path(tmp) / "x")
         self.assertEqual(len(set(drawn)), 3)
 
@@ -158,8 +215,12 @@ class MarksCapTest(unittest.TestCase):
         md = "# T\n\n" + "\n\n".join(f"Demak, =={i} ta== chiqadi." for i in range(1, 6)) + "\n"
         seen = []
         real = hw.Text.allowed
-        with tempfile.TemporaryDirectory() as tmp, hw.paper("sepia"), unittest.mock.patch.object(hw, "MARKS_PER_SPREAD", 2), \
-                unittest.mock.patch.object(hw, "SPREAD", True):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            hw.paper("sepia"),
+            unittest.mock.patch.object(hw, "MARKS_PER_SPREAD", 2),
+            unittest.mock.patch.object(hw, "SPREAD", True),
+        ):
             writer = hw.Writer(Path(tmp) / "x", dry=True)
             writer.write(md)
         # one page: everything above the cap of 2 is dropped
@@ -177,7 +238,7 @@ class RenderTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             pages = hw.render(SHORT, Path(tmp) / "g", date="20.11.2026")
             self.assertEqual(len(pages), 1)
-            self.assertEqual(self.corner(pages[0]), (253, 252, 246))        # #fdfcf6
+            self.assertEqual(self.corner(pages[0]), (253, 252, 246))  # #fdfcf6
             self.assertEqual(Image.open(pages[0]).size[0], 1240)
             self.assertLess(Image.open(pages[0]).size[1], 1760)
 
@@ -185,15 +246,19 @@ class RenderTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(hw, "STYLE", "sepia"):
             pages = hw.render(SHORT, Path(tmp) / "s", date="20.11.2026")
             r, g, b = self.corner(pages[0])
-            self.assertTrue(r > g > b and r < 250, (r, g, b))                # brownish, not the cream of the grid
+            self.assertTrue(r > g > b and r < 250, (r, g, b))  # brownish, not the cream of the grid
 
     def test_a_warning_draws_a_blue_bar_in_the_margin(self):
         with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(hw, "STYLE", "sepia"):
             page = hw.render(SHORT, Path(tmp) / "w")[0]
             img = Image.open(page).convert("RGB")
             x0, x1 = int(hw.LEFT * 150 / 25.4) - 60, int(hw.LEFT * 150 / 25.4) - 5
-            blue = sum(1 for x in range(x0, x1) for y in range(img.height)
-                       if img.getpixel((x, y))[2] > 140 and img.getpixel((x, y))[0] < 90)
+            blue = sum(
+                1
+                for x in range(x0, x1)
+                for y in range(img.height)
+                if img.getpixel((x, y))[2] > 140 and img.getpixel((x, y))[0] < 90
+            )
             self.assertGreater(blue, 30)
 
     def test_no_warning_no_blue_in_the_margin(self):
@@ -201,30 +266,45 @@ class RenderTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(hw, "STYLE", "sepia"):
             img = Image.open(hw.render(text, Path(tmp) / "n")[0]).convert("RGB")
             x0, x1 = int(hw.LEFT * 150 / 25.4) - 60, int(hw.LEFT * 150 / 25.4) - 5
-            blue = sum(1 for x in range(x0, x1) for y in range(img.height)
-                       if img.getpixel((x, y))[2] > 140 and img.getpixel((x, y))[0] < 90)
+            blue = sum(
+                1
+                for x in range(x0, x1)
+                for y in range(img.height)
+                if img.getpixel((x, y))[2] > 140 and img.getpixel((x, y))[0] < 90
+            )
             self.assertEqual(blue, 0)
 
     def test_a_short_answer_is_one_page_even_in_spread_mode(self):
-        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(hw, "STYLE", "sepia"), \
-                unittest.mock.patch.object(hw, "SPREAD", True):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            unittest.mock.patch.object(hw, "STYLE", "sepia"),
+            unittest.mock.patch.object(hw, "SPREAD", True),
+        ):
             out = hw.render(SHORT, Path(tmp) / "a")
             self.assertEqual(len(out), 1)
             self.assertEqual(Image.open(out[0]).size[0], 1240)
 
     def test_a_longer_answer_is_one_picture_of_two_pages(self):
-        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(hw, "STYLE", "sepia"), \
-                unittest.mock.patch.object(hw, "SPREAD", True):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            unittest.mock.patch.object(hw, "STYLE", "sepia"),
+            unittest.mock.patch.object(hw, "SPREAD", True),
+        ):
             out = hw.render(long_markdown(34), Path(tmp) / "b")
             self.assertEqual(len(out), 1)
             w, h = Image.open(out[0]).size
             self.assertEqual(w, 2 * 1240)
-            self.assertLessEqual(h, 2560)                                     # Telegram's limit on the long side
-            self.assertEqual([p.name for p in Path(tmp).iterdir()], [Path(out[0]).name])   # page files are gone
+            self.assertLessEqual(h, 2560)  # Telegram's limit on the long side
+            self.assertEqual(
+                [p.name for p in Path(tmp).iterdir()], [Path(out[0]).name]
+            )  # page files are gone
 
     def test_an_answer_too_long_for_one_spread_gets_several(self):
-        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(hw, "STYLE", "sepia"), \
-                unittest.mock.patch.object(hw, "SPREAD", True):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            unittest.mock.patch.object(hw, "STYLE", "sepia"),
+            unittest.mock.patch.object(hw, "SPREAD", True),
+        ):
             out = hw.render(long_markdown(160), Path(tmp) / "c")
             self.assertGreaterEqual(len(out), 2)
             for p in out[:-1]:
@@ -237,27 +317,38 @@ class RenderTest(unittest.TestCase):
         def spy(style, scale=1.0, tall=1.0):
             sizes.append(scale)
             return real(style, scale, tall)
-        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(hw, "STYLE", "sepia"), \
-                unittest.mock.patch.object(hw, "SPREAD", True), unittest.mock.patch.object(hw, "paper", spy):
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            unittest.mock.patch.object(hw, "STYLE", "sepia"),
+            unittest.mock.patch.object(hw, "SPREAD", True),
+            unittest.mock.patch.object(hw, "paper", spy),
+        ):
             hw.render(long_markdown(45), Path(tmp) / "d")
-        self.assertLess(sizes[-1], 1.0)                                        # too long for 1.0: a smaller font was needed
-        self.assertEqual(sizes[-1], sizes[-2])                                 # the real render uses the scale that fit
-        self.assertEqual(sizes[:-1], sorted(sizes[:-1], reverse=True))         # tried from large to small
+        self.assertLess(sizes[-1], 1.0)  # too long for 1.0: a smaller font was needed
+        self.assertEqual(sizes[-1], sizes[-2])  # the real render uses the scale that fit
+        self.assertEqual(sizes[:-1], sorted(sizes[:-1], reverse=True))  # tried from large to small
         self.assertGreater(len(sizes), 2)
 
     def test_formula_fallbacks_are_reported_once_in_spread_mode(self):
         md = "# T\n\n$$\\unknowncommand{x}$$\n\nDemak, ==5==.\n"
         before = len(hw.FALLBACKS)
-        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(hw, "STYLE", "sepia"), \
-                unittest.mock.patch.object(hw, "SPREAD", True):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            unittest.mock.patch.object(hw, "STYLE", "sepia"),
+            unittest.mock.patch.object(hw, "SPREAD", True),
+        ):
             hw.render(md, Path(tmp) / "e")
         self.assertLessEqual(len(hw.FALLBACKS) - before, 1)
         del hw.FALLBACKS[before:]
 
     def test_state_is_restored_after_a_render(self):
         before = (hw.STYLE, hw.CELL, hw.H, hw.INK)
-        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(hw, "STYLE", "sepia"), \
-                unittest.mock.patch.object(hw, "SPREAD", True):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            unittest.mock.patch.object(hw, "STYLE", "sepia"),
+            unittest.mock.patch.object(hw, "SPREAD", True),
+        ):
             hw.render(long_markdown(34), Path(tmp) / "f")
             self.assertEqual((hw.STYLE, hw.CELL, hw.H), ("sepia", before[1], before[2]))
             self.assertEqual(hw.INK, before[3])
@@ -288,6 +379,7 @@ class FooterTest(unittest.TestCase):
             for page in writer.finished:
                 written.append([t.get_text() for t in page.ax.texts])
             return out
+
         patches = [unittest.mock.patch.object(hw, k, v) for k, v in flags.items()]
         patches.append(unittest.mock.patch.object(hw.Writer, "save_all", spy))
         with tempfile.TemporaryDirectory() as tmp:
@@ -302,12 +394,17 @@ class FooterTest(unittest.TestCase):
 
     def noted(self, lang="uz"):
         from tgsolver.disclosure import NOTES
-        body = {"uz": SHORT, "uz_cyr": "# Т\n\n**Шарт.** 2+2.\n\n## Жавоб\n\n4\n",
-                "ru": "# Т\n\n**Условие.** 2+2.\n\n## Ответ\n\n4\n"}[lang]      # the language comes from the whole text
+
+        body = {
+            "uz": SHORT,
+            "uz_cyr": "# Т\n\n**Шарт.** 2+2.\n\n## Жавоб\n\n4\n",
+            "ru": "# Т\n\n**Условие.** 2+2.\n\n## Ответ\n\n4\n",
+        }[lang]  # the language comes from the whole text
         return body + "\n> " + NOTES[lang] + "\n"
 
     def test_the_note_moves_into_the_footer_line_of_a_hand_drawn_page(self):
         from tgsolver.disclosure import FOOTER_NOTES, NOTES
+
         written = self.texts(self.noted(), STYLE="sepia")[0]
         footer = [t for t in written if FOOTER_NOTES["uz"] in t]
         self.assertEqual(len(footer), 1)
@@ -315,18 +412,21 @@ class FooterTest(unittest.TestCase):
 
     def test_the_footer_follows_the_language_and_fits_the_page(self):
         from tgsolver.disclosure import FOOTER_NOTES
+
         for lang in ("uz_cyr", "ru"):
             written = self.texts(self.noted(lang), STYLE="sepia")[0]
             self.assertTrue(any(FOOTER_NOTES[lang] in t for t in written), lang)
 
     def test_the_plain_style_keeps_the_closing_quote_and_has_no_footer_note(self):
         from tgsolver.disclosure import FOOTER_NOTES, NOTES
+
         written = self.texts(self.noted(), STYLE="grid")[0]
-        self.assertIn("topsangiz", " ".join(written))                            # the closing quote is drawn word by word
+        self.assertIn("topsangiz", " ".join(written))  # the closing quote is drawn word by word
         self.assertFalse(any(FOOTER_NOTES["uz"] in t for t in written))
 
     def test_a_text_without_the_note_gets_only_the_signature(self):
         from tgsolver.disclosure import FOOTER_NOTES
+
         written = self.texts(SHORT, STYLE="sepia")[0]
         self.assertFalse(any(FOOTER_NOTES["uz"] in t for t in written))
         self.assertIn(hw.SIGNATURE, written)
@@ -344,11 +444,12 @@ class FooterTest(unittest.TestCase):
 
     def test_split_note_leaves_other_texts_alone(self):
         from tgsolver.disclosure import NOTES, split_note
+
         body, lang = split_note(self.noted("ru"))
         self.assertEqual(lang, "ru")
         self.assertNotIn(NOTES["ru"], body)
         middle = f"> {NOTES['uz']}\n\nDemak, 5.\n"
-        self.assertEqual(split_note(middle)[0], middle)                         # only a CLOSING note moves
+        self.assertEqual(split_note(middle)[0], middle)  # only a CLOSING note moves
         self.assertEqual(split_note(SHORT)[0], SHORT)
 
     def test_footer_note_is_restored_after_a_render(self):
@@ -357,16 +458,16 @@ class FooterTest(unittest.TestCase):
         self.assertEqual(hw.FOOTER_NOTE, before)
 
 
-
 class BannerTest(unittest.TestCase):
     """DECISION-010: the assumption and the gate warnings go to the top of the first page."""
+
     WARN = "> ⚠️ Avtomatik hisob tekshiruvi bir tenglikni tasdiqlay olmadi."
 
     def test_a_warning_quote_becomes_a_top_paragraph(self):
         out = hw.banner_up("# T\n\nDemak, 5.\n\n" + self.WARN + "\n\n> Yechim AI.\n")
         self.assertTrue(out.startswith("!!Avtomatik hisob tekshiruvi"))
         self.assertNotIn("⚠", out)
-        self.assertIn("> Yechim AI.", out)                                    # the AI note quote stays where it was
+        self.assertIn("> Yechim AI.", out)  # the AI note quote stays where it was
 
     def test_the_assumption_is_labelled_and_leaves_its_place(self):
         out = hw.banner_up("# T\n\n**Taxmin.** x^2 deb o'qildi.\n\n**Shart.** Yeching.\n")
@@ -390,14 +491,22 @@ class BannerTest(unittest.TestCase):
         self.assertEqual(out.split("\n\n")[0].count("!!"), 2)
 
     def test_the_banner_is_drawn_blue_with_a_bar_in_the_margin(self):
-        text = "# 1-masala\n\n**Shart.** 2+3.\n\nDemak, ==5==.\n\n" + self.WARN + "\n\n## Javob\n\n5\n"
+        text = (
+            "# 1-masala\n\n**Shart.** 2+3.\n\nDemak, ==5==.\n\n" + self.WARN + "\n\n## Javob\n\n5\n"
+        )
         with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(hw, "STYLE", "sepia"):
             img = Image.open(hw.render(text, Path(tmp) / "b")[0]).convert("RGB")
             x0, x1 = int(hw.LEFT * 150 / 25.4) - 60, int(hw.LEFT * 150 / 25.4) - 5
-            rows = [y for y in range(img.height) if any(img.getpixel((x, y))[2] > 140 and img.getpixel((x, y))[0] < 90
-                                                          for x in range(x0, x1))]
+            rows = [
+                y
+                for y in range(img.height)
+                if any(
+                    img.getpixel((x, y))[2] > 140 and img.getpixel((x, y))[0] < 90
+                    for x in range(x0, x1)
+                )
+            ]
             self.assertTrue(rows)
-            self.assertLess(min(rows), 400)                                   # at the top of the page, not at the end
+            self.assertLess(min(rows), 400)  # at the top of the page, not at the end
 
     def test_plain_style_leaves_the_warning_quote_at_the_end(self):
         text = "# T\n\nDemak, 5.\n\n" + self.WARN + "\n"

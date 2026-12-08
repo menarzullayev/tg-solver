@@ -25,6 +25,7 @@ API (all functions take the handle returned by open_db):
 A key is (chat, last_msg_id) or (chat, last_msg_id, kind); kind defaults to "batch".
 Times are epoch seconds (float) passed in by the caller, so tests need no clock.
 """
+
 import re
 import sqlite3
 import threading
@@ -37,27 +38,36 @@ INFRA, CONTENT, PERMANENT, BUDGET, TIMEOUT = "infra", "content", "permanent", "b
 PATTERNS = [
     (BUDGET, r"budget exceeded|error_max_budget|maximum budget|budget_exhausted"),
     (TIMEOUT, r"\b(opus|sonnet|haiku|claude)\b[^\n:]*: timeout after \d+(\.\d+)?\s*s"),
-    (PERMANENT, r"chat not found|peer id invalid|CHANNEL_PRIVATE|USER_BANNED_IN_CHANNEL"
-                r"|(kicked|banned|removed) from (the )?(group|chat|channel)|chat (was )?(deleted|removed)"
-                r"|message (was )?deleted|message to (reply|be replied)[a-z ]* not found"
-                r"|MESSAGE_ID_INVALID|message not found"
-                r"|api key rejected|credit balance is too low"),
-    (INFRA, r"not readable by this service|server closed the connection|timed out|GEN-TIMEOUT"
-            r"|rate limit|flood[ _]?wait|WinError|connection (was )?(reset|refused|aborted)"
-            r"|shared server restarted|temporarily unavailable"
-            r"|service unavailable|overloaded|ConnectionError|BrokenPipe"),
-    (CONTENT, r"draft_cannot_solve|cannot[_ ]solve|no solution|did not return a solution"
-              r"|schema|structured_output|invalid json|not valid json|empty (answer|result|message)"),
+    (
+        PERMANENT,
+        r"chat not found|peer id invalid|CHANNEL_PRIVATE|USER_BANNED_IN_CHANNEL"
+        r"|(kicked|banned|removed) from (the )?(group|chat|channel)|chat (was )?(deleted|removed)"
+        r"|message (was )?deleted|message to (reply|be replied)[a-z ]* not found"
+        r"|MESSAGE_ID_INVALID|message not found"
+        r"|api key rejected|credit balance is too low",
+    ),
+    (
+        INFRA,
+        r"not readable by this service|server closed the connection|timed out|GEN-TIMEOUT"
+        r"|rate limit|flood[ _]?wait|WinError|connection (was )?(reset|refused|aborted)"
+        r"|shared server restarted|temporarily unavailable"
+        r"|service unavailable|overloaded|ConnectionError|BrokenPipe",
+    ),
+    (
+        CONTENT,
+        r"draft_cannot_solve|cannot[_ ]solve|no solution|did not return a solution"
+        r"|schema|structured_output|invalid json|not valid json|empty (answer|result|message)",
+    ),
 ]
 _COMPILED = [(c, re.compile(p, re.I)) for c, p in PATTERNS]
 
-INFRA_DELAYS = (60, 180, 600, 1800)     # after failure 1, 2, 3, 4; later failures: INFRA_TAIL
+INFRA_DELAYS = (60, 180, 600, 1800)  # after failure 1, 2, 3, 4; later failures: INFRA_TAIL
 INFRA_TAIL = 1800
-STALE_AFTER = 7200                      # seconds since first_failed
+STALE_AFTER = 7200  # seconds since first_failed
 CONTENT_MAX_ATTEMPTS = 3
-LLM_TIMEOUT_MAX_ATTEMPTS = 2            # first run + ONE retry (owner's decision 2026-11-17)
-LLM_TIMEOUT_DELAY = 180                 # seconds before that retry
-SUMMARY_INTERVAL = 3600                 # at most one stale summary per hour
+LLM_TIMEOUT_MAX_ATTEMPTS = 2  # first run + ONE retry (owner's decision 2026-11-17)
+LLM_TIMEOUT_DELAY = 180  # seconds before that retry
+SUMMARY_INTERVAL = 3600  # at most one stale summary per hour
 
 PENDING, DONE, DROPPED, STALE = "pending", "done", "dropped", "stale"
 
@@ -67,7 +77,7 @@ def classify_error(exc_or_text):
     if isinstance(exc_or_text, BaseException):
         text = f"{type(exc_or_text).__name__}: {exc_or_text}"
         if isinstance(exc_or_text, (TimeoutError, ConnectionError)):
-            text += " timed out"        # builtin transport errors are infrastructure
+            text += " timed out"  # builtin transport errors are infrastructure
     else:
         text = str(exc_or_text or "")
     for cls, rx in _COMPILED:
@@ -78,8 +88,8 @@ def classify_error(exc_or_text):
 
 @dataclass(frozen=True)
 class Decision:
-    action: str                 # 'retry_at' | 'drop' | 'stale'
-    when: float | None = None   # epoch seconds of the next attempt (retry_at only)
+    action: str  # 'retry_at' | 'drop' | 'stale'
+    when: float | None = None  # epoch seconds of the next attempt (retry_at only)
     error_class: str = CONTENT
 
 
@@ -88,7 +98,9 @@ class RetryDB:
 
     def __init__(self, path):
         self.lock = threading.RLock()
-        self.conn = sqlite3.connect(str(path), timeout=30, check_same_thread=False, isolation_level=None)
+        self.conn = sqlite3.connect(
+            str(path), timeout=30, check_same_thread=False, isolation_level=None
+        )
         self.conn.row_factory = sqlite3.Row
         with self.lock:
             self.conn.execute("PRAGMA journal_mode=WAL")
@@ -106,7 +118,9 @@ def ensure_schema(conn):
         first_failed REAL, attempts INTEGER, next_attempt REAL,
         last_error_class TEXT, status TEXT, last_error TEXT DEFAULT '', summarized INTEGER DEFAULT 0,
         PRIMARY KEY(chat, last_msg_id, kind))""")
-    conn.execute("CREATE INDEX IF NOT EXISTS retry_queue_status ON retry_queue(status, next_attempt)")
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS retry_queue_status ON retry_queue(status, next_attempt)"
+    )
     conn.execute("CREATE TABLE IF NOT EXISTS retry_meta(k TEXT PRIMARY KEY, v REAL)")
 
 
@@ -131,14 +145,16 @@ def record_failure(db, key, error, now):
         c = db.conn
         c.execute("BEGIN IMMEDIATE")
         try:
-            row = c.execute("SELECT * FROM retry_queue WHERE chat=? AND last_msg_id=? AND kind=?",
-                            (chat, last, kind)).fetchone()
-            if row is None or row["status"] != PENDING:      # a new failure story for this key
+            row = c.execute(
+                "SELECT * FROM retry_queue WHERE chat=? AND last_msg_id=? AND kind=?",
+                (chat, last, kind),
+            ).fetchone()
+            if row is None or row["status"] != PENDING:  # a new failure story for this key
                 first, attempts = now, 0
             else:
                 first, attempts = row["first_failed"], row["attempts"]
                 if row["last_error_class"] != cls:
-                    attempts = 0                              # the schedule of the new class starts over
+                    attempts = 0  # the schedule of the new class starts over
             attempts += 1
             text = str(error)[:300]
             if cls in (PERMANENT, BUDGET):
@@ -161,13 +177,15 @@ def record_failure(db, key, error, now):
                 else:
                     nxt = min(now + infra_delay(attempts), deadline)
                     dec, status = Decision("retry_at", nxt, cls), PENDING
-            c.execute("""INSERT INTO retry_queue(chat,last_msg_id,kind,first_failed,attempts,next_attempt,
+            c.execute(
+                """INSERT INTO retry_queue(chat,last_msg_id,kind,first_failed,attempts,next_attempt,
                            last_error_class,status,last_error,summarized) VALUES(?,?,?,?,?,?,?,?,?,0)
                          ON CONFLICT(chat,last_msg_id,kind) DO UPDATE SET first_failed=excluded.first_failed,
                            attempts=excluded.attempts, next_attempt=excluded.next_attempt,
                            last_error_class=excluded.last_error_class, status=excluded.status,
                            last_error=excluded.last_error, summarized=0""",
-                      (chat, last, kind, first, attempts, nxt, cls, status, text))
+                (chat, last, kind, first, attempts, nxt, cls, status, text),
+            )
             c.execute("COMMIT")
         except BaseException:
             c.execute("ROLLBACK")
@@ -178,38 +196,53 @@ def record_failure(db, key, error, now):
 def due(db, now):
     """Keys whose next attempt time has come. Pending infra items past the 2 h window turn stale first."""
     with db.lock:
-        db.conn.execute("""UPDATE retry_queue SET status='stale', next_attempt=NULL, summarized=0
+        db.conn.execute(
+            """UPDATE retry_queue SET status='stale', next_attempt=NULL, summarized=0
                            WHERE status='pending' AND last_error_class='infra' AND ?>first_failed+?""",
-                        (now, STALE_AFTER))
-        rows = db.conn.execute("""SELECT chat,last_msg_id,kind FROM retry_queue
+            (now, STALE_AFTER),
+        )
+        rows = db.conn.execute(
+            """SELECT chat,last_msg_id,kind FROM retry_queue
                                   WHERE status='pending' AND next_attempt<=? ORDER BY next_attempt""",
-                               (now,)).fetchall()
-    return [(r["chat"], r["last_msg_id"]) if r["kind"] == "batch" else (r["chat"], r["last_msg_id"], r["kind"])
-            for r in rows]
+            (now,),
+        ).fetchall()
+    return [
+        (r["chat"], r["last_msg_id"])
+        if r["kind"] == "batch"
+        else (r["chat"], r["last_msg_id"], r["kind"])
+        for r in rows
+    ]
 
 
 def mark_done(db, key):
     """The job finished (or was handled elsewhere): idempotent."""
     chat, last, kind = _key(key)
     with db.lock:
-        db.conn.execute("""UPDATE retry_queue SET status='done', next_attempt=NULL
-                           WHERE chat=? AND last_msg_id=? AND kind=? AND status='pending'""", (chat, last, kind))
+        db.conn.execute(
+            """UPDATE retry_queue SET status='done', next_attempt=NULL
+                           WHERE chat=? AND last_msg_id=? AND kind=? AND status='pending'""",
+            (chat, last, kind),
+        )
 
 
 def status_of(db, key):
     chat, last, kind = _key(key)
     with db.lock:
-        r = db.conn.execute("SELECT status FROM retry_queue WHERE chat=? AND last_msg_id=? AND kind=?",
-                            (chat, last, kind)).fetchone()
+        r = db.conn.execute(
+            "SELECT status FROM retry_queue WHERE chat=? AND last_msg_id=? AND kind=?",
+            (chat, last, kind),
+        ).fetchone()
     return r["status"] if r else None
 
 
 def summary_for_stale(db, now):
     """One counts-only message for all items that went stale since the last summary (at most one per hour)."""
     with db.lock:
-        db.conn.execute("""UPDATE retry_queue SET status='stale', next_attempt=NULL, summarized=0
+        db.conn.execute(
+            """UPDATE retry_queue SET status='stale', next_attempt=NULL, summarized=0
                            WHERE status='pending' AND last_error_class='infra' AND ?>first_failed+?""",
-                        (now, STALE_AFTER))
+            (now, STALE_AFTER),
+        )
         last = db.conn.execute("SELECT v FROM retry_meta WHERE k='last_summary'").fetchone()
         if last is not None and now - last["v"] < SUMMARY_INTERVAL:
             return None
@@ -219,5 +252,7 @@ def summary_for_stale(db, now):
             return None
         db.conn.execute("UPDATE retry_queue SET summarized=1 WHERE status='stale' AND summarized=0")
         db.conn.execute("INSERT OR REPLACE INTO retry_meta(k,v) VALUES('last_summary',?)", (now,))
-    return (f"Infratuzilma xatosi: {r['n']} ta so'rov {STALE_AFTER // 3600} soat davomida qayta urinishga "
-            f"qaramay javobsiz qoldi ({r['chats']} ta chat). Ular eskirgan deb belgilandi.")
+    return (
+        f"Infratuzilma xatosi: {r['n']} ta so'rov {STALE_AFTER // 3600} soat davomida qayta urinishga "
+        f"qaramay javobsiz qoldi ({r['chats']} ta chat). Ular eskirgan deb belgilandi."
+    )

@@ -1,4 +1,5 @@
 """Groups are answered in their own language (decision of 2026-11-05: Alg_Matan writes in Russian)."""
+
 import json
 import tempfile
 import unittest
@@ -59,8 +60,15 @@ class ProcessTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         cfg = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
-        cfg.update(data_dir=tmp.name, mirror=[], handwrite=False, my_user_id=ME, live=True, chats=["ruchat", "uzchat"],
-                   languages={"ruchat": "ru"})
+        cfg.update(
+            data_dir=tmp.name,
+            mirror=[],
+            handwrite=False,
+            my_user_id=ME,
+            live=True,
+            chats=["ruchat", "uzchat"],
+            languages={"ruchat": "ru"},
+        )
         self.svc = Service(cfg)
         self.addCleanup(self.svc.store.db.close)
         self.svc.tg = FakeTg()
@@ -76,17 +84,39 @@ class ProcessTest(unittest.TestCase):
             self.lang_fixes += 1
             return {"message": self.answers.pop(0)}
         if schema is SOLVE_SCHEMA:
-            return {"status": "solved", "problem_statement": "2+2", "final_answer": "4", "message": self.answers.pop(0),
-                    "confidence": 0.99, "figures": [], "reading_changed": False}
+            return {
+                "status": "solved",
+                "problem_statement": "2+2",
+                "final_answer": "4",
+                "message": self.answers.pop(0),
+                "confidence": 0.99,
+                "figures": [],
+                "reading_changed": False,
+            }
         if schema is REPAIR_SCHEMA:
             self.repairs += 1
             return {"message": self.answers.pop(0)}
-        return {"verdict": "correct", "independent_answer": "4", "issues": "", "figure_ok": True, "bad_figures": [],
-                "statement_matches": True, "contradicts_earlier": False}
+        return {
+            "verdict": "correct",
+            "independent_answer": "4",
+            "issues": "",
+            "figure_ok": True,
+            "bad_figures": [],
+            "statement_matches": True,
+            "contradicts_earlier": False,
+        }
 
     def run_in(self, chat):
-        self.svc.store.add(chat, {"id": 11, "sender": f"G [id={HER}]", "date": datetime.now(timezone.utc).isoformat(),
-                                  "text": "2+2"}, ME)
+        self.svc.store.add(
+            chat,
+            {
+                "id": 11,
+                "sender": f"G [id={HER}]",
+                "date": datetime.now(timezone.utc).isoformat(),
+                "text": "2+2",
+            },
+            ME,
+        )
         with mock.patch.object(service.llm, "run", self.fake_run):
             self.svc.process(self.svc.store.rows(chat, [11]))
 
@@ -105,8 +135,16 @@ class ProcessTest(unittest.TestCase):
         self.run_in("ruchat")
         ru_system = self.systems[id(SOLVE_SCHEMA)]
         self.answers = [UZ]
-        self.svc.store.add("uzchat", {"id": 11, "sender": f"G [id={HER}]", "date": datetime.now(timezone.utc).isoformat(),
-                                      "text": "2+2 ni hisoblab bering, iltimos"}, ME)
+        self.svc.store.add(
+            "uzchat",
+            {
+                "id": 11,
+                "sender": f"G [id={HER}]",
+                "date": datetime.now(timezone.utc).isoformat(),
+                "text": "2+2 ni hisoblab bering, iltimos",
+            },
+            ME,
+        )
         with mock.patch.object(service.llm, "run", self.fake_run):
             self.svc.process(self.svc.store.rows("uzchat", [11]))
         self.assertEqual(self.systems[id(SOLVE_SCHEMA)], ru_system)
@@ -123,13 +161,15 @@ class ProcessTest(unittest.TestCase):
         self.run_in("ruchat")
         self.assertEqual((self.lang_fixes, self.repairs), (1, 0))
         self.assertIn("Reply language: Russian", self.systems[id(LANG_FIX_SCHEMA)])
-        self.assertEqual(self.svc.store.db.execute("SELECT outcome FROM jobs").fetchone()[0], "replied")
+        self.assertEqual(
+            self.svc.store.db.execute("SELECT outcome FROM jobs").fetchone()[0], "replied"
+        )
         self.assertEqual(self.svc.lang.snapshot()["fix_ok"], 1)
 
     def test_a_language_fix_that_does_not_help_makes_a_draft_not_a_post(self):
-        self.answers = [UZ, UZ, UZ]                                # solve, the language fix, the layout repair
+        self.answers = [UZ, UZ, UZ]  # solve, the language fix, the layout repair
         self.run_in("ruchat")
-        self.assertEqual(self.lang_fixes, 1)                       # one call, no second try
+        self.assertEqual(self.lang_fixes, 1)  # one call, no second try
         out = self.svc.store.db.execute("SELECT outcome, detail FROM jobs").fetchone()
         self.assertEqual(out["outcome"], "draft")
         self.assertIn("tili/yozuvi", out["detail"])
@@ -155,8 +195,11 @@ class HandwritingTest(unittest.TestCase):
     def test_every_uzbek_cyrillic_letter_has_a_glyph(self):
         # Segoe Print lacks Қ Ғ Ҳ: they must still come from some font of the chain, never as empty boxes
         hw._setup()
-        fonts = [font_manager.findfont(f, fallback_to_default=False) for f in hw.plt.rcParams["font.family"]
-                 if f != "Segoe UI Symbol"]
+        fonts = [
+            font_manager.findfont(f, fallback_to_default=False)
+            for f in hw.plt.rcParams["font.family"]
+            if f != "Segoe UI Symbol"
+        ]
         maps = [font_manager.get_font(p).get_charmap() for p in fonts]
         for ch in "ЎўҚқҒғҲҳЁё":
             self.assertTrue(any(ord(ch) in m for m in maps), ch)

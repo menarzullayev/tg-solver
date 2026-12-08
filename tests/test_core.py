@@ -22,12 +22,16 @@ class LintTest(unittest.TestCase):
 
     def test_each_rule_fires_alone(self):
         self.assertTrue(lint("| a | b |\n|---|---|"))
-        self.assertTrue(lint(r"$$\begin{vmatrix}1&2\\3&4\end{vmatrix}+\begin{vmatrix}1&2\\3&4\end{vmatrix}$$"))
+        self.assertTrue(
+            lint(r"$$\begin{vmatrix}1&2\\3&4\end{vmatrix}+\begin{vmatrix}1&2\\3&4\end{vmatrix}$$")
+        )
         self.assertTrue(lint("$$" + "+".join(["12"] * 14) + "$$"))
         self.assertTrue(lint(r"$$\begin{pmatrix}1&2&3&4&5\end{pmatrix}$$"))
         self.assertTrue(lint("$$a=1\n+2$$"))
         self.assertTrue(lint("```\n" + "x" * 60 + "\n```"))
-        self.assertTrue(lint(r"$$\Delta=a_{11}A_{11}+a_{12}A_{12}=\begin{vmatrix}1&2\\3&4\end{vmatrix}$$"))
+        self.assertTrue(
+            lint(r"$$\Delta=a_{11}A_{11}+a_{12}A_{12}=\begin{vmatrix}1&2\\3&4\end{vmatrix}$$")
+        )
 
     def test_short_things_pass(self):
         self.assertEqual(lint("Oddiy matn, juda uzun bo'lsa ham o'raladi. " * 10), [])
@@ -75,13 +79,23 @@ class DetailsTest(unittest.TestCase):
     def test_malformed_sections_are_caught(self):
         self.bad(DETAILS.replace("</details>", ""), "unclosed")
         self.bad(DETAILS.replace("<details>\n", "", 1), "without <details>")
-        self.bad(DETAILS.replace("<summary>Hisobni ko'rsatish</summary>\n", ""), "followed by a one-line <summary>")
+        self.bad(
+            DETAILS.replace("<summary>Hisobni ko'rsatish</summary>\n", ""),
+            "followed by a one-line <summary>",
+        )
         self.bad(DETAILS.replace("<details>", "<details open>"), "stand alone")
         self.bad(DETAILS.replace("Hisobni ko'rsatish", "x" * 40), "summary longer")
-        self.bad(DETAILS.replace("Izoh matni.", "<details>\n<summary>ichki</summary>\n\nx\n\n</details>"), "nested")
+        self.bad(
+            DETAILS.replace(
+                "Izoh matni.", "<details>\n<summary>ichki</summary>\n\nx\n\n</details>"
+            ),
+            "nested",
+        )
 
     def test_answer_cannot_hide_inside_a_section(self):
-        hidden = DETAILS.replace("</details>\n\n## Javob", "## Javob").replace("$\\Delta=54$", "$\\Delta=54$\n\n</details>")
+        hidden = DETAILS.replace("</details>\n\n## Javob", "## Javob").replace(
+            "$\\Delta=54$", "$\\Delta=54$\n\n</details>"
+        )
         self.bad(hidden, "heading inside")
 
     def test_too_many_sections(self):
@@ -90,10 +104,14 @@ class DetailsTest(unittest.TestCase):
         self.bad("\n\n".join([one] * 5), "more than 4")
 
     def test_wide_formula_inside_a_section_is_still_caught(self):
-        self.bad(DETAILS.replace("$$=0+48+3-0-12-48=-9$$", "$$" + "+".join(["12"] * 14) + "$$"), "formula wider")
+        self.bad(
+            DETAILS.replace("$$=0+48+3-0-12-48=-9$$", "$$" + "+".join(["12"] * 14) + "$$"),
+            "formula wider",
+        )
 
     def test_section_is_never_split_or_broken_by_the_picture(self):
         from tgsolver.lint import blocks_of, place_figure
+
         parts = split_message(DETAILS + "\n\n" + "p" * 300, 150)
         self.assertTrue(all(p.count("<details>") == p.count("</details>") for p in parts))
         self.assertEqual("\n\n".join(parts), DETAILS + "\n\n" + "p" * 300)
@@ -116,7 +134,9 @@ Davomi."""
 class TableTest(unittest.TestCase):
     def test_compact_table_passes_also_inside_a_section(self):
         self.assertEqual(lint(TABLE), [])
-        inside = "<details>\n<summary>Jadval</summary>\n\n" + TABLE.split("\n\n")[1] + "\n\n</details>"
+        inside = (
+            "<details>\n<summary>Jadval</summary>\n\n" + TABLE.split("\n\n")[1] + "\n\n</details>"
+        )
         self.assertEqual(lint(inside), [])
 
     def bad(self, text, expect):
@@ -129,7 +149,10 @@ class TableTest(unittest.TestCase):
 
     def test_malformed_tables_are_caught(self):
         self.bad(TABLE.replace("</table>", ""), "unclosed <table>")
-        self.bad(TABLE.replace("<td>2</td></tr>\n<tr><th>y", "</tr>\n<tr><th>y"), "different numbers of cells")
+        self.bad(
+            TABLE.replace("<td>2</td></tr>\n<tr><th>y", "</tr>\n<tr><th>y"),
+            "different numbers of cells",
+        )
         self.bad(TABLE.replace("<tr><th>x</th>", "<tr>\n<th>x</th>"), "one line")
         self.bad("<tr><td>1</td></tr>", "outside a table")
         self.bad("<table bordered compact>\n</table>", "empty table")
@@ -149,7 +172,9 @@ class TableTest(unittest.TestCase):
         for cell in ("$-62$", "$\\sqrt{14}$", "$$x$$", "$x", "a $x$ b"):
             self.bad(TABLE.replace("<th>x</th>", f"<th>{cell}</th>"), "no formulas in table cells")
         self.assertEqual(lint(TABLE.replace("<td>−1</td>", "<td>arccos(2/√7)</td>")), [])
-        self.assertEqual(lint(TABLE.replace("<td>−1</td>", "<td>\\$5</td>")), [])   # an escaped dollar is text
+        self.assertEqual(
+            lint(TABLE.replace("<td>−1</td>", "<td>\\$5</td>")), []
+        )  # an escaped dollar is text
 
     def test_wide_plain_cells_are_still_refused(self):
         wide = "<tr>" + "<td>x²+2x+1</td>" * 5 + "</tr>"
@@ -157,6 +182,7 @@ class TableTest(unittest.TestCase):
 
     def test_table_survives_splitting_and_picture_placement(self):
         from tgsolver.lint import place_figure
+
         parts = split_message(TABLE + "\n\n" + "p" * 300, 120)
         self.assertTrue(all(p.count("<table") == p.count("</table>") for p in parts))
         self.assertEqual(lint(place_figure("# T\n\nShart.\n\n" + TABLE, True, "t")), [])
@@ -173,6 +199,7 @@ class StoreTest(unittest.TestCase):
 
     def msg(self, i, sender, ts, **kw):
         from datetime import datetime, timezone
+
         d = datetime.fromtimestamp(ts, timezone.utc).isoformat()
         return {"id": i, "sender": sender, "date": d, "text": kw.pop("text", "[empty]"), **kw}
 
@@ -183,7 +210,7 @@ class StoreTest(unittest.TestCase):
     def test_batch_waits_until_sender_is_quiet(self):
         self.s.add("g", self.msg(1, "A [id=5]", 1000, text="salom"), my_id=9)
         self.s.add("g", self.msg(2, "A [id=5]", 1030, media="photo"), my_id=9)
-        self.assertEqual(self.s.ready_batches(45, now=1060), [])          # still typing
+        self.assertEqual(self.s.ready_batches(45, now=1060), [])  # still typing
         batches = self.s.ready_batches(45, now=1080)
         self.assertEqual([[r["id"] for r in b] for b in batches], [[1, 2]])
 
@@ -212,7 +239,11 @@ class StoreTest(unittest.TestCase):
         for i, mark in enumerate(("😒", "❓", "👍🏻 ", "?!"), 2):
             self.s.add("g", self.msg(i, "Me [id=9]", 1005, reply_to=1, text=mark), my_id=9)
         self.assertFalse(self.s.answered_by_me("g", [1]))
-        self.s.add("g", self.msg(9, "Me [id=9]", 1009, reply_to=1, text="3-qator to'g'ri: 12a=30c"), my_id=9)
+        self.s.add(
+            "g",
+            self.msg(9, "Me [id=9]", 1009, reply_to=1, text="3-qator to'g'ri: 12a=30c"),
+            my_id=9,
+        )
         self.assertTrue(self.s.answered_by_me("g", [1]))
 
     def test_a_picture_from_the_owner_is_an_answer(self):

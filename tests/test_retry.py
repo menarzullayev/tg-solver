@@ -3,7 +3,14 @@ import threading
 import pytest
 
 from tgsolver import retry
-from tgsolver.retry import classify_error, record_failure, due, mark_done, summary_for_stale, open_db
+from tgsolver.retry import (
+    classify_error,
+    record_failure,
+    due,
+    mark_done,
+    summary_for_stale,
+    open_db,
+)
 
 INFRA_MSGS = [
     "downloaded file is not readable by this service: x.jpg; the shared Telegram server runs elevated, restart it",
@@ -24,17 +31,27 @@ def test_infra_messages(text):
     assert classify_error(RuntimeError(text)) == "infra"
 
 
-@pytest.mark.parametrize("text", [
-    "model returned no solution", "schema validation failed: final_answer missing", "draft_cannot_solve",
-])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "model returned no solution",
+        "schema validation failed: final_answer missing",
+        "draft_cannot_solve",
+    ],
+)
 def test_content_messages(text):
     assert classify_error(text) == "content"
 
 
-@pytest.mark.parametrize("text", [
-    "Bad Request: chat not found", "message to reply not found", "the message was deleted",
-    "bot was kicked from the group chat",
-])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Bad Request: chat not found",
+        "message to reply not found",
+        "the message was deleted",
+        "bot was kicked from the group chat",
+    ],
+)
 def test_permanent_messages(text):
     assert classify_error(text) == "permanent"
 
@@ -98,7 +115,7 @@ def test_due_sweeps_to_stale_when_service_was_down(db):
     record_failure(db, K, "timed out", T0)
     assert due(db, T0 + 59) == []
     assert due(db, T0 + 60) == [K]
-    assert due(db, T0 + retry.STALE_AFTER + 1) == []       # nobody retried in time -> stale, not due
+    assert due(db, T0 + retry.STALE_AFTER + 1) == []  # nobody retried in time -> stale, not due
     assert retry.status_of(db, K) == "stale"
 
 
@@ -128,7 +145,7 @@ def test_due_and_mark_done(db):
     record_failure(db, ("c2", 5), "timed out", T0)
     assert sorted(due(db, T0 + 60), key=str) == sorted([K, ("c2", 5)], key=str)
     mark_done(db, K)
-    mark_done(db, K)                                         # idempotent
+    mark_done(db, K)  # idempotent
     assert due(db, T0 + 60) == [("c2", 5)]
     assert retry.status_of(db, K) == "done"
 
@@ -143,13 +160,13 @@ def test_persistence_across_reopen(tmp_path):
     p = tmp_path / "state.db"
     d = open_db(p)
     record_failure(d, K, "timed out", T0)
-    record_failure(d, K, "timed out", T0 + 60)             # attempts = 2, next at +180
+    record_failure(d, K, "timed out", T0 + 60)  # attempts = 2, next at +180
     d.close()
-    d = open_db(p)                                         # "restart"
+    d = open_db(p)  # "restart"
     assert due(d, T0 + 60 + 179) == []
     assert due(d, T0 + 60 + 180) == [K]
     nxt = record_failure(d, K, "timed out", T0 + 240)
-    assert nxt.when - (T0 + 240) == 600                    # third failure: the 10 min step, not a reset
+    assert nxt.when - (T0 + 240) == 600  # third failure: the 10 min step, not a reset
     d.close()
 
 
@@ -172,14 +189,14 @@ def test_summary_only_once_and_counts_only(db):
     for i in range(3):
         record_failure(db, ("g1", i), "timed out", T0)
     record_failure(db, ("g2", 9), "timed out", T0)
-    assert summary_for_stale(db, T0 + 100) is None         # nothing stale yet
+    assert summary_for_stale(db, T0 + 100) is None  # nothing stale yet
     late = T0 + retry.STALE_AFTER + 1
     for i in range(3):
         due(db, late)
     text = summary_for_stale(db, late)
     assert text and "4" in text and "2 ta chat" in text
     assert "g1" not in text and "timed out" not in text
-    assert summary_for_stale(db, late + 1) is None         # only once
+    assert summary_for_stale(db, late + 1) is None  # only once
 
 
 def test_summary_rate_limited_per_hour_and_batches_next_hour(db):
@@ -188,7 +205,7 @@ def test_summary_rate_limited_per_hour_and_batches_next_hour(db):
     assert summary_for_stale(db, late) is not None
     record_failure(db, ("b", 1), "timed out", late)
     record_failure(db, ("b", 1), "timed out", late + retry.STALE_AFTER)  # becomes stale
-    assert summary_for_stale(db, late + retry.STALE_AFTER) is not None   # an hour later: allowed
+    assert summary_for_stale(db, late + retry.STALE_AFTER) is not None  # an hour later: allowed
 
 
 def test_summary_ignores_content_drops(db):
@@ -206,7 +223,7 @@ def test_thread_safety(tmp_path):
             for i in range(30):
                 record_failure(d, (f"c{n}", i), "timed out", T0)
                 due(d, T0 + 100)
-        except Exception as e:      # pragma: no cover
+        except Exception as e:  # pragma: no cover
             errors.append(e)
 
     ts = [threading.Thread(target=work, args=(n,)) for n in range(6)]
@@ -222,13 +239,19 @@ def test_second_connection_sees_wal_data(tmp_path):
     a, b = open_db(p), open_db(p)
     record_failure(a, K, "timed out", T0)
     assert due(b, T0 + 60) == [K]
-    a.close(); b.close()
+    a.close()
+    b.close()
 
 
-@pytest.mark.parametrize("text", [
-    "claude: budget exceeded", "opus: budget exceeded (error_max_budget_usd): Reached maximum budget ($1)",
-    "error_max_budget_usd", "terminal_reason budget_exhausted",
-])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "claude: budget exceeded",
+        "opus: budget exceeded (error_max_budget_usd): Reached maximum budget ($1)",
+        "error_max_budget_usd",
+        "terminal_reason budget_exhausted",
+    ],
+)
 def test_budget_messages_are_their_own_class_never_infra(text):
     assert classify_error(text) == "budget"
     assert classify_error(RuntimeError(text)) == "budget"
@@ -236,9 +259,12 @@ def test_budget_messages_are_their_own_class_never_infra(text):
 
 def test_a_budget_failure_is_dropped_at_once_and_never_retried(tmp_path):
     from tgsolver import retry
+
     db = retry.open_db(tmp_path / "r.db")
     key = ("grp", 7)
-    dec = retry.record_failure(db, key, RuntimeError("opus: budget exceeded (error_max_budget_usd)"), 1000.0)
+    dec = retry.record_failure(
+        db, key, RuntimeError("opus: budget exceeded (error_max_budget_usd)"), 1000.0
+    )
     assert (dec.action, dec.error_class) == ("drop", "budget")
     assert retry.due(db, 10_000.0) == []
     assert retry.status_of(db, key) == retry.DROPPED
@@ -250,25 +276,37 @@ def test_a_budget_failure_is_dropped_at_once_and_never_retried(tmp_path):
     assert retry.due(db, 99_999.0) == []
 
 
-@pytest.mark.parametrize("text", ["opus: timeout after 300s", "claude: timeout after 180s", "sonnet: timeout after 300s"])
+@pytest.mark.parametrize(
+    "text", ["opus: timeout after 300s", "claude: timeout after 180s", "sonnet: timeout after 300s"]
+)
 def test_llm_timeouts_are_their_own_class(text):
     assert classify_error(text) == "timeout"
     assert classify_error(RuntimeError(text)) == "timeout"
 
 
-@pytest.mark.parametrize("text", [
-    "send_file: Telegram MCP tool timed out after 55s (code: GEN-TIMEOUT)", "Connection timed out", "read timed out",
-])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "send_file: Telegram MCP tool timed out after 55s (code: GEN-TIMEOUT)",
+        "Connection timed out",
+        "read timed out",
+    ],
+)
 def test_transport_timeouts_stay_infra(text):
     assert classify_error(text) == "infra"
 
 
 def test_an_llm_timeout_gets_one_retry_after_three_minutes_then_is_dropped(tmp_path):
     from tgsolver import retry
+
     db = retry.open_db(tmp_path / "t.db")
     key = ("grp", 7)
     d1 = retry.record_failure(db, key, RuntimeError("opus: timeout after 300s"), 1000.0)
-    assert (d1.action, d1.error_class, d1.when) == ("retry_at", "timeout", 1000.0 + retry.LLM_TIMEOUT_DELAY)
+    assert (d1.action, d1.error_class, d1.when) == (
+        "retry_at",
+        "timeout",
+        1000.0 + retry.LLM_TIMEOUT_DELAY,
+    )
     assert retry.due(db, 1000.0 + retry.LLM_TIMEOUT_DELAY - 1) == []
     assert retry.due(db, 1000.0 + retry.LLM_TIMEOUT_DELAY) == [key]
     d2 = retry.record_failure(db, key, RuntimeError("opus: timeout after 300s"), 1200.0)
@@ -279,9 +317,16 @@ def test_an_llm_timeout_gets_one_retry_after_three_minutes_then_is_dropped(tmp_p
 
 def test_a_timeout_after_an_infra_failure_starts_its_own_count(tmp_path):
     from tgsolver import retry
+
     db = retry.open_db(tmp_path / "t.db")
     key = ("grp", 9)
-    assert retry.record_failure(db, key, RuntimeError("server closed the connection"), 1000.0).action == "retry_at"
+    assert (
+        retry.record_failure(db, key, RuntimeError("server closed the connection"), 1000.0).action
+        == "retry_at"
+    )
     d = retry.record_failure(db, key, RuntimeError("opus: timeout after 300s"), 1100.0)
-    assert (d.action, d.error_class) == ("retry_at", "timeout")          # the timeout schedule starts over
-    assert retry.record_failure(db, key, RuntimeError("opus: timeout after 300s"), 1300.0).action == "drop"
+    assert (d.action, d.error_class) == ("retry_at", "timeout")  # the timeout schedule starts over
+    assert (
+        retry.record_failure(db, key, RuntimeError("opus: timeout after 300s"), 1300.0).action
+        == "drop"
+    )

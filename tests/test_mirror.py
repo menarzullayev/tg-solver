@@ -1,5 +1,6 @@
 """Media mirror (decision of 2026-11-01): a watched user's media in a private chat -> the same
 account's Saved Messages, downloaded and sent again with a caption; history is never copied."""
+
 import tempfile
 import unittest
 from datetime import datetime
@@ -44,10 +45,15 @@ class FakeTg:
         if tool == "client_call":
             if getattr(self, "fail_client", False):
                 from tgsolver.mcp_client import McpError
+
                 raise McpError("client_call boom")
             return {"ok": True}
         if tool == "send_file":
-            return "An error occurred (code: SEND-ERR-1)." if self.fail_send else f"File sent to chat {args['chat_id']}."
+            return (
+                "An error occurred (code: SEND-ERR-1)."
+                if self.fail_send
+                else f"File sent to chat {args['chat_id']}."
+            )
         raise AssertionError(tool)
 
     def kind(self, msg_id):
@@ -60,8 +66,28 @@ class FakeTg:
         return [a for t, a in self.calls if t == "send_file"]
 
 
-RAW_VOICE = {"result": {"messages": [{"_": "types.Message", "id": 4, "media": {"document": {"attributes": [
-    {"_": "types.DocumentAttributeAudio", "voice": True, "duration": 7, "waveform": {"_": "__bytes__", "base64": "AQID"}}]}}}]}}
+RAW_VOICE = {
+    "result": {
+        "messages": [
+            {
+                "_": "types.Message",
+                "id": 4,
+                "media": {
+                    "document": {
+                        "attributes": [
+                            {
+                                "_": "types.DocumentAttributeAudio",
+                                "voice": True,
+                                "duration": 7,
+                                "waveform": {"_": "__bytes__", "base64": "AQID"},
+                            }
+                        ]
+                    }
+                },
+            }
+        ]
+    }
+}
 
 
 class KindKeptTest(unittest.TestCase):
@@ -70,8 +96,12 @@ class KindKeptTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.tg = FakeTg(tmp.name)
         self.tg.msgs = [msg(1, HER, media="photo")]
-        self.m = mirror.Mirror([{"server": "srv", "chat": USER, "user_id": USER, "label": "Sevinch"}], tmp.name,
-                               Path(tmp.name) / "s.db", client=lambda server: self.tg)
+        self.m = mirror.Mirror(
+            [{"server": "srv", "chat": USER, "user_id": USER, "label": "Sevinch"}],
+            tmp.name,
+            Path(tmp.name) / "s.db",
+            client=lambda server: self.tg,
+        )
         self.addCleanup(self.m.close)
         self.m.tick()
 
@@ -114,11 +144,18 @@ class MirrorTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tg = FakeTg(tmp.name)
-        entry = {"server": "telegram-chigwell-narzullayevs", "chat": USER, "user_id": USER, "label": "Sevinch"}
-        self.m = mirror.Mirror([entry], tmp.name, Path(tmp.name) / "state.db", client=lambda s: self.tg)
+        entry = {
+            "server": "telegram-chigwell-narzullayevs",
+            "chat": USER,
+            "user_id": USER,
+            "label": "Sevinch",
+        }
+        self.m = mirror.Mirror(
+            [entry], tmp.name, Path(tmp.name) / "state.db", client=lambda s: self.tg
+        )
         self.addCleanup(self.m.close)
         self.tg.msgs = [msg(1, HER, media="photo"), msg(2, OWNER, "salom")]
-        self.m.tick()                                   # first look: history only
+        self.m.tick()  # first look: history only
 
     def test_history_is_never_copied(self):
         self.assertEqual(self.tg.sends(), [])
@@ -126,12 +163,16 @@ class MirrorTest(unittest.TestCase):
         self.assertEqual(self.tg.sends(), [])
 
     def test_her_new_media_reaches_saved_with_a_caption(self):
-        self.tg.msgs += [msg(3, HER, "Shu chizma", media="document: samgasi rektorat gem plan.dwg"),
-                         msg(4, HER, media="voice")]
+        self.tg.msgs += [
+            msg(3, HER, "Shu chizma", media="document: samgasi rektorat gem plan.dwg"),
+            msg(4, HER, media="voice"),
+        ]
         self.m.tick()
         sends = self.tg.sends()
-        self.assertEqual([s["chat_id"] for s in sends], ["me"])         # the voice note goes through client_call
-        self.assertTrue(sends[0]["force_document"])                     # a file stays a file
+        self.assertEqual(
+            [s["chat_id"] for s in sends], ["me"]
+        )  # the voice note goes through client_call
+        self.assertTrue(sends[0]["force_document"])  # a file stays a file
         self.assertEqual(Path(sends[0]["file_path"]).name, "samgasi rektorat gem plan.dwg")
         self.assertIn("Sevinch", sends[0]["caption"])
         self.assertIn("fayl: samgasi rektorat gem plan.dwg", sends[0]["caption"])
@@ -139,15 +180,20 @@ class MirrorTest(unittest.TestCase):
         voice = [a for t, a in self.tg.calls if t == "client_call"]
         self.assertEqual([v["method"] for v in voice], ["send_voice"])
         self.assertIn("ovozli xabar", voice[0]["params"]["caption"])
-        self.assertTrue(Path(voice[0]["params"]["voice"]).is_file())    # the copy stays on disk
+        self.assertTrue(Path(voice[0]["params"]["voice"]).is_file())  # the copy stays on disk
         self.m.tick()
-        self.assertEqual(len(self.tg.sends()), 1)                      # never twice
+        self.assertEqual(len(self.tg.sends()), 1)  # never twice
         self.assertEqual(len([1 for t, _ in self.tg.calls if t == "client_call"]), 1)
 
     def test_text_own_messages_and_link_previews_are_skipped(self):
-        self.tg.msgs += [msg(3, HER, "Ehey"), msg(4, OWNER, media="photo"), msg(5, HER, "https://x.uz"),
-                         msg(6, HER, media="poll"), msg(7, HER, media="geo"),   # nothing to download
-                         msg(8, HER, media="sticker 🥱")]                        # arrives as a bare .tgs file
+        self.tg.msgs += [
+            msg(3, HER, "Ehey"),
+            msg(4, OWNER, media="photo"),
+            msg(5, HER, "https://x.uz"),
+            msg(6, HER, media="poll"),
+            msg(7, HER, media="geo"),  # nothing to download
+            msg(8, HER, media="sticker 🥱"),
+        ]  # arrives as a bare .tgs file
         self.m.tick()
         self.assertEqual(self.tg.sends(), [])
 
@@ -167,7 +213,7 @@ class MirrorTest(unittest.TestCase):
         self.m.tick()
         self.assertEqual(self.tg.sends(), [])
         self.tg.fail_download = False
-        self.m.tick()                                                  # recovers on the next try
+        self.m.tick()  # recovers on the next try
         self.assertEqual(len(self.tg.sends()), 1)
 
 
@@ -177,12 +223,20 @@ class EmptyChatTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         tg = FakeTg(tmp.name)
         empty = tg.call
-        tg.call = lambda tool, args, timeout=120: ("No messages found matching the criteria."
-                                                   if tool == "list_messages" and not tg.msgs else empty(tool, args))
-        entry = {"server": "telegram-chigwell-menarzullayev", "chat": USER, "user_id": USER, "label": "Sevinch"}
+        tg.call = lambda tool, args, timeout=120: (
+            "No messages found matching the criteria."
+            if tool == "list_messages" and not tg.msgs
+            else empty(tool, args)
+        )
+        entry = {
+            "server": "telegram-chigwell-menarzullayev",
+            "chat": USER,
+            "user_id": USER,
+            "label": "Sevinch",
+        }
         m = mirror.Mirror([entry], tmp.name, Path(tmp.name) / "state.db", client=lambda s: tg)
         self.addCleanup(m.close)
-        m.tick()                                        # no chat yet: not an error, nothing to remember
+        m.tick()  # no chat yet: not an error, nothing to remember
         tg.msgs = [msg(1, HER, media="photo")]
         m.tick()
         self.assertEqual(len(tg.sends()), 1)
@@ -190,13 +244,17 @@ class EmptyChatTest(unittest.TestCase):
 
 class CaptionTest(unittest.TestCase):
     def test_long_text_fits_a_caption(self):
-        cap = mirror.caption("Sevinch", "photo", {"text": "x" * 3000}, datetime(2026, 11, 1, 21, 40))
+        cap = mirror.caption(
+            "Sevinch", "photo", {"text": "x" * 3000}, datetime(2026, 11, 1, 21, 40)
+        )
         self.assertLessEqual(len(cap), mirror.CAPTION_LIMIT)
         self.assertTrue(cap.startswith("📎 Sevinch · 01.11 21:40 · shaxsiy chat · rasm"))
 
     def test_odd_file_names_are_made_safe(self):
         t = mirror.target_name
-        self.assertEqual(t("srv", 5, 9, "document: ../../a b?.final.PDF"), Path("srv") / "5_9" / "a b_.final.pdf")   # no way out of the folder
+        self.assertEqual(
+            t("srv", 5, 9, "document: ../../a b?.final.PDF"), Path("srv") / "5_9" / "a b_.final.pdf"
+        )  # no way out of the folder
         self.assertEqual(t("srv", 5, 9, "document: ..."), Path("srv") / "5_9" / "document")
         self.assertEqual(t("srv", 5, 9, "document: README"), Path("srv") / "5_9" / "README")
         self.assertEqual(t("srv", 5, 9, "photo"), Path("srv") / "5_9" / "photo")
@@ -239,18 +297,29 @@ class EventMirrorTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tg = EventTg(tmp.name)
-        entry = {"server": "telegram-chigwell-narzullayevs", "chat": USER, "user_id": USER, "label": "Sevinch"}
-        self.m = mirror.Mirror([entry], tmp.name, Path(tmp.name) / "state.db", client=lambda s: self.tg, events=True,
-                               full_seconds=600)
+        entry = {
+            "server": "telegram-chigwell-narzullayevs",
+            "chat": USER,
+            "user_id": USER,
+            "label": "Sevinch",
+        }
+        self.m = mirror.Mirror(
+            [entry],
+            tmp.name,
+            Path(tmp.name) / "state.db",
+            client=lambda s: self.tg,
+            events=True,
+            full_seconds=600,
+        )
         self.addCleanup(self.m.close)
         self.tg.msgs = [msg(1, HER, media="photo")]
-        self.m.tick()                                   # first look: reads once, remembers history
+        self.m.tick()  # first look: reads once, remembers history
 
     def test_a_quiet_chat_is_not_read(self):
         before = self.tg.reads()
         for _ in range(5):
             self.m.tick()
-        self.assertEqual(self.tg.reads(), before)       # NEGATIVE: no event, no history read
+        self.assertEqual(self.tg.reads(), before)  # NEGATIVE: no event, no history read
 
     def test_her_new_media_is_read_and_copied(self):
         self.tg.arrive(msg(3, HER, media="photo"), USER)
@@ -262,14 +331,14 @@ class EventMirrorTest(unittest.TestCase):
         self.tg.seq += 1
         self.tg.events.append({"seq": self.tg.seq, "chat_id": 999, "message_id": 5})
         self.m.tick()
-        self.assertEqual(self.tg.reads(), before)       # NEGATIVE
+        self.assertEqual(self.tg.reads(), before)  # NEGATIVE
 
     def test_a_failed_copy_is_retried_without_a_new_event(self):
         self.tg.fail_send = True
         self.tg.arrive(msg(3, HER, media="photo"), USER)
         self.m.tick()
         self.tg.fail_send = False
-        self.m.tick()                                   # no new event, but a copy is waiting
+        self.m.tick()  # no new event, but a copy is waiting
         self.assertEqual(len(self.tg.sends()), 2)
 
     def test_a_server_without_event_tools_is_polled(self):
@@ -278,12 +347,16 @@ class EventMirrorTest(unittest.TestCase):
                 if tool == "wait_for_events":
                     raise mirror.McpError("wait_for_events: Unknown tool: wait_for_events")
                 return super().call(tool, args, timeout)
+
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         old = OldTg(tmp.name)
         old.msgs = [msg(1, HER, media="photo")]
         entry = {"server": "s", "chat": USER, "user_id": USER, "label": "Sevinch"}
-        m = mirror.Mirror([entry], tmp.name, Path(tmp.name) / "state.db", client=lambda s: old, events=True)
+        m = mirror.Mirror(
+            [entry], tmp.name, Path(tmp.name) / "state.db", client=lambda s: old, events=True
+        )
         self.addCleanup(m.close)
-        m.tick(); m.tick()
+        m.tick()
+        m.tick()
         self.assertEqual(sum(1 for t, _ in old.calls if t == "list_messages"), 2)

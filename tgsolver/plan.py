@@ -4,6 +4,7 @@ The model gives only geometry in metres: the site boundary, the existing items (
 green areas, parking, plazas ...) and the proposed roads and paths as centre lines with a
 width. Both outputs are drawn here from that data, never from model-written code.
 """
+
 import math
 
 MAX_ITEMS, MAX_ROADS, MAX_VERTICES = 40, 20, 60
@@ -28,15 +29,34 @@ PLAN_SCHEMA = {
     "required": ["boundary", "items", "roads"],
     "properties": {
         "boundary": _XY,
-        "items": {"type": "array", "items": {
-            "type": "object", "required": ["kind", "label", "points", "cx", "cy", "r"],
-            "properties": {"kind": {"type": "string", "enum": list(KINDS)}, "label": {"type": "string"},
-                           "points": _XY, "cx": {"type": "number"}, "cy": {"type": "number"},
-                           "r": {"type": "number"}}}},
-        "roads": {"type": "array", "items": {
-            "type": "object", "required": ["kind", "width", "points", "label"],
-            "properties": {"kind": {"type": "string", "enum": list(ROADS)}, "width": {"type": "number"},
-                           "points": _XY, "label": {"type": "string"}}}},
+        "items": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["kind", "label", "points", "cx", "cy", "r"],
+                "properties": {
+                    "kind": {"type": "string", "enum": list(KINDS)},
+                    "label": {"type": "string"},
+                    "points": _XY,
+                    "cx": {"type": "number"},
+                    "cy": {"type": "number"},
+                    "r": {"type": "number"},
+                },
+            },
+        },
+        "roads": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["kind", "width", "points", "label"],
+                "properties": {
+                    "kind": {"type": "string", "enum": list(ROADS)},
+                    "width": {"type": "number"},
+                    "points": _XY,
+                    "label": {"type": "string"},
+                },
+            },
+        },
     },
 }
 
@@ -51,7 +71,12 @@ def is_plan(spec) -> bool:
 
 
 def _num(v, what, lo=-1e5, hi=1e5):
-    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or not lo <= v <= hi:
+    if (
+        isinstance(v, bool)
+        or not isinstance(v, (int, float))
+        or not math.isfinite(v)
+        or not lo <= v <= hi
+    ):
         raise PlanError(f"bad number in {what}: {v!r}")
     return float(v)
 
@@ -92,7 +117,14 @@ def validate(plan: dict) -> dict:
         pts = _pts(rd.get("points"), "road", 2)
         if any(math.dist(a, b) < 1e-6 for a, b in zip(pts, pts[1:])):
             raise PlanError("road has two equal consecutive points")
-        roads.append({"kind": rd["kind"], "width": width, "points": pts, "label": str(rd.get("label", ""))[:24]})
+        roads.append(
+            {
+                "kind": rd["kind"],
+                "width": width,
+                "points": pts,
+                "label": str(rd.get("label", ""))[:24],
+            }
+        )
     if not items and not roads:
         raise PlanError("empty plan")
     return {"boundary": boundary, "items": items, "roads": roads}
@@ -124,6 +156,7 @@ def _centre(it):
 
 def render(spec, out_path) -> str:
     import matplotlib
+
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     from matplotlib.lines import Line2D
@@ -141,27 +174,50 @@ def render(spec, out_path) -> str:
     ax.set_aspect("equal")
     ax.axis("off")
     if plan["boundary"]:
-        ax.add_patch(Polygon(plan["boundary"], closed=True, fill=False, ec="#222", lw=1.6, ls=(0, (6, 2, 1, 2))))
+        ax.add_patch(
+            Polygon(
+                plan["boundary"], closed=True, fill=False, ec="#222", lw=1.6, ls=(0, (6, 2, 1, 2))
+            )
+        )
     for it in plan["items"]:
         _, colour, _, _ = KINDS[it["kind"]]
         if "r" in it:
-            ax.add_patch(Circle((it["cx"], it["cy"]), it["r"], fc=colour, ec="#333", lw=0.8, zorder=2))
+            ax.add_patch(
+                Circle((it["cx"], it["cy"]), it["r"], fc=colour, ec="#333", lw=0.8, zorder=2)
+            )
         else:
             ax.add_patch(Polygon(it["points"], closed=True, fc=colour, ec="#333", lw=0.8, zorder=2))
     fig.canvas.draw()
-    unit = (ax.transData.transform((1, 0))[0] - ax.transData.transform((0, 0))[0]) * 72 / fig.dpi  # pt per m
+    unit = (
+        (ax.transData.transform((1, 0))[0] - ax.transData.transform((0, 0))[0]) * 72 / fig.dpi
+    )  # pt per m
     for rd in plan["roads"]:
         _, colour, _, _ = ROADS[rd["kind"]]
         xs, ys = zip(*rd["points"])
-        ax.plot(xs, ys, color=colour, lw=max(rd["width"] * unit, 1.2), solid_capstyle="butt",
-                solid_joinstyle="round", zorder=3)
+        ax.plot(
+            xs,
+            ys,
+            color=colour,
+            lw=max(rd["width"] * unit, 1.2),
+            solid_capstyle="butt",
+            solid_joinstyle="round",
+            zorder=3,
+        )
         if rd["kind"] != "path":
             ax.plot(xs, ys, color="white", lw=0.7, ls=(0, (5, 4)), zorder=4)
     for it in plan["items"]:
         if it["label"]:
             cx, cy = _centre(it)
-            ax.text(cx, cy, it["label"], ha="center", va="center", fontsize=7.5, zorder=5,
-                    bbox=dict(fc="white", ec="none", alpha=.7, pad=1))
+            ax.text(
+                cx,
+                cy,
+                it["label"],
+                ha="center",
+                va="center",
+                fontsize=7.5,
+                zorder=5,
+                bbox=dict(fc="white", ec="none", alpha=0.7, pad=1),
+            )
     # scale bar of a round length about a fifth of the width
     step = 10 ** math.floor(math.log10(w / 5))
     bar = min((m * step for m in (1, 2, 5, 10)), key=lambda v: abs(v - w / 5))
@@ -173,12 +229,28 @@ def render(spec, out_path) -> str:
     for rd in plan["roads"]:
         used_roads.setdefault(rd["kind"], set()).add(rd["width"])
     handles = [Patch(fc=KINDS[k][1], ec="#333", label=KINDS[k][0]) for k in used_items]
-    handles += [Line2D([], [], color=ROADS[k][1], lw=5,
-                       label=f"{ROADS[k][0]} ({', '.join(f'{v:g}' for v in sorted(ws))} m)")
-                for k, ws in used_roads.items()]
+    handles += [
+        Line2D(
+            [],
+            [],
+            color=ROADS[k][1],
+            lw=5,
+            label=f"{ROADS[k][0]} ({', '.join(f'{v:g}' for v in sorted(ws))} m)",
+        )
+        for k, ws in used_roads.items()
+    ]
     if plan["boundary"]:
-        handles.append(Line2D([], [], color="#222", lw=1.4, ls=(0, (6, 2, 1, 2)), label="Uchastka chegarasi"))
-    ax.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, -0.01), ncol=2, fontsize=8, frameon=False)
+        handles.append(
+            Line2D([], [], color="#222", lw=1.4, ls=(0, (6, 2, 1, 2)), label="Uchastka chegarasi")
+        )
+    ax.legend(
+        handles=handles,
+        loc="upper center",
+        bbox_to_anchor=(0.5, -0.01),
+        ncol=2,
+        fontsize=8,
+        frameon=False,
+    )
     title = str(spec.get("title") or "Bosh reja: ichki yo'llar")
     ax.set_title(title, fontsize=12, fontweight="bold")
     fig.savefig(out_path, bbox_inches="tight")
@@ -202,7 +274,9 @@ def write_dxf(spec, out_path) -> str:
         return name
 
     if plan["boundary"]:
-        msp.add_lwpolyline(plan["boundary"], close=True, dxfattribs={"layer": layer("CHEGARA", 7, "DASHDOT")})
+        msp.add_lwpolyline(
+            plan["boundary"], close=True, dxfattribs={"layer": layer("CHEGARA", 7, "DASHDOT")}
+        )
     for it in plan["items"]:
         _, _, lay, aci = KINDS[it["kind"]]
         attrs = {"layer": layer(lay, aci)}
@@ -218,7 +292,9 @@ def write_dxf(spec, out_path) -> str:
         _, _, lay, aci = ROADS[rd["kind"]]
         msp.add_lwpolyline(rd["points"], dxfattribs={"layer": layer("YOL_OQI", 1, "CENTER")})
         for side in (1, -1):
-            edge = list(offset_vertices_2d(rd["points"], offset=side * rd["width"] / 2, closed=False))
+            edge = list(
+                offset_vertices_2d(rd["points"], offset=side * rd["width"] / 2, closed=False)
+            )
             msp.add_lwpolyline([(v.x, v.y) for v in edge], dxfattribs={"layer": layer(lay, aci)})
     doc.saveas(out_path)
     return str(out_path)

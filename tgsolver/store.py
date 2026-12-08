@@ -1,4 +1,5 @@
 """SQLite state: every seen message, and one job row per processed request."""
+
 import re
 import sqlite3
 import threading
@@ -33,7 +34,7 @@ def parse_sender(sender: str):
     m = SENDER_ID.search(sender or "")
     if not m:
         return 0, (sender or "").strip()
-    return int(m.group(1)), sender[:m.start()].strip()
+    return int(m.group(1)), sender[: m.start()].strip()
 
 
 def sender_of(message: dict):
@@ -44,7 +45,7 @@ def sender_of(message: dict):
     raw = message.get("sender_id")
     try:
         return (int(raw) if raw is not None and str(raw).lstrip("-").isdigit() else sid), name
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return sid, name
 
 
@@ -53,10 +54,15 @@ class _Result:
 
     def __init__(self, cur):
         self._rows = cur.fetchall() if cur.description else []
-        self.rowcount, self.lastrowid, self.description, self._i = cur.rowcount, cur.lastrowid, cur.description, 0
+        self.rowcount, self.lastrowid, self.description, self._i = (
+            cur.rowcount,
+            cur.lastrowid,
+            cur.description,
+            0,
+        )
 
     def fetchall(self):
-        rows, self._i = self._rows[self._i:], len(self._rows)
+        rows, self._i = self._rows[self._i :], len(self._rows)
         return rows
 
     def fetchone(self):
@@ -95,7 +101,7 @@ class LockedDB:
         with self.lock:
             self.conn.close()
 
-    def __getattr__(self, name):          # row_factory and the like
+    def __getattr__(self, name):  # row_factory and the like
         return getattr(self.conn, name)
 
 
@@ -105,16 +111,30 @@ class Store:
         self.db.executescript(SCHEMA)
 
     def add_usage(self, chat, msg_id, stage, model, used, now=None):
-        self.db.execute("INSERT INTO usage VALUES (?,?,?,?,?,?,?,?,?,?)",
-                        (now or time.time(), chat, msg_id, stage, model, used["input"], used["cache_create"],
-                         used["cache_read"], used["output"], used["cost"]))
+        self.db.execute(
+            "INSERT INTO usage VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (
+                now or time.time(),
+                chat,
+                msg_id,
+                stage,
+                model,
+                used["input"],
+                used["cache_create"],
+                used["cache_read"],
+                used["output"],
+                used["cost"],
+            ),
+        )
         self.db.commit()
 
     def usage_report(self, since=0):
         """Calls and tokens per stage, the dearest first."""
         return self.db.execute(
             "SELECT stage, model, COUNT(*) calls, SUM(input + cache_create + cache_read) tokens_in, SUM(output) tokens_out, "
-            "SUM(cost) cost FROM usage WHERE ts >= ? GROUP BY stage, model ORDER BY cost DESC", (since,)).fetchall()
+            "SUM(cost) cost FROM usage WHERE ts >= ? GROUP BY stage, model ORDER BY cost DESC",
+            (since,),
+        ).fetchall()
 
     def last_seen(self, chat):
         row = self.db.execute("SELECT MAX(id) m FROM messages WHERE chat=?", (chat,)).fetchone()
@@ -131,7 +151,8 @@ class Store:
         ts = datetime.fromisoformat(raw["date"]).timestamp()
         cur = self.db.execute(
             "INSERT OR IGNORE INTO messages VALUES (?,?,?,?,?,?,?,?,?)",
-            (chat, raw["id"], sid, name, ts, text, raw.get("media"), raw.get("reply_to"), status))
+            (chat, raw["id"], sid, name, ts, text, raw.get("media"), raw.get("reply_to"), status),
+        )
         self.db.commit()
         return cur.rowcount == 1
 
@@ -142,38 +163,67 @@ class Store:
             cur = self.db.execute(
                 "INSERT INTO dm_out (ts, group_chat, task_msg, asker_id, answer_ids, dm_ids, status, error) "
                 "VALUES (?,?,?,?,?,?,?,?)",
-                (time.time(), str(group_chat), task_msg, asker_id, ",".join(map(str, answer_ids or [])),
-                 ",".join(map(str, dm_ids or [])), status, (error or "")[:300]))
+                (
+                    time.time(),
+                    str(group_chat),
+                    task_msg,
+                    asker_id,
+                    ",".join(map(str, answer_ids or [])),
+                    ",".join(map(str, dm_ids or [])),
+                    status,
+                    (error or "")[:300],
+                ),
+            )
             self.db.commit()
             return cur.lastrowid
 
     def dm_delivered(self, group_chat, task_msg, asker_id):
         """True when this task already reached this person (a repeated run must not send it twice)."""
-        return self.db.execute(
-            "SELECT 1 FROM dm_out WHERE group_chat=? AND task_msg=? AND asker_id=? AND status='sent'",
-            (str(group_chat), task_msg, asker_id)).fetchone() is not None
+        return (
+            self.db.execute(
+                "SELECT 1 FROM dm_out WHERE group_chat=? AND task_msg=? AND asker_id=? AND status='sent'",
+                (str(group_chat), task_msg, asker_id),
+            ).fetchone()
+            is not None
+        )
 
     def dm_ever(self, user_id):
         """True when the service has sent this person a DM copy (their reply 'stop' then means something)."""
-        return self.db.execute("SELECT 1 FROM dm_out WHERE asker_id=? AND status='sent'", (user_id,)).fetchone() is not None
+        return (
+            self.db.execute(
+                "SELECT 1 FROM dm_out WHERE asker_id=? AND status='sent'", (user_id,)
+            ).fetchone()
+            is not None
+        )
 
     def dm_optout_add(self, user_id, reason, text=""):
         with self.db.lock:
-            self.db.execute("INSERT OR REPLACE INTO dm_optout (user_id, ts, reason, text) VALUES (?,?,?,?)",
-                            (user_id, time.time(), reason, (text or "")[:200]))
+            self.db.execute(
+                "INSERT OR REPLACE INTO dm_optout (user_id, ts, reason, text) VALUES (?,?,?,?)",
+                (user_id, time.time(), reason, (text or "")[:200]),
+            )
             self.db.commit()
 
     def dm_optout_has(self, user_id):
-        return self.db.execute("SELECT 1 FROM dm_optout WHERE user_id=?", (user_id,)).fetchone() is not None
+        return (
+            self.db.execute("SELECT 1 FROM dm_optout WHERE user_id=?", (user_id,)).fetchone()
+            is not None
+        )
 
     def dm_recent_statuses(self, limit=10):
-        return [r[0] for r in self.db.execute("SELECT status FROM dm_out ORDER BY id DESC LIMIT ?", (limit,)).fetchall()]
+        return [
+            r[0]
+            for r in self.db.execute(
+                "SELECT status FROM dm_out ORDER BY id DESC LIMIT ?", (limit,)
+            ).fetchall()
+        ]
 
     def pending_groups(self):
         """Every group of pending ('new') messages per (chat, sender), quiet or not: what the service may look at
         while the sender is still settling (pre-triage, exact wake-up)."""
         rows = self.db.execute(
-            "SELECT * FROM messages WHERE status='new' ORDER BY chat, sender_id, id").fetchall()
+            "SELECT * FROM messages WHERE status='new' ORDER BY chat, sender_id, id"
+        ).fetchall()
         groups = {}
         for r in rows:
             groups.setdefault((r["chat"], r["sender_id"]), []).append(r)
@@ -183,31 +233,50 @@ class Store:
         """Pending messages grouped by (chat, sender) whose sender has been quiet for `settle` s."""
         now = now or time.time()
         rows = self.db.execute(
-            "SELECT * FROM messages WHERE status='new' ORDER BY chat, sender_id, id").fetchall()
+            "SELECT * FROM messages WHERE status='new' ORDER BY chat, sender_id, id"
+        ).fetchall()
         groups = {}
         for r in rows:
             groups.setdefault((r["chat"], r["sender_id"]), []).append(r)
         return [g for g in groups.values() if now - max(r["ts"] for r in g) >= settle]
 
     # ---------- what the service itself posted (for .fix, .undo, .send) ----------
-    def record_sent(self, chat, msg_ids, kind, origin_chat, target_id, batch_ids, text, figure=None):
+    def record_sent(
+        self, chat, msg_ids, kind, origin_chat, target_id, batch_ids, text, figure=None
+    ):
         """kind 'reply': an answer in a group; 'draft': a draft in Saved Messages."""
         msg_ids = [i for i in msg_ids if isinstance(i, int)]
         with self.db.lock:
             for i in msg_ids:
-                self.db.execute("INSERT OR REPLACE INTO sent VALUES (?,?,?,?,?,?,?,?,?,?,0)",
-                                (chat, i, msg_ids[0], kind, origin_chat, target_id,
-                                 ",".join(map(str, batch_ids)), text, str(figure) if figure else None, time.time()))
+                self.db.execute(
+                    "INSERT OR REPLACE INTO sent VALUES (?,?,?,?,?,?,?,?,?,?,0)",
+                    (
+                        chat,
+                        i,
+                        msg_ids[0],
+                        kind,
+                        origin_chat,
+                        target_id,
+                        ",".join(map(str, batch_ids)),
+                        text,
+                        str(figure) if figure else None,
+                        time.time(),
+                    ),
+                )
             self.db.commit()
 
     def sent(self, chat, msg_id, kind):
         """All parts of the posted message that `msg_id` belongs to, or [] if the service did not post it."""
-        row = self.db.execute("SELECT first_id FROM sent WHERE chat=? AND msg_id=? AND kind=? AND deleted=0",
-                              (chat, msg_id, kind)).fetchone()
+        row = self.db.execute(
+            "SELECT first_id FROM sent WHERE chat=? AND msg_id=? AND kind=? AND deleted=0",
+            (chat, msg_id, kind),
+        ).fetchone()
         if row is None:
             return []
-        return self.db.execute("SELECT * FROM sent WHERE chat=? AND first_id=? AND kind=? AND deleted=0 ORDER BY msg_id",
-                               (chat, row["first_id"], kind)).fetchall()
+        return self.db.execute(
+            "SELECT * FROM sent WHERE chat=? AND first_id=? AND kind=? AND deleted=0 ORDER BY msg_id",
+            (chat, row["first_id"], kind),
+        ).fetchall()
 
     def question_request(self, chat, replied):
         """The request one of our questions asked about, when `replied` holds that question's id:
@@ -219,7 +288,9 @@ class Store:
             return None
         row = self.db.execute(
             f"SELECT msg_id, target_id, batch_ids FROM sent WHERE chat=? AND kind='question' AND msg_id IN "
-            f"({','.join('?' * len(want))}) ORDER BY created DESC LIMIT 1", (chat, *want)).fetchone()
+            f"({','.join('?' * len(want))}) ORDER BY created DESC LIMIT 1",
+            (chat, *want),
+        ).fetchone()
         if row is None:
             return None
         asked = [int(i) for i in (row["batch_ids"] or "").split(",") if i.strip().isdigit()]
@@ -227,21 +298,32 @@ class Store:
 
     def question_ids(self, chat):
         """Our messages that only asked for a missing part of a task."""
-        return {r[0] for r in self.db.execute("SELECT msg_id FROM sent WHERE chat=? AND kind='question'", (chat,))}
+        return {
+            r[0]
+            for r in self.db.execute(
+                "SELECT msg_id FROM sent WHERE chat=? AND kind='question'", (chat,)
+            )
+        }
 
     def questions_since(self, chat, since):
-        return self.db.execute("SELECT count(*) FROM sent WHERE chat=? AND kind='question' AND created>=?",
-                               (chat, since)).fetchone()[0]
+        return self.db.execute(
+            "SELECT count(*) FROM sent WHERE chat=? AND kind='question' AND created>=?",
+            (chat, since),
+        ).fetchone()[0]
 
     def outcomes_since(self, chat, outcome, since):
         """How many jobs of `chat` ended with `outcome` since `since` (the hourly cap of assumed answers)."""
-        return self.db.execute("SELECT count(*) FROM jobs WHERE chat=? AND outcome=? AND created>=?",
-                               (chat, outcome, since)).fetchone()[0]
+        return self.db.execute(
+            "SELECT count(*) FROM jobs WHERE chat=? AND outcome=? AND created>=?",
+            (chat, outcome, since),
+        ).fetchone()[0]
 
     def request_of(self, chat, msg_id):
         """The message ids of the request that our posted reply `msg_id` (any part) answered, or []."""
-        row = self.db.execute("SELECT target_id, batch_ids FROM sent WHERE chat=? AND msg_id=? AND kind='reply'",
-                              (chat, msg_id)).fetchone()
+        row = self.db.execute(
+            "SELECT target_id, batch_ids FROM sent WHERE chat=? AND msg_id=? AND kind='reply'",
+            (chat, msg_id),
+        ).fetchone()
         if row is None:
             return []
         asked = [int(i) for i in (row["batch_ids"] or "").split(",") if i.strip().isdigit()]
@@ -259,7 +341,9 @@ class Store:
                 if not at or at in seen:
                     break
                 seen.add(at)
-                row = self.db.execute("SELECT media, reply_to FROM messages WHERE chat=? AND id=?", (chat, at)).fetchone()
+                row = self.db.execute(
+                    "SELECT media, reply_to FROM messages WHERE chat=? AND id=?", (chat, at)
+                ).fetchone()
                 if self.request_of(chat, at) or (row is not None and is_image(row["media"])):
                     if level > 1 and at not in found:
                         found.append(at)
@@ -285,7 +369,9 @@ class Store:
             for i in asked:
                 if i not in requests:
                     requests.append(i)
-                row = self.db.execute("SELECT reply_to FROM messages WHERE chat=? AND id=?", (chat, i)).fetchone()
+                row = self.db.execute(
+                    "SELECT reply_to FROM messages WHERE chat=? AND id=?", (chat, i)
+                ).fetchone()
                 if row and row["reply_to"]:
                     todo.append(row["reply_to"])
         return requests, answers
@@ -295,8 +381,11 @@ class Store:
         An answer counts as gone when its first part was deleted."""
         want = {int(i) for i in msg_ids}
         out = []
-        for r in self.db.execute("SELECT batch_ids, target_id, text FROM sent WHERE chat=? AND kind='reply' "
-                                 "AND deleted=0 AND msg_id=first_id ORDER BY first_id", (chat,)):
+        for r in self.db.execute(
+            "SELECT batch_ids, target_id, text FROM sent WHERE chat=? AND kind='reply' "
+            "AND deleted=0 AND msg_id=first_id ORDER BY first_id",
+            (chat,),
+        ):
             asked = {int(i) for i in (r["batch_ids"] or "").split(",") if i.strip().isdigit()}
             if (asked | {r["target_id"]}) & want:
                 out.append(r["text"])
@@ -312,11 +401,13 @@ class Store:
             "ON m.chat = s.origin_chat AND m.id = s.target_id "
             "WHERE s.kind = 'reply' AND s.chat = s.origin_chat AND s.deleted = 0 AND s.msg_id = s.first_id "
             "AND m.sender_id = ? AND s.created >= ? AND s.text IS NOT NULL AND s.text != '' "
-            "ORDER BY s.created DESC", (sender_id, since)).fetchall()
+            "ORDER BY s.created DESC",
+            (sender_id, since),
+        ).fetchall()
         out, seen = [], set()
         for r in rows:
             if r["origin_chat"].lstrip("-").isdigit() or (r["origin_chat"], r["target_id"]) in seen:
-                continue                     # a private chat is not a group; one task once
+                continue  # a private chat is not a group; one task once
             seen.add((r["origin_chat"], r["target_id"]))
             out.append((r["origin_chat"], r["target_id"], r["text"], r["created"]))
         return out[:limit]
@@ -327,55 +418,77 @@ class Store:
 
     # ---------- numbers for .status, .list, .stats ----------
     def jobs_since(self, ts):
-        return self.db.execute("SELECT * FROM jobs WHERE created>=? ORDER BY created", (ts,)).fetchall()
+        return self.db.execute(
+            "SELECT * FROM jobs WHERE created>=? ORDER BY created", (ts,)
+        ).fetchall()
 
     def last_job(self):
         return self.db.execute("SELECT MAX(created) m FROM jobs").fetchone()["m"]
 
     def last_activity(self, chat):
-        return self.db.execute("SELECT MAX(ts) m FROM messages WHERE chat=?", (chat,)).fetchone()["m"]
+        return self.db.execute("SELECT MAX(ts) m FROM messages WHERE chat=?", (chat,)).fetchone()[
+            "m"
+        ]
 
     def pending_count(self):
         return self.db.execute("SELECT COUNT(*) n FROM messages WHERE status='new'").fetchone()["n"]
 
     def message_time(self, chat, msg_ids):
         last = (msg_ids or "").split(",")[-1]
-        row = self.db.execute("SELECT ts FROM messages WHERE chat=? AND id=?", (chat, last)).fetchone() if last else None
+        row = (
+            self.db.execute(
+                "SELECT ts FROM messages WHERE chat=? AND id=?", (chat, last)
+            ).fetchone()
+            if last
+            else None
+        )
         return row["ts"] if row else None
 
     def sender_name(self, sender_id):
-        row = self.db.execute("SELECT sender FROM messages WHERE sender_id=? ORDER BY id DESC LIMIT 1",
-                              (sender_id,)).fetchone()
+        row = self.db.execute(
+            "SELECT sender FROM messages WHERE sender_id=? ORDER BY id DESC LIMIT 1", (sender_id,)
+        ).fetchone()
         return row["sender"] if row else None
 
     def find_sender(self, who):
         """(id, name) of someone seen in a watched group, by @username or numeric id."""
         if who.lstrip("-").isdigit():
-            row = self.db.execute("SELECT sender_id, sender FROM messages WHERE sender_id=? ORDER BY id DESC LIMIT 1",
-                                  (int(who),)).fetchone()
+            row = self.db.execute(
+                "SELECT sender_id, sender FROM messages WHERE sender_id=? ORDER BY id DESC LIMIT 1",
+                (int(who),),
+            ).fetchone()
             return (int(who), row["sender"] if row else who)
-        row = self.db.execute("SELECT sender_id, sender FROM messages WHERE lower(sender) LIKE ? AND sender_id!=0 "
-                              "ORDER BY id DESC LIMIT 1", (f"%(@{who.lower()})%",)).fetchone()
+        row = self.db.execute(
+            "SELECT sender_id, sender FROM messages WHERE lower(sender) LIKE ? AND sender_id!=0 "
+            "ORDER BY id DESC LIMIT 1",
+            (f"%(@{who.lower()})%",),
+        ).fetchone()
         return (row["sender_id"], row["sender"]) if row else None
 
     def commands(self):
-        return self.db.execute("SELECT * FROM messages WHERE status='cmd' ORDER BY chat, id").fetchall()
+        return self.db.execute(
+            "SELECT * FROM messages WHERE status='cmd' ORDER BY chat, id"
+        ).fetchall()
 
     def rows(self, chat, ids):
         q = ",".join("?" * len(ids))
         return self.db.execute(
-            f"SELECT * FROM messages WHERE chat=? AND id IN ({q}) ORDER BY id", (chat, *ids)).fetchall()
+            f"SELECT * FROM messages WHERE chat=? AND id IN ({q}) ORDER BY id", (chat, *ids)
+        ).fetchall()
 
     def update(self, chat, msg_id, **fields):
         assert set(fields) <= {"status", "media"}
         sets = ", ".join(f"{k}=?" for k in fields)
-        self.db.execute(f"UPDATE messages SET {sets} WHERE chat=? AND id=?", (*fields.values(), chat, msg_id))
+        self.db.execute(
+            f"UPDATE messages SET {sets} WHERE chat=? AND id=?", (*fields.values(), chat, msg_id)
+        )
         self.db.commit()
 
     def context(self, chat, before_id, limit):
         rows = self.db.execute(
             "SELECT * FROM messages WHERE chat=? AND id<? ORDER BY id DESC LIMIT ?",
-            (chat, before_id, limit)).fetchall()
+            (chat, before_id, limit),
+        ).fetchall()
         return rows[::-1]
 
     def answered_by_me(self, chat, ids):
@@ -385,14 +498,18 @@ class Store:
         rows = self.db.execute(
             f"SELECT text, media FROM messages WHERE chat=? AND status='me' AND reply_to IN ({q}) AND id NOT IN "
             "(SELECT msg_id FROM sent WHERE chat=? AND kind='question')",
-            (chat, *ids, chat)).fetchall()
+            (chat, *ids, chat),
+        ).fetchall()
         return any(r["media"] or any(c.isalnum() for c in (r["text"] or "")) for r in rows)
 
     def finish(self, chat, sender_id, ids, outcome, detail="", answer=""):
         q = ",".join("?" * len(ids))
-        with self.db.lock:                    # status and job row change together
-            self.db.execute(f"UPDATE messages SET status='done' WHERE chat=? AND id IN ({q})", (chat, *ids))
+        with self.db.lock:  # status and job row change together
+            self.db.execute(
+                f"UPDATE messages SET status='done' WHERE chat=? AND id IN ({q})", (chat, *ids)
+            )
             self.db.execute(
                 "INSERT INTO jobs (chat, sender_id, msg_ids, created, outcome, detail, answer) VALUES (?,?,?,?,?,?,?)",
-                (chat, sender_id, ",".join(map(str, ids)), time.time(), outcome, detail, answer))
+                (chat, sender_id, ",".join(map(str, ids)), time.time(), outcome, detail, answer),
+            )
             self.db.commit()

@@ -1,4 +1,5 @@
 """2026-11-21: Telegram answered IMAGE_PROCESS_FAILED to the PNG pages; they go out as JPEG now."""
+
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,7 +13,9 @@ from tgsolver.service import jpeg_for
 
 def png(mode="RGBA", name="page.png"):
     path = Path(tempfile.mkdtemp()) / name
-    Image.new(mode, (40, 80), (200, 180, 140, 255) if mode == "RGBA" else (200, 180, 140)).save(path)
+    Image.new(mode, (40, 80), (200, 180, 140, 255) if mode == "RGBA" else (200, 180, 140)).save(
+        path
+    )
     return path
 
 

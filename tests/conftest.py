@@ -5,6 +5,7 @@ the older tests answer every tool, wait_for_events included, with a send result,
 polling every chat as they were written for; event mode is tested in tests/test_watch.py. A test that
 wants event mode marks itself with @pytest.mark.events.
 """
+
 import subprocess
 from pathlib import Path
 
@@ -51,10 +52,12 @@ _CONFIG = (_ROOT / "config.json").resolve()
 
 def _committed_config():
     try:
-        out = subprocess.run(["git", "-C", str(_ROOT), "show", "HEAD:config.json"], capture_output=True, timeout=20)
+        out = subprocess.run(
+            ["git", "-C", str(_ROOT), "show", "HEAD:config.json"], capture_output=True, timeout=20
+        )
         if out.returncode == 0 and out.stdout.strip():
             return out.stdout.decode("utf-8")
-    except (OSError, subprocess.SubprocessError):
+    except OSError, subprocess.SubprocessError:
         pass
     return None
 

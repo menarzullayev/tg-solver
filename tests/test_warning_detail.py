@@ -1,5 +1,6 @@
 """2026-11-20: a molar mass written as a sum is judged by its value; warnings name what the gate could not confirm; the page
 banner keeps the finding and drops the invitation (the footer invites)."""
+
 import unittest
 
 from tgsolver import chem, disclosure, handwrite
@@ -34,20 +35,36 @@ class MolarMassChainTest(unittest.TestCase):
 
 class WarningDetailTest(unittest.TestCase):
     def test_the_first_two_findings_are_named_in_the_first_sentence(self):
-        out = disclosure.with_warnings("# T\n\nDemak, 5.\n", ["chem"], {"chem": ["M(Ba(NO_3)_2)=137, aslida 261.3", "b", "c"]})
+        out = disclosure.with_warnings(
+            "# T\n\nDemak, 5.\n", ["chem"], {"chem": ["M(Ba(NO_3)_2)=137, aslida 261.3", "b", "c"]}
+        )
         self.assertIn("tasdiqlay olmadi: M(Ba(NO3)2)=137, aslida 261.3; b. Xato topsangiz", out)
         self.assertNotIn("; c", out)
 
     def test_a_calc_finding_reaches_the_group_without_latex(self):
         # fizika_masalayechim 108057 (2026-12-08): "1\ \textMeV = 1,6\cdot10^-13: 1 ≠ 1.6e-13" went out raw
-        out = disclosure.with_warnings("# T\n", ["calc"], {"calc": [r"\frac{20}{10} = 3\ \text{s}: 2 ≠ 3",
-                                                                   r"E = 2{,}5\cdot10^{3}: 2500 ≠ 1.6e-13"]})
+        out = disclosure.with_warnings(
+            "# T\n",
+            ["calc"],
+            {
+                "calc": [
+                    r"\frac{20}{10} = 3\ \text{s}: 2 ≠ 3",
+                    r"E = 2{,}5\cdot10^{3}: 2500 ≠ 1.6e-13",
+                ]
+            },
+        )
         self.assertIn("(20)/(10) = 3 s: 2 ≠ 3; E = 2,5·10^3: 2500 ≠ 1.6·10^-13.", out)
         self.assertNotIn("\\", out)
 
     def test_without_details_the_warning_is_as_before(self):
-        self.assertEqual(disclosure.with_warnings("# T\n", ["chem"]), disclosure.with_warnings("# T\n", ["chem"], {"chem": []}))
-        self.assertIn(disclosure.WARNINGS["chem"]["uz"], disclosure.with_warnings("# T\n", ["chem"], {"calc": ["x"]}))
+        self.assertEqual(
+            disclosure.with_warnings("# T\n", ["chem"]),
+            disclosure.with_warnings("# T\n", ["chem"], {"chem": []}),
+        )
+        self.assertIn(
+            disclosure.WARNINGS["chem"]["uz"],
+            disclosure.with_warnings("# T\n", ["chem"], {"calc": ["x"]}),
+        )
 
     def test_a_warning_that_is_already_there_is_not_added_twice(self):
         once = disclosure.with_warnings("# T\n", ["reading"])
@@ -60,7 +77,14 @@ class WarningHeadTest(unittest.TestCase):
             for kind in ("chem", "calc", "reading"):
                 head = handwrite.warning_head(disclosure.WARNINGS[kind][lang].lstrip("⚠️ "))
                 self.assertTrue(head)
-                for word in ("Xato topsangiz", "Хато топсангиз", "Если найдёте", "Шарт бошқача", "Shart boshqacha", "Если условие другое"):
+                for word in (
+                    "Xato topsangiz",
+                    "Хато топсангиз",
+                    "Если найдёте",
+                    "Шарт бошқача",
+                    "Shart boshqacha",
+                    "Если условие другое",
+                ):
                     self.assertNotIn(word, head, (lang, kind))
 
     def test_a_reading_warning_keeps_how_the_photo_was_read(self):
@@ -71,10 +95,14 @@ class WarningHeadTest(unittest.TestCase):
         self.assertEqual(handwrite.warning_head("Bir gap: 261.3 g."), "Bir gap: 261.3 g")
 
     def test_a_decimal_point_does_not_split_a_sentence(self):
-        self.assertEqual(handwrite.warning_head("aslida 261.3 mol. Xato topsangiz, yozing."), "aslida 261.3 mol")
+        self.assertEqual(
+            handwrite.warning_head("aslida 261.3 mol. Xato topsangiz, yozing."), "aslida 261.3 mol"
+        )
 
     def test_the_banner_carries_the_finding(self):
-        text = disclosure.with_warnings("# T\n\nDemak, 5.\n", ["chem"], {"chem": ["M(X)=1, aslida 2"]})
+        text = disclosure.with_warnings(
+            "# T\n\nDemak, 5.\n", ["chem"], {"chem": ["M(X)=1, aslida 2"]}
+        )
         first = handwrite.banner_up(text).split("\n\n")[0]
         self.assertIn("M(X)=1, aslida 2", first)
         self.assertNotIn("Xato topsangiz", first)

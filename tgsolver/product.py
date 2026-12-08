@@ -8,6 +8,7 @@ Stages: solve -> phone-layout lint (one reformat pass) -> independent verify -> 
 A result is `verified` only when the checker agrees, the task as read matches the photo, and
 the confidence is high enough; the caller decides what to do with an unverified one.
 """
+
 import argparse
 import json
 import os
@@ -41,7 +42,7 @@ def _cost() -> float:
     u = llm.last_usage or {}
     try:
         return float(u.get("cost", 0) or 0)
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return 0.0
 
 
@@ -63,48 +64,91 @@ def solve_task(images, text="", models=None, timeouts=None) -> dict:
         finally:
             c = _cost()
             spent += c
-            stages.append({"stage": stage, "model": model, "seconds": round(time.time() - t0, 1), "cost": round(c, 4)})
+            stages.append(
+                {
+                    "stage": stage,
+                    "model": model,
+                    "seconds": round(time.time() - t0, 1),
+                    "cost": round(c, 4),
+                }
+            )
 
     def result(status, message="", **kw):
-        return {"status": status, "message": message, "cost_usd": round(spent, 4),
-                "seconds": round(time.time() - started, 1), "stages": stages, **kw}
+        return {
+            "status": status,
+            "message": message,
+            "cost_usd": round(spent, 4),
+            "seconds": round(time.time() - started, 1),
+            "stages": stages,
+            **kw,
+        }
 
     caption = (text or "").strip()
     n = len(list(images))
-    chat = ("<chat>\nNEW id=1 Student" + (f": {caption}" if caption else ":") +
-            (f" [image 1]" if n else "") + "\n</chat>")
+    chat = (
+        "<chat>\nNEW id=1 Student"
+        + (f": {caption}" if caption else ":")
+        + (f" [image 1]" if n else "")
+        + "\n</chat>"
+    )
     try:
-        solved = ask("solve", models["solve"], _prompt("solve").replace("{format}", fmt) + PRODUCT_NOTE,
-                     f"{chat}\n\nMode: task (applies to the NEW message).", SOLVE_SCHEMA, images, timeouts["solve"])
+        solved = ask(
+            "solve",
+            models["solve"],
+            _prompt("solve").replace("{format}", fmt) + PRODUCT_NOTE,
+            f"{chat}\n\nMode: task (applies to the NEW message).",
+            SOLVE_SCHEMA,
+            images,
+            timeouts["solve"],
+        )
     except llm.LLMError as e:
         return result("error", error=str(e)[:300])
 
     if solved["status"] != "solved":
         # need_clarification / cannot_solve / solution_is_correct: nothing to verify
-        return result(solved["status"], solved.get("message") or "", question=solved.get("question", ""),
-                      problem_statement=solved.get("problem_statement", ""), verified=False)
+        return result(
+            solved["status"],
+            solved.get("message") or "",
+            question=solved.get("question", ""),
+            problem_statement=solved.get("problem_statement", ""),
+            verified=False,
+        )
 
     message = solved["message"]
     problems = lint_reply(message, "uz")
     try:
         if problems:
-            fixed = ask("repair", models["solve"],
-                        "Reformat a Telegram message so it fits a phone screen. Change layout only; never change any "
-                        "number, sign, wording of the result, or the maths. If the statement is missing or incomplete, "
-                        "write the **Shart.** section from the task given below.\n\n" + fmt,
-                        "Problems found:\n- " + "\n- ".join(problems) +
-                        f"\n\n<task>\n{solved['problem_statement']}\n</task>\n\n<message>\n{message}\n</message>",
-                        REPAIR_SCHEMA, (), timeouts["solve"])
+            fixed = ask(
+                "repair",
+                models["solve"],
+                "Reformat a Telegram message so it fits a phone screen. Change layout only; never change any "
+                "number, sign, wording of the result, or the maths. If the statement is missing or incomplete, "
+                "write the **Shart.** section from the task given below.\n\n" + fmt,
+                "Problems found:\n- "
+                + "\n- ".join(problems)
+                + f"\n\n<task>\n{solved['problem_statement']}\n</task>\n\n<message>\n{message}\n</message>",
+                REPAIR_SCHEMA,
+                (),
+                timeouts["solve"],
+            )
             message = fixed["message"]
             problems = lint_reply(message, "uz")
 
-        verdict = ask("verify", models["verify"], _prompt("verify"),
-                      f"{chat}\n\nMode: task\n<solution>\nTask as read: {solved['problem_statement']}\n"
-                      f"Final answer: {solved['final_answer']}\n\n{message}\n</solution>\n\n"
-                      "No drawing accompanies this reply; set figure_ok to true and bad_figures to [].",
-                      VERIFY_SCHEMA, images, timeouts["verify"])
+        verdict = ask(
+            "verify",
+            models["verify"],
+            _prompt("verify"),
+            f"{chat}\n\nMode: task\n<solution>\nTask as read: {solved['problem_statement']}\n"
+            f"Final answer: {solved['final_answer']}\n\n{message}\n</solution>\n\n"
+            "No drawing accompanies this reply; set figure_ok to true and bad_figures to [].",
+            VERIFY_SCHEMA,
+            images,
+            timeouts["verify"],
+        )
     except llm.LLMError as e:
-        return result("error", message, error=str(e)[:300], problem_statement=solved["problem_statement"])
+        return result(
+            "error", message, error=str(e)[:300], problem_statement=solved["problem_statement"]
+        )
 
     warnings = []
     if chem.check(message):
@@ -124,10 +168,18 @@ def solve_task(images, text="", models=None, timeouts=None) -> dict:
     if problems:
         reasons.append("telefon formatiga sig'maydi")
 
-    return result("solved", message, verified=not reasons, reasons=reasons, warnings=warnings,
-                  final_answer=solved["final_answer"], problem_statement=solved["problem_statement"],
-                  confidence=solved.get("confidence"), verdict=verdict["verdict"],
-                  independent_answer=verdict.get("independent_answer", ""))
+    return result(
+        "solved",
+        message,
+        verified=not reasons,
+        reasons=reasons,
+        warnings=warnings,
+        final_answer=solved["final_answer"],
+        problem_statement=solved["problem_statement"],
+        confidence=solved.get("confidence"),
+        verdict=verdict["verdict"],
+        independent_answer=verdict.get("independent_answer", ""),
+    )
 
 
 def main() -> int:

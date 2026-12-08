@@ -19,8 +19,19 @@ class FakeTg:
         if tool == "list_messages":
             if args["chat_id"] not in self.known | {"me"}:
                 return "An error occurred: chat not found."
-            return {"results": self.inbox.get(args["chat_id"], [{"id": 1, "sender": "X [id=77]",
-                    "date": datetime.now(timezone.utc).isoformat(), "text": "tarix"}])}
+            return {
+                "results": self.inbox.get(
+                    args["chat_id"],
+                    [
+                        {
+                            "id": 1,
+                            "sender": "X [id=77]",
+                            "date": datetime.now(timezone.utc).isoformat(),
+                            "text": "tarix",
+                        }
+                    ],
+                )
+            }
         if tool == "send_rich_message":
             self.next_id += 1
             return {"sent": True, "message_id": self.next_id, "photos": len(args["photos"])}
@@ -34,7 +45,11 @@ class FakeTg:
         pass
 
     def sent(self, chat=None):
-        return [a for t, a in self.calls if t == "send_rich_message" and (chat is None or a["chat_id"] == chat)]
+        return [
+            a
+            for t, a in self.calls
+            if t == "send_rich_message" and (chat is None or a["chat_id"] == chat)
+        ]
 
     def deleted(self):
         return [(a["chat_id"], a["message_id"]) for t, a in self.calls if t == "delete_message"]
@@ -44,11 +59,24 @@ class ParseTest(unittest.TestCase):
     def test_known_commands(self):
         self.assertEqual(control.parse_command(".status"), ("status", ""))
         self.assertEqual(control.parse_command("  .LIVE off  grp "), ("live", "off  grp"))
-        self.assertEqual(control.parse_command(".fix javobni\nkasrda yoz"), ("fix", "javobni\nkasrda yoz"))
+        self.assertEqual(
+            control.parse_command(".fix javobni\nkasrda yoz"), ("fix", "javobni\nkasrda yoz")
+        )
         self.assertEqual(len(control.parse_command(".solve " + "x" * 900)[1]), 500)
 
     def test_unknown_or_ordinary_text_is_not_a_command(self):
-        for text in ("", None, "status", ".statt", ".statuss", ".retry", "a .pause", "... kutaman", ".5 ball", "./x"):
+        for text in (
+            "",
+            None,
+            "status",
+            ".statt",
+            ".statuss",
+            ".retry",
+            "a .pause",
+            "... kutaman",
+            ".5 ball",
+            "./x",
+        ):
             with self.subTest(text=text):
                 self.assertIsNone(control.parse_command(text))
 
@@ -63,12 +91,22 @@ class ControlTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.dir.cleanup)
-        self.cfg = {"data_dir": self.dir.name, "mcp_server": "x", "drafts_chat": "me", "my_user_id": ME,
-                    "owner_ids": [ME2], "chats": ["grp"], "live": True, "min_confidence": 0.5, "settle_seconds": 0,
-                    "max_attempts": 3, "max_age_minutes": 180}
+        self.cfg = {
+            "data_dir": self.dir.name,
+            "mcp_server": "x",
+            "drafts_chat": "me",
+            "my_user_id": ME,
+            "owner_ids": [ME2],
+            "chats": ["grp"],
+            "live": True,
+            "min_confidence": 0.5,
+            "settle_seconds": 0,
+            "max_attempts": 3,
+            "max_age_minutes": 180,
+        }
         self.svc = self.service()
         self.n = 100
-        self.svc.cycle()                                   # first run: history only
+        self.svc.cycle()  # first run: history only
 
     def service(self):
         svc = Service(self.cfg)
@@ -76,17 +114,24 @@ class ControlTest(unittest.TestCase):
         svc.tg = getattr(self, "tg", None) or FakeTg()
         self.tg = svc.tg
         self.processed = []
-        def process(batch, **kw):               # stands in for the pipeline: note the call, close the request
+
+        def process(batch, **kw):  # stands in for the pipeline: note the call, close the request
             ids = [r["id"] for r in batch]
             self.processed.append((ids, kw))
             svc.store.finish(batch[0]["chat"], batch[0]["sender_id"], ids, "replied")
+
         svc.process = process
         return svc
 
     def msg(self, chat, sender, text, **kw):
         self.n += 1
-        m = {"id": self.n, "sender": f"U (@u{sender}) [id={sender}]", "date": datetime.now(timezone.utc).isoformat(),
-             "text": text, **kw}
+        m = {
+            "id": self.n,
+            "sender": f"U (@u{sender}) [id={sender}]",
+            "date": datetime.now(timezone.utc).isoformat(),
+            "text": text,
+            **kw,
+        }
         self.tg.inbox[chat] = [m]
         return self.n
 
@@ -103,7 +148,7 @@ class ControlTest(unittest.TestCase):
     def test_pause_holds_requests_and_resume_releases_them(self):
         self.assertIn("To'xtatildi", self.say(".pause")[0])
         self.say("masala", chat="grp", sender=ASKER)
-        self.assertEqual(self.processed, [])               # seen, remembered, not solved
+        self.assertEqual(self.processed, [])  # seen, remembered, not solved
         self.assertIn("Navbatda 1 ta", self.say(".resume")[0])
         self.svc.cycle()
         self.assertEqual(len(self.processed), 1)
@@ -119,21 +164,23 @@ class ControlTest(unittest.TestCase):
 
     # ---------- who and where ----------
     def test_management_command_from_someone_else_or_in_a_group_is_ignored(self):
-        self.say(".pause", chat="grp", sender=OTHER)       # a stranger in the group: just a message
-        self.say(".pause", chat="grp", sender=ME)          # the owner, but in the wrong place
+        self.say(".pause", chat="grp", sender=OTHER)  # a stranger in the group: just a message
+        self.say(".pause", chat="grp", sender=ME)  # the owner, but in the wrong place
         self.assertFalse(self.svc.rt.paused)
-        self.assertEqual(self.tg.deleted(), [])            # and it is not deleted either
+        self.assertEqual(self.tg.deleted(), [])  # and it is not deleted either
 
     def test_the_owners_second_account_can_command_in_the_group(self):
         rid = self.reply_from_service()
         _, cmd = self.say(".fix shart xato o'qilgan", chat="grp", sender=ME2, reply_to=rid)
-        (ids, kw), = self.processed
+        ((ids, kw),) = self.processed
         self.assertIn("shart xato o'qilgan", kw["owner_note"])
         self.assertIn(("grp", cmd), self.tg.deleted())
         self.processed.clear()
-        self.say(".fix boshqa", chat="grp", sender=OTHER, reply_to=rid)   # a stranger still cannot:
-        self.assertFalse(any(kw.get("forced") for _, kw in self.processed))  # just an ordinary message
-        self.assertIn("O'zingizni", self.say(f".block {ME2}")[0])         # nor can an owner be blocked
+        self.say(".fix boshqa", chat="grp", sender=OTHER, reply_to=rid)  # a stranger still cannot:
+        self.assertFalse(
+            any(kw.get("forced") for _, kw in self.processed)
+        )  # just an ordinary message
+        self.assertIn("O'zingizni", self.say(f".block {ME2}")[0])  # nor can an owner be blocked
 
     def test_unknown_command_gets_no_answer(self):
         self.assertIsNone(self.say(".statt")[0])
@@ -163,25 +210,36 @@ class ControlTest(unittest.TestCase):
         """Case Milliy_Sertifikat_BMBA 2026-11-08: added again after .del, the two days in between
         became 92 requests (closed as stale only because they were old)."""
         self.say(".add newgrp")
-        self.svc.cycle()                                                     # its history is remembered
+        self.svc.cycle()  # its history is remembered
         self.say(".del newgrp")
         self.n += 1
         away = self.n
-        an_hour_ago = datetime.fromtimestamp(datetime.now().timestamp() - 3600, timezone.utc).isoformat()
-        self.tg.inbox["newgrp"] = [{"id": away, "sender": f"U [id={ASKER}]", "date": an_hour_ago, "text": "2+2 ni yeching"}]
+        an_hour_ago = datetime.fromtimestamp(
+            datetime.now().timestamp() - 3600, timezone.utc
+        ).isoformat()
+        self.tg.inbox["newgrp"] = [
+            {"id": away, "sender": f"U [id={ASKER}]", "date": an_hour_ago, "text": "2+2 ni yeching"}
+        ]
         self.assertIn("qo'shildi", self.say(".add newgrp")[0])
         self.svc.cycle()
         self.assertEqual(self.processed, [])
-        self.assertEqual(self.svc.store.db.execute("select count(*) from jobs where msg_ids=?", (str(away),)).fetchone()[0], 0)
-        self.assertEqual(len(self.svc.store.rows("newgrp", [away])), 1)     # kept as context
-        self.say("3+3 ni yeching", chat="newgrp", sender=ASKER)             # written after .add: answered
+        self.assertEqual(
+            self.svc.store.db.execute(
+                "select count(*) from jobs where msg_ids=?", (str(away),)
+            ).fetchone()[0],
+            0,
+        )
+        self.assertEqual(len(self.svc.store.rows("newgrp", [away])), 1)  # kept as context
+        self.say("3+3 ni yeching", chat="newgrp", sender=ASKER)  # written after .add: answered
         self.assertEqual(len(self.processed), 1)
 
     def test_add_puts_the_group_in_the_watch_folder(self):
         self.svc.cfg["watch_folder"] = "Ilm-fan"
         placed = []
         orig = control.folders.place
-        control.folders.place = lambda tg, chat, title: placed.append((chat, title)) or "Folder: Ilm-fan, -Group"
+        control.folders.place = lambda tg, chat, title: (
+            placed.append((chat, title)) or "Folder: Ilm-fan, -Group"
+        )
         self.addCleanup(setattr, control.folders, "place", orig)
         answer = self.say(".add newgrp")[0]
         self.assertEqual(placed, [("newgrp", "Ilm-fan")])
@@ -190,8 +248,10 @@ class ControlTest(unittest.TestCase):
     def test_a_failing_folder_step_still_leaves_the_group_watched(self):
         self.svc.cfg["watch_folder"] = "Ilm-fan"
         orig = control.folders.place
+
         def boom(*a):
             raise RuntimeError("server closed the connection")
+
         control.folders.place = boom
         self.addCleanup(setattr, control.folders, "place", orig)
         answer = self.say(".add newgrp")[0]
@@ -207,11 +267,11 @@ class ControlTest(unittest.TestCase):
         listing = self.say(".list")[0]
         self.assertIn("`grp`", listing)
         self.assertIn("`newgrp`", listing)
-        self.assertEqual(self.processed, [])               # the new group's history was not answered
+        self.assertEqual(self.processed, [])  # the new group's history was not answered
         self.assertIn("olindi", self.say(".del newgrp")[0])
         self.assertNotIn("newgrp", self.svc.rt.chats)
         self.assertIn("kuzatuvda yo'q", self.say(".del newgrp")[0])
-        self.assertEqual(self.tg.deleted(), [])            # .del removes nothing from Telegram
+        self.assertEqual(self.tg.deleted(), [])  # .del removes nothing from Telegram
 
     def test_block_stops_automatic_answers_for_that_person_only(self):
         self.say("salom", chat="grp", sender=ASKER)
@@ -234,18 +294,26 @@ class ControlTest(unittest.TestCase):
         self.assertIn("1 javob, 1 qoralama, 1 e'tiborsiz, 0 xato", status)
 
     def stat_messages(self, chat):
-        return [a for t, a in self.tg.calls if a.get("chat_id") == chat
-                and (t in ("send_file", "send_album") or "statistikasi" in a.get("text", ""))]
+        return [
+            a
+            for t, a in self.tg.calls
+            if a.get("chat_id") == chat
+            and (t in ("send_file", "send_album") or "statistikasi" in a.get("text", ""))
+        ]
 
     def test_stat_in_saved_messages_sends_the_full_statistics_with_pictures(self):
         # owner decision of 2026-11-09: `.stat` and `.stats` are one command
         self.svc.store.finish("grp", ASKER, [2], "draft", "ishonch past: 0.4 (chegara 0.5)")
-        for cmd, period in ((".stat", "boshidan"), (".stats 7", "oxirgi 7 kun"), (".stat bugun", "bugun")):
+        for cmd, period in (
+            (".stat", "boshidan"),
+            (".stats 7", "oxirgi 7 kun"),
+            (".stat bugun", "bugun"),
+        ):
             text = self.say(cmd)[0]
             self.assertIn(f"tg-solver statistikasi — {period}", text)
             self.assertIn("ishonch past 1", text)
         sent = self.tg.sent("me")[-1]
-        self.assertGreaterEqual(len(sent["photos"]), 1)            # the table of groups at least
+        self.assertGreaterEqual(len(sent["photos"]), 1)  # the table of groups at least
         self.assertIn("Yozilishi", self.say(".stat ko'p")[0])
 
     def test_stat_in_a_group_posts_the_full_statistics_there(self):
@@ -253,7 +321,7 @@ class ControlTest(unittest.TestCase):
         posted = self.stat_messages("grp")
         self.assertEqual(len(posted), 1)
         self.assertIn("tg-solver statistikasi", posted[0]["text"])
-        self.assertIn(("grp", self.n), self.tg.deleted())         # the command itself is removed
+        self.assertIn(("grp", self.n), self.tg.deleted())  # the command itself is removed
         self.assertEqual(self.processed, [])
 
     def test_stat_from_someone_else_is_ordinary_text(self):
@@ -267,12 +335,23 @@ class ControlTest(unittest.TestCase):
         posted = self.stat_messages("grp")
         self.assertEqual(len(posted), 1)
         self.assertIn("tg-solver statistikasi", posted[0]["caption"])
-        self.assertFalse([a for t, a in self.tg.calls if t == "send_rich_message" and a["chat_id"] == "grp"])
+        self.assertFalse(
+            [a for t, a in self.tg.calls if t == "send_rich_message" and a["chat_id"] == "grp"]
+        )
 
     # ---------- commands about one message ----------
     def reply_from_service(self, text="# Javob\n\n$x=1$"):
-        self.svc.store.add("grp", {"id": 50, "sender": f"A [id={ASKER}]", "text": "masala",
-                                   "date": datetime.now(timezone.utc).isoformat()}, ME, status="done")
+        self.svc.store.add(
+            "grp",
+            {
+                "id": 50,
+                "sender": f"A [id={ASKER}]",
+                "text": "masala",
+                "date": datetime.now(timezone.utc).isoformat(),
+            },
+            ME,
+            status="done",
+        )
         self.svc.store.record_sent("grp", [700], "reply", "grp", 50, [50], text)
         return 700
 
@@ -290,7 +369,7 @@ class ControlTest(unittest.TestCase):
     def test_fix_reruns_the_request_with_the_remark(self):
         rid = self.reply_from_service()
         self.say(".fix javobni kasrda yoz", chat="grp", reply_to=rid)
-        (ids, kw), = self.processed
+        ((ids, kw),) = self.processed
         self.assertEqual((ids, kw["forced"], kw["target_id"]), ([50], True, 50))
         self.assertIn("javobni kasrda yoz", kw["owner_note"])
         self.assertIn("<earlier_reply>\n# Javob", kw["owner_note"])
@@ -298,12 +377,23 @@ class ControlTest(unittest.TestCase):
     def test_fix_needs_a_remark_and_the_services_own_reply(self):
         rid = self.reply_from_service()
         self.assertIn("nimani tuzatish", self.say(".fix", chat="grp", reply_to=rid)[0])
-        self.assertIn("faqat tizim yuborgan javobga", self.say(".fix xato", chat="grp", reply_to=50)[0])
+        self.assertIn(
+            "faqat tizim yuborgan javobga", self.say(".fix xato", chat="grp", reply_to=50)[0]
+        )
         self.assertEqual(self.processed, [])
 
     def draft(self):
-        self.svc.store.add("grp", {"id": 60, "sender": f"A [id={ASKER}]", "text": "masala",
-                                   "date": datetime.now(timezone.utc).isoformat()}, ME, status="done")
+        self.svc.store.add(
+            "grp",
+            {
+                "id": 60,
+                "sender": f"A [id={ASKER}]",
+                "text": "masala",
+                "date": datetime.now(timezone.utc).isoformat(),
+            },
+            ME,
+            status="done",
+        )
         self.svc.draft("grp", 60, "ishonch past", "# Javob\n\n$x=2$", batch_ids=[60])
         return self.tg.next_id
 
@@ -312,19 +402,23 @@ class ControlTest(unittest.TestCase):
         answer, _ = self.say(".send", reply_to=did)
         post = self.tg.sent("grp")[-1]
         self.assertEqual(post["reply_to"], 60)
-        self.assertTrue(post["text"].startswith("# Javob\n\n$x=2$"))               # no "Qoralama" header
-        self.assertIn("#yechimlar", post["text"])          # "grp" is not in links_ok: the hashtag alone (DECISION-021)
+        self.assertTrue(post["text"].startswith("# Javob\n\n$x=2$"))  # no "Qoralama" header
+        self.assertIn(
+            "#yechimlar", post["text"]
+        )  # "grp" is not in links_ok: the hashtag alone (DECISION-021)
         self.assertNotIn("t.me/", post["text"])
         self.assertIn("t.me/grp/60", answer)
-        self.assertTrue(self.svc.store.sent("grp", self.tg.next_id - 1, "reply"))        # so .fix/.undo work on it
+        self.assertTrue(
+            self.svc.store.sent("grp", self.tg.next_id - 1, "reply")
+        )  # so .fix/.undo work on it
 
     def test_send_with_a_remark_goes_through_the_checks_again(self):
         did = self.draft()
         self.say(".send javobni soddalashtir", reply_to=did)
-        (ids, kw), = self.processed
+        ((ids, kw),) = self.processed
         self.assertEqual((ids, kw["target_id"]), ([60], 60))
         self.assertIn("javobni soddalashtir", kw["owner_note"])
-        self.assertEqual(self.tg.sent("grp"), [])          # nothing went out unchecked
+        self.assertEqual(self.tg.sent("grp"), [])  # nothing went out unchecked
 
     def test_send_needs_a_draft(self):
         self.assertIn("qoralama xabariga reply", self.say(".send")[0])
@@ -341,11 +435,14 @@ class WatchListSourceTest(unittest.TestCase):
     first start and is kept empty, so a stale list there (4 old groups) can never come back."""
 
     def test_config_ships_no_watch_list(self):
-        cfg = json.loads((Path(__file__).resolve().parent.parent / "config.json").read_text(encoding="utf-8"))
+        cfg = json.loads(
+            (Path(__file__).resolve().parent.parent / "config.json").read_text(encoding="utf-8")
+        )
         self.assertEqual(cfg["chats"], [])
 
     def test_an_existing_runtime_file_wins_over_config(self):
         from tgsolver.control import Runtime
+
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "runtime.json"
             Runtime(path, {"chats": ["a_group"]}).save()
@@ -353,5 +450,6 @@ class WatchListSourceTest(unittest.TestCase):
 
     def test_a_first_start_without_a_list_watches_nothing(self):
         from tgsolver.control import Runtime
+
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual(Runtime(Path(d) / "runtime.json", {"chats": []}).chats, {})

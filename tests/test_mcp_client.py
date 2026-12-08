@@ -7,7 +7,7 @@ from tgsolver.mcp_client import McpClient, McpError
 
 # A stand-in MCP server: answers initialize and one tool, then hangs on "slow" (like a stuck
 # Telegram call) or exits on "die".
-FAKE = textwrap.dedent('''
+FAKE = textwrap.dedent("""
     import json, sys, time
     for line in sys.stdin:
         msg = json.loads(line)
@@ -24,7 +24,7 @@ FAKE = textwrap.dedent('''
         else:
             out = {"content": [{"type": "text", "text": json.dumps({"ok": True})}]}
         print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": out}), flush=True)
-''')
+""")
 
 
 class ReconnectTest(unittest.TestCase):
@@ -39,7 +39,7 @@ class ReconnectTest(unittest.TestCase):
         with self.assertRaises(McpError):
             c.call("die", {}, timeout=10)
         c.close()
-        time.sleep(0.5)                      # the old reader has put its end marker by now
+        time.sleep(0.5)  # the old reader has put its end marker by now
         self.assertEqual(c.call("ping", {}), {"ok": True})
         self.assertEqual(c.call("ping", {}), {"ok": True})
 
@@ -70,7 +70,9 @@ class SessionTest(unittest.TestCase):
         c = McpClient("x#acc", command=[sys.executable, "-c", FAKE])
         self.addCleanup(c.close)
         self.assertEqual(c.call("echo", {"chat_id": 1}), {"chat_id": 1, "session": "acc"})
-        self.assertEqual(c.call("echo", {"session": "other"}), {"session": "other"})   # an explicit one wins
+        self.assertEqual(
+            c.call("echo", {"session": "other"}), {"session": "other"}
+        )  # an explicit one wins
 
     def test_no_session_adds_nothing(self):
         c = McpClient("x", command=[sys.executable, "-c", FAKE])

@@ -4,6 +4,7 @@ solution, posted as a reply to the original message, one at a time and behind th
     python -m tgsolver.backlog [--days 7]     write the queue (data_dir/backlog.json); the running service works it off
     python -m tgsolver.backlog --report       what became of each item
 """
+
 import argparse
 import json
 import logging
@@ -13,7 +14,7 @@ from pathlib import Path
 from . import llm
 
 log = logging.getLogger("tgsolver")
-NEIGHBOUR_SECONDS = 180          # one person's messages closer than this belong to one request
+NEIGHBOUR_SECONDS = 180  # one person's messages closer than this belong to one request
 RETRY_SECONDS, MAX_TRIES = 1800, 3
 
 
@@ -24,7 +25,8 @@ def answered(store, chat, rows):
     ids += [r["reply_to"] for r in rows if r["reply_to"]]
     found = store.db.execute(
         f"SELECT text, media FROM messages WHERE chat=? AND sender_id!=? AND reply_to IN ({','.join('?' * len(ids))})",
-        (chat, sender, *ids)).fetchall()
+        (chat, sender, *ids),
+    ).fetchall()
     if any(r["media"] or any(c.isalnum() for c in (r["text"] or "")) for r in found):
         return True
     return bool(store.replies_about(chat, ids))
@@ -36,7 +38,9 @@ def candidates(store, chats, since, skip=lambda row: False):
     out = []
     for chat in chats:
         stale = set()
-        for job in store.db.execute("SELECT msg_ids FROM jobs WHERE chat=? AND outcome='stale'", (chat,)):
+        for job in store.db.execute(
+            "SELECT msg_ids FROM jobs WHERE chat=? AND outcome='stale'", (chat,)
+        ):
             stale.update(int(i) for i in job["msg_ids"].split(",") if i)
         if not stale:
             continue
@@ -44,12 +48,19 @@ def candidates(store, chats, since, skip=lambda row: False):
         groups = []
         for r in sorted(rows, key=lambda r: (r["sender_id"], r["id"])):
             last = groups[-1][-1] if groups else None
-            if last and last["sender_id"] == r["sender_id"] and r["ts"] - last["ts"] <= NEIGHBOUR_SECONDS:
+            if (
+                last
+                and last["sender_id"] == r["sender_id"]
+                and r["ts"] - last["ts"] <= NEIGHBOUR_SECONDS
+            ):
                 groups[-1].append(r)
             else:
                 groups.append([r])
-        out += [(g[0]["ts"], chat, [r["id"] for r in g]) for g in groups
-                if not all(skip(r) for r in g) and not answered(store, chat, g)]
+        out += [
+            (g[0]["ts"], chat, [r["id"] for r in g])
+            for g in groups
+            if not all(skip(r) for r in g) and not answered(store, chat, g)
+        ]
     return [(chat, ids) for _, chat, ids in sorted(out)]
 
 
@@ -77,11 +88,18 @@ class Backlog:
             return
         for item in self.load()["items"]:
             chat = item["chat"]
-            if chat in busy or chat in groups or chat not in self.svc.rt.chats or not self.svc.rt.is_live(chat):
+            if (
+                chat in busy
+                or chat in groups
+                or chat not in self.svc.rt.chats
+                or not self.svc.rt.is_live(chat)
+            ):
                 continue
             rows = self.svc.store.rows(chat, item["ids"])
             self.running = True
-            groups[chat] = [(rows or [{"chat": chat, "id": item["ids"][-1]}], lambda: self.run(item, rows))]
+            groups[chat] = [
+                (rows or [{"chat": chat, "id": item["ids"][-1]}], lambda: self.run(item, rows))
+            ]
             return
 
     def run(self, item, rows):
@@ -93,8 +111,10 @@ class Backlog:
                 outcome = "answered_meanwhile"
             elif rows:
                 self.svc.process(rows, late=True)
-                job = self.svc.store.db.execute("SELECT outcome FROM jobs WHERE chat=? ORDER BY job DESC LIMIT 1",
-                                                (item["chat"],)).fetchone()
+                job = self.svc.store.db.execute(
+                    "SELECT outcome FROM jobs WHERE chat=? ORDER BY job DESC LIMIT 1",
+                    (item["chat"],),
+                ).fetchone()
                 outcome = job["outcome"] if job else "unknown"
         except llm.LLMError as e:
             log.warning("backlog %s/%s: %s", item["chat"], item["ids"], e)
@@ -110,36 +130,59 @@ class Backlog:
         key = (item["chat"], item["ids"])
         state["items"] = [i for i in state["items"] if (i["chat"], i["ids"]) != key]
         if outcome is None:
-            state["items"].append(item)              # to the back of the queue
+            state["items"].append(item)  # to the back of the queue
         else:
             state["done"].append({**item, "outcome": outcome})
         self.save(state)
         total = len(state["done"]) + len(state["items"])
-        log.info("backlog progress: %s/%s (%.1f%%), last %s/%s -> %s", len(state["done"]), total,
-                 100 * len(state["done"]) / total, item["chat"], item["ids"], outcome or "retry later")
+        log.info(
+            "backlog progress: %s/%s (%.1f%%), last %s/%s -> %s",
+            len(state["done"]),
+            total,
+            100 * len(state["done"]) / total,
+            item["chat"],
+            item["ids"],
+            outcome or "retry later",
+        )
 
 
 def report(svc):
     state = svc.backlog.load()
     print(f"left {len(state['items'])}, done {len(state['done'])}")
     for d in state["done"]:
-        posted = [r["msg_id"] for r in svc.store.db.execute(
-            f"SELECT msg_id FROM sent WHERE chat=? AND kind='reply' AND target_id IN ({','.join('?' * len(d['ids']))})",
-            (d["chat"], *d["ids"]))]
-        print(d["chat"], ",".join(map(str, d["ids"])), d["outcome"], ",".join(map(str, posted)) or "-", sep=" | ")
+        posted = [
+            r["msg_id"]
+            for r in svc.store.db.execute(
+                f"SELECT msg_id FROM sent WHERE chat=? AND kind='reply' AND target_id IN ({','.join('?' * len(d['ids']))})",
+                (d["chat"], *d["ids"]),
+            )
+        ]
+        print(
+            d["chat"],
+            ",".join(map(str, d["ids"])),
+            d["outcome"],
+            ",".join(map(str, posted)) or "-",
+            sep=" | ",
+        )
 
 
 def main():
     from .service import BOT_SENDER, ROOT, Service, is_small_talk
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("--days", type=float, default=7)
     ap.add_argument("--report", action="store_true")
     args = ap.parse_args()
     svc = Service(json.loads((ROOT / "config.json").read_text(encoding="utf-8")))
     if args.report:
         return report(svc)
-    skip = lambda r: (bool(BOT_SENDER.search(r["sender"] or "")) or (r["sender_id"] or 0) < 0
-                      or is_small_talk(r["text"], r["media"]))
+    skip = lambda r: (
+        bool(BOT_SENDER.search(r["sender"] or ""))
+        or (r["sender_id"] or 0) < 0
+        or is_small_talk(r["text"], r["media"])
+    )
     found = candidates(svc.store, list(svc.rt.chats), time.time() - args.days * 86400, skip)
     state = svc.backlog.load()
     known = {(i["chat"], tuple(i["ids"])) for i in state["items"] + state["done"]}

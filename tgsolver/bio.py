@@ -5,11 +5,14 @@ paragraph about DNK that gives both shares of a pair must give equal ones. Parag
 strand (zanjir) or about RNA are left alone: there the rule does not hold. The arithmetic of genetics
 and molecular-biology answers is checked by tgsolver.arith like any other.
 """
+
 import re
 
 DNA = re.compile(r"\bDNK\b|\bДНК\b|\bDNA\b", re.I)
 NOT_DOUBLE = re.compile(r"zanjir|занжир|strand|\bi-?RNK\b|\bm-?RNK\b|\bRNK\b|\bРНК\b|\bRNA\b", re.I)
-SHARE = re.compile(r"(?<![A-Za-z\\])([ATGCS]|Ts)\s*(?:=|—|-|:)\s*(\d+(?:[.,]\d+)?|\d+\{,\}\d+)\s*\\?%")
+SHARE = re.compile(
+    r"(?<![A-Za-z\\])([ATGCS]|Ts)\s*(?:=|—|-|:)\s*(\d+(?:[.,]\d+)?|\d+\{,\}\d+)\s*\\?%"
+)
 
 
 def shares(paragraph):
@@ -29,7 +32,9 @@ def check(message):
         s = shares(para)
         for x, y in (("A", "T"), ("G", "C")):
             if x in s and y in s and abs(s[x] - s[y]) > 0.05:
-                problems.append(f"DNK: {x} = {s[x]:g}%, {y} = {s[y]:g}% (Chargaff: teng bo'lishi kerak)")
+                problems.append(
+                    f"DNK: {x} = {s[x]:g}%, {y} = {s[y]:g}% (Chargaff: teng bo'lishi kerak)"
+                )
         if len(s) == 4 and abs(sum(s.values()) - 100) > 0.1:
             problems.append(f"DNK: A+T+G+C = {sum(s.values()):g}% (100% bo'lishi kerak)")
     return problems

@@ -1,4 +1,5 @@
 """DECISION-006 T7 wired into Service.process: directive in the USER turn, lint_language, one Sonnet lang_fix."""
+
 import unittest
 
 from wiring import Base, GOOD_UZ
@@ -18,7 +19,7 @@ class DirectiveTest(Base):
         self.svc.process(self.svc.store.rows("grp", [11]))
         solve = next(c for c in self.llm.calls if c["name"] == "solve")
         self.assertIn("Reply language: Russian", solve["user"])
-        self.assertNotIn("Reply language", solve["system"])           # the cached prefix stays language-free
+        self.assertNotIn("Reply language", solve["system"])  # the cached prefix stays language-free
         self.assertEqual(self.svc.lang.snapshot()["expected_detected"], 1)
 
     def test_a_forced_group_language_beats_what_the_person_wrote(self):
@@ -37,8 +38,10 @@ class DirectiveTest(Base):
         self.assertNotIn("lang_fix", self.llm.names())
 
     def test_a_wrong_script_gets_one_sonnet_fix_with_a_budget_and_is_posted_when_it_works(self):
-        self.llm.solve = [self.llm.solved(GOOD_UZ)]                    # Latin reply to a Cyrillic asker
-        self.llm.lang_fix = ["# Мисол\n\n**Шарт.** $2+2$ ни топинг ва жавобни ёзинг.\n\n## Жавоб\n\n$4$"]
+        self.llm.solve = [self.llm.solved(GOOD_UZ)]  # Latin reply to a Cyrillic asker
+        self.llm.lang_fix = [
+            "# Мисол\n\n**Шарт.** $2+2$ ни топинг ва жавобни ёзинг.\n\n## Жавоб\n\n$4$"
+        ]
         self.add(11, text=CYR_ASKER)
         self.svc.process(self.svc.store.rows("grp", [11]))
         fix = next(c for c in self.llm.calls if c["name"] == "lang_fix")

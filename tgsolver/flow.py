@@ -6,13 +6,26 @@ each process works its sections back to back, shifted as little as possible so t
 section is started before the previous process has finished it) is computed here, so the
 drawing always agrees with the arithmetic of the method, whatever the reply says.
 """
+
 import math
 
 from . import labels as paper
 
 MAX_SECTIONS, MAX_PROCESSES = 12, 12
-COLOURS = ["#4e79a7", "#f28e2b", "#59a14f", "#e15759", "#76b7b2", "#edc948",
-           "#b07aa1", "#ff9da7", "#9c755f", "#bab0ac", "#86bcb6", "#d37295"]
+COLOURS = [
+    "#4e79a7",
+    "#f28e2b",
+    "#59a14f",
+    "#e15759",
+    "#76b7b2",
+    "#edc948",
+    "#b07aa1",
+    "#ff9da7",
+    "#9c755f",
+    "#bab0ac",
+    "#86bcb6",
+    "#d37295",
+]
 
 FLOW_SCHEMA = {
     "type": "object",
@@ -48,7 +61,12 @@ def validate(flow: dict):
     if not 2 <= n <= MAX_PROCESSES or any(len(r) != n for r in rows):
         raise FlowError(f"every section needs the same 2..{MAX_PROCESSES} process durations")
     for v in [v for r in rows for v in r] + list(workers):
-        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or not 0 <= v <= 1000:
+        if (
+            isinstance(v, bool)
+            or not isinstance(v, (int, float))
+            or not math.isfinite(v)
+            or not 0 <= v <= 1000
+        ):
             raise FlowError(f"bad number: {v!r}")
     if workers and len(workers) != n:
         raise FlowError("workers: one number per process, or none")
@@ -93,6 +111,7 @@ def _fmt(v):
 
 def render(spec, out_path) -> str:
     import matplotlib
+
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     from matplotlib.patches import Patch, Rectangle
@@ -101,55 +120,111 @@ def render(spec, out_path) -> str:
     starts, _, total = schedule(rows)
     n = len(starts)
     panels = 2 if workers else 1
-    fig, axes = plt.subplots(panels, 1, figsize=(9, 4.2 + 0.32 * n + (3.6 if workers else 0)), dpi=170,
-                             sharex=True, squeeze=False,
-                             gridspec_kw={"height_ratios": [1.25, 1][:panels], "hspace": 0.08})
+    fig, axes = plt.subplots(
+        panels,
+        1,
+        figsize=(9, 4.2 + 0.32 * n + (3.6 if workers else 0)),
+        dpi=170,
+        sharex=True,
+        squeeze=False,
+        gridspec_kw={"height_ratios": [1.25, 1][:panels], "hspace": 0.08},
+    )
     top = axes[0][0]
     span = max(total, 1.0)
     for j in range(n):
         y, t = n - j, starts[j]
         for i, name in enumerate(sections):
             d = rows[i][j]
-            top.add_patch(Rectangle((t, y - 0.32), d, 0.64, facecolor=COLOURS[i], edgecolor="white", lw=1))
+            top.add_patch(
+                Rectangle((t, y - 0.32), d, 0.64, facecolor=COLOURS[i], edgecolor="white", lw=1)
+            )
             if d >= span / 28:
-                top.text(t + d / 2, y, name, ha="center", va="center", fontsize=7.5, color="white", fontweight="bold")
+                top.text(
+                    t + d / 2,
+                    y,
+                    name,
+                    ha="center",
+                    va="center",
+                    fontsize=7.5,
+                    color="white",
+                    fontweight="bold",
+                )
             t += d
-        top.text(starts[j] - span / 80, y, _fmt(starts[j]), ha="right", va="center", fontsize=8, color="#555")
+        top.text(
+            starts[j] - span / 80,
+            y,
+            _fmt(starts[j]),
+            ha="right",
+            va="center",
+            fontsize=8,
+            color="#555",
+        )
         crew = f"  ({_fmt(workers[j])} ishchi)" if workers else ""
         top.text(t + span / 80, y, _fmt(t) + crew, ha="left", va="center", fontsize=8, color="#333")
     top.set_yticks(range(1, n + 1))
     top.set_yticklabels([f"{j}-jarayon" for j in range(n, 0, -1)])
     top.set_ylim(0.4, n + 1.2)
-    top.legend(handles=[Patch(color=COLOURS[i], label=f"{s}") for i, s in enumerate(sections)],
-               ncol=min(len(sections), 8), loc="upper center", bbox_to_anchor=(0.5, 1.0), fontsize=8.5,
-               frameon=False, handlelength=1.2, columnspacing=1.2, title="qamrovlar", title_fontsize=8)
+    top.legend(
+        handles=[Patch(color=COLOURS[i], label=f"{s}") for i, s in enumerate(sections)],
+        ncol=min(len(sections), 8),
+        loc="upper center",
+        bbox_to_anchor=(0.5, 1.0),
+        fontsize=8.5,
+        frameon=False,
+        handlelength=1.2,
+        columnspacing=1.2,
+        title="qamrovlar",
+        title_fontsize=8,
+    )
     title = str(spec.get("title") or "")
     head = f"qamrovlar tartibi: {', '.join(sections)};  T = {_fmt(total)} kun"
     top.set_title(f"{title}\n{head}" if title else head, fontsize=11.5, fontweight="bold")
     for ax in [a[0] for a in axes]:
-        ax.grid(axis="x", alpha=.25)
+        ax.grid(axis="x", alpha=0.25)
         for side in ("top", "right"):
             ax.spines[side].set_visible(False)
     if workers:
         low = axes[1][0]
         steps = crew_days(rows, workers)
         peak = max(w for _, _, w in steps)
-        low.stairs([w for _, _, w in steps], [a for a, _, _ in steps] + [steps[-1][1]],
-                   fill=True, color="#dbe8f5", edgecolor="#1f4e79", lw=2)
+        low.stairs(
+            [w for _, _, w in steps],
+            [a for a, _, _ in steps] + [steps[-1][1]],
+            fill=True,
+            color="#dbe8f5",
+            edgecolor="#1f4e79",
+            lw=2,
+        )
         for k, (a, b, w) in enumerate(steps):
             wide = b - a >= span / 25
             rising = k + 1 < len(steps) and steps[k + 1][2] > w
             x = (a + b) / 2 if wide else (a - span / 120 if rising else b + span / 120)
-            low.text(x, w + peak * 0.03, _fmt(w), ha="center" if wide else ("right" if rising else "left"),
-                     fontsize=8.5, color="#1f4e79", bbox=dict(fc="white", ec="none", pad=0.5, alpha=.85))
+            low.text(
+                x,
+                w + peak * 0.03,
+                _fmt(w),
+                ha="center" if wide else ("right" if rising else "left"),
+                fontsize=8.5,
+                color="#1f4e79",
+                bbox=dict(fc="white", ec="none", pad=0.5, alpha=0.85),
+            )
         low.axhline(peak, color="#c0392b", ls="--", lw=1)
-        low.text(total, peak * 1.05, f"N max = {_fmt(peak)}", ha="right", color="#c0392b", fontsize=9)
+        low.text(
+            total, peak * 1.05, f"N max = {_fmt(peak)}", ha="right", color="#c0392b", fontsize=9
+        )
         man_days = sum((b - a) * w for a, b, w in steps)
-        low.text(0.01, 0.97, f"Jami: {_fmt(man_days)} kishi-kun", transform=low.transAxes, va="top",
-                 fontsize=8.5, color="#555")
+        low.text(
+            0.01,
+            0.97,
+            f"Jami: {_fmt(man_days)} kishi-kun",
+            transform=low.transAxes,
+            va="top",
+            fontsize=8.5,
+            color="#555",
+        )
         low.set_ylim(0, peak * 1.15)
         low.set_ylabel("ishchilar soni, kishi")
-        low.grid(alpha=.25)
+        low.grid(alpha=0.25)
     bottom = axes[-1][0]
     bottom.set_xlim(-span * 0.06, span * 1.18)
     bottom.set_xlabel("vaqt, kun")

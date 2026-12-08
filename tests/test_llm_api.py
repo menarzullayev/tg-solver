@@ -1,4 +1,5 @@
 """DECISION-008: the Messages API backend of llm.run (config "llm": "api"). No network: the SDK client is a fake."""
+
 import json
 import types
 from pathlib import Path
@@ -10,10 +11,25 @@ import pytest
 from tgsolver import llm, llm_api, retry
 from tgsolver.llm import LLMError
 
-SCHEMA = {"type": "object", "required": ["verdict", "items"], "properties": {
-    "verdict": {"type": "string", "enum": ["a", "b"], "minLength": 1},
-    "items": {"type": "array", "minItems": 0, "items": {"type": "object", "required": ["n"], "properties": {
-        "n": {"type": "integer", "minimum": 1, "maximum": 9}, "minimum": {"type": "string"}}}}}}
+SCHEMA = {
+    "type": "object",
+    "required": ["verdict", "items"],
+    "properties": {
+        "verdict": {"type": "string", "enum": ["a", "b"], "minLength": 1},
+        "items": {
+            "type": "array",
+            "minItems": 0,
+            "items": {
+                "type": "object",
+                "required": ["n"],
+                "properties": {
+                    "n": {"type": "integer", "minimum": 1, "maximum": 9},
+                    "minimum": {"type": "string"},
+                },
+            },
+        },
+    },
+}
 
 
 class Block:
@@ -26,8 +42,12 @@ class Msg:
         self.content = [Block(body)]
         self.stop_reason = stop
         self.stop_details = types.SimpleNamespace(category=category)
-        self.usage = usage or types.SimpleNamespace(input_tokens=1000, output_tokens=500, cache_read_input_tokens=2000,
-                                                    cache_creation_input_tokens=3000)
+        self.usage = usage or types.SimpleNamespace(
+            input_tokens=1000,
+            output_tokens=500,
+            cache_read_input_tokens=2000,
+            cache_creation_input_tokens=3000,
+        )
 
 
 class Stream:
@@ -52,7 +72,12 @@ class Stream:
 
 class Fake:
     def __init__(self, message=None, error=None):
-        self.calls, self.options, self.message, self.error = [], [], message or Msg('{"verdict": "a", "items": []}'), error
+        self.calls, self.options, self.message, self.error = (
+            [],
+            [],
+            message or Msg('{"verdict": "a", "items": []}'),
+            error,
+        )
         self.messages = self
 
     def with_options(self, **kw):
@@ -84,16 +109,31 @@ def test_the_request_uses_the_model_alias_cached_system_schema_and_effort(api):
     assert out == {"verdict": "a", "items": []}
     call = api.calls[0]
     assert call["model"] == "claude-sonnet-5-5"
-    assert call["system"] == [{"type": "text", "text": "SYSTEM", "cache_control": {"type": "ephemeral"}}]
+    assert call["system"] == [
+        {"type": "text", "text": "SYSTEM", "cache_control": {"type": "ephemeral"}}
+    ]
     assert call["output_config"]["effort"] == "medium"
     assert call["output_config"]["format"]["type"] == "json_schema"
     assert call["messages"] == [{"role": "user", "content": [{"type": "text", "text": "hello"}]}]
-    for banned in ("temperature", "top_p", "top_k", "thinking", "tool_choice"):      # 400 on the 5.5 models
+    for banned in (
+        "temperature",
+        "top_p",
+        "top_k",
+        "thinking",
+        "tool_choice",
+    ):  # 400 on the 5.5 models
         assert banned not in call
     assert api.options[0]["timeout"] == 600
 
 
-@pytest.mark.parametrize("alias, model", [("haiku", "claude-haiku-5-5"), ("opus", "claude-opus-5-5"), ("claude-opus-5-5", "claude-opus-5-5")])
+@pytest.mark.parametrize(
+    "alias, model",
+    [
+        ("haiku", "claude-haiku-5-5"),
+        ("opus", "claude-opus-5-5"),
+        ("claude-opus-5-5", "claude-opus-5-5"),
+    ],
+)
 def test_model_aliases(api, alias, model):
     run(model=alias)
     assert api.calls[0]["model"] == model
@@ -112,16 +152,23 @@ def test_an_unknown_effort_fails_loudly(api):
 
 def test_images_go_in_as_base64_before_the_text(api, tmp_path):
     png = tmp_path / "a.jpg"
-    png.write_bytes(bytes([0x89]) + b"PNG\r\n\x1a\n" + b"x" * 10)        # a PNG under a .jpg name
+    png.write_bytes(bytes([0x89]) + b"PNG\r\n\x1a\n" + b"x" * 10)  # a PNG under a .jpg name
     run(images=[png])
     parts = api.calls[0]["messages"][0]["content"]
     assert parts[0]["type"] == "image" and parts[0]["source"]["media_type"] == "image/png"
     assert parts[-1] == {"type": "text", "text": "hello"}
 
 
-@pytest.mark.parametrize("budget, model, expected", [(None, "claude-opus-5-5", 16000), (1.0, "claude-opus-5-5", 25000),
-                                                    (1.0, "claude-sonnet-5-5", 32000), (0.01, "claude-haiku-5-5", 10000),
-                                                    (0.0001, "claude-opus-5-5", 4096)])
+@pytest.mark.parametrize(
+    "budget, model, expected",
+    [
+        (None, "claude-opus-5-5", 16000),
+        (1.0, "claude-opus-5-5", 25000),
+        (1.0, "claude-sonnet-5-5", 32000),
+        (0.01, "claude-haiku-5-5", 10000),
+        (0.0001, "claude-opus-5-5", 4096),
+    ],
+)
 def test_the_budget_guard_becomes_a_max_tokens_cap(budget, model, expected):
     assert llm_api.max_tokens_for(model, budget) == expected
 
@@ -132,20 +179,36 @@ def test_strict_schema_closes_objects_and_drops_unsupported_keywords():
     assert s["additionalProperties"] is False
     item = s["properties"]["items"]["items"]
     assert item["additionalProperties"] is False
-    assert "minLength" not in s["properties"]["verdict"] and "minItems" not in s["properties"]["items"]
+    assert (
+        "minLength" not in s["properties"]["verdict"] and "minItems" not in s["properties"]["items"]
+    )
     assert "minimum" not in item["properties"]["n"] and "maximum" not in item["properties"]["n"]
-    assert "minimum" in item["properties"]            # a property that is NAMED "minimum" stays
+    assert "minimum" in item["properties"]  # a property that is NAMED "minimum" stays
     assert s["properties"]["verdict"]["enum"] == ["a", "b"]
-    assert "minLength" in SCHEMA["properties"]["verdict"]     # the original is not touched
+    assert "minLength" in SCHEMA["properties"]["verdict"]  # the original is not touched
 
 
 def test_every_service_schema_is_accepted_in_shape():
     from tgsolver import service
     from tgsolver.langcheck import LANG_FIX_SCHEMA
-    for sch in (service.TRIAGE_SCHEMA, service.FIRST_LOOK_SCHEMA, service.SOLVE_SCHEMA, service.VERIFY_SCHEMA,
-                service.REPAIR_SCHEMA, LANG_FIX_SCHEMA):
+
+    for sch in (
+        service.TRIAGE_SCHEMA,
+        service.FIRST_LOOK_SCHEMA,
+        service.SOLVE_SCHEMA,
+        service.VERIFY_SCHEMA,
+        service.REPAIR_SCHEMA,
+        LANG_FIX_SCHEMA,
+    ):
         text = json.dumps(llm_api.strict_schema(sch))
-        for bad in ("minLength", "maxLength", '"pattern"', "minItems", "maxItems", "exclusiveMinimum"):
+        for bad in (
+            "minLength",
+            "maxLength",
+            '"pattern"',
+            "minItems",
+            "maxItems",
+            "exclusiveMinimum",
+        ):
             assert bad not in text
 
 
@@ -166,7 +229,7 @@ def test_spend_is_booked_per_day_and_stops_the_calls_at_the_ceiling(api):
     n = len(api.calls)
     with pytest.raises(LLMError, match="budget exceeded"):
         run()
-    assert len(api.calls) == n                           # no request left the machine
+    assert len(api.calls) == n  # no request left the machine
     assert retry.classify_error("haiku: budget exceeded (daily API budget $1 reached)") == "budget"
 
 
@@ -194,20 +257,35 @@ def test_a_body_that_is_not_an_object_is_an_error(api, body):
 
 # ---------- errors wear the words retry.classify_error reads ----------
 def _resp(code):
-    return httpx.Response(code, request=httpx.Request("POST", "https://api.anthropic.com/v1/messages"), json={})
+    return httpx.Response(
+        code, request=httpx.Request("POST", "https://api.anthropic.com/v1/messages"), json={}
+    )
 
 
-@pytest.mark.parametrize("error, cls", [
-    (anthropic.RateLimitError("slow down", response=_resp(429), body=None), "infra"),
-    (anthropic.InternalServerError("overloaded", response=_resp(529), body=None), "infra"),
-    (anthropic.InternalServerError("boom", response=_resp(500), body=None), "infra"),
-    (anthropic.APIConnectionError(request=httpx.Request("POST", "https://x")), "infra"),
-    (anthropic.APITimeoutError(request=httpx.Request("POST", "https://x")), "timeout"),
-    (anthropic.AuthenticationError("bad key", response=_resp(401), body=None), "permanent"),
-    (anthropic.PermissionDeniedError("no", response=_resp(403), body=None), "permanent"),
-    (anthropic.BadRequestError("Your credit balance is too low to access the Anthropic API", response=_resp(400), body=None), "permanent"),
-    (anthropic.BadRequestError("messages: bad shape", response=_resp(400), body=None), "content"),
-])
+@pytest.mark.parametrize(
+    "error, cls",
+    [
+        (anthropic.RateLimitError("slow down", response=_resp(429), body=None), "infra"),
+        (anthropic.InternalServerError("overloaded", response=_resp(529), body=None), "infra"),
+        (anthropic.InternalServerError("boom", response=_resp(500), body=None), "infra"),
+        (anthropic.APIConnectionError(request=httpx.Request("POST", "https://x")), "infra"),
+        (anthropic.APITimeoutError(request=httpx.Request("POST", "https://x")), "timeout"),
+        (anthropic.AuthenticationError("bad key", response=_resp(401), body=None), "permanent"),
+        (anthropic.PermissionDeniedError("no", response=_resp(403), body=None), "permanent"),
+        (
+            anthropic.BadRequestError(
+                "Your credit balance is too low to access the Anthropic API",
+                response=_resp(400),
+                body=None,
+            ),
+            "permanent",
+        ),
+        (
+            anthropic.BadRequestError("messages: bad shape", response=_resp(400), body=None),
+            "content",
+        ),
+    ],
+)
 def test_errors_are_classified_for_the_retry_queue(api, error, cls):
     api.error = error
     with pytest.raises(LLMError) as e:
@@ -273,11 +351,30 @@ def test_without_the_fallback_the_error_surfaces(api, monkeypatch):
 
 
 # ---------- big nested items (the figure spec) ----------
-BIG = {"type": "object", "required": ["a", "b"], "properties": {
-    "a": {"type": "string"}, "b": {"type": "array", "items": {"type": "object", "required": ["k" + str(i) for i in range(60)],
-                                                              "properties": {"k" + str(i): {"type": "string"} for i in range(60)}}}}}
-OUTER = {"type": "object", "required": ["status", "figures"], "properties": {
-    "status": {"type": "string"}, "figures": {"type": "array", "items": BIG}, "tags": {"type": "array", "items": {"type": "string"}}}}
+BIG = {
+    "type": "object",
+    "required": ["a", "b"],
+    "properties": {
+        "a": {"type": "string"},
+        "b": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["k" + str(i) for i in range(60)],
+                "properties": {"k" + str(i): {"type": "string"} for i in range(60)},
+            },
+        },
+    },
+}
+OUTER = {
+    "type": "object",
+    "required": ["status", "figures"],
+    "properties": {
+        "status": {"type": "string"},
+        "figures": {"type": "array", "items": BIG},
+        "tags": {"type": "array", "items": {"type": "string"}},
+    },
+}
 
 
 def test_big_array_items_are_packed_into_json_strings_with_the_schema_in_the_description():
@@ -285,8 +382,10 @@ def test_big_array_items_are_packed_into_json_strings_with_the_schema_in_the_des
     assert [p for p, _ in paths] == [["figures"]]
     assert packed["properties"]["figures"]["items"]["type"] == "string"
     assert '"required"' in packed["properties"]["figures"]["items"]["description"]
-    assert packed["properties"]["tags"]["items"] == {"type": "string"}            # small items stay
-    assert OUTER["properties"]["figures"]["items"]["type"] == "object"            # the original is not touched
+    assert packed["properties"]["tags"]["items"] == {"type": "string"}  # small items stay
+    assert (
+        OUTER["properties"]["figures"]["items"]["type"] == "object"
+    )  # the original is not touched
 
 
 def test_small_schemas_are_not_packed():
@@ -310,11 +409,15 @@ def test_run_sends_the_packed_schema_and_returns_decoded_figures(api):
     out = llm.run("sonnet", "S", "t", OUTER)
     assert out["figures"] == [{"a": "x", "b": []}]
     sent = api.calls[0]["output_config"]["format"]["schema"]
-    assert sent["properties"]["figures"]["items"]["type"] == "string" and sent["additionalProperties"] is False
+    assert (
+        sent["properties"]["figures"]["items"]["type"] == "string"
+        and sent["additionalProperties"] is False
+    )
 
 
 def test_the_real_service_schema_packs_only_the_figures():
     from tgsolver import service
+
     packed, paths = llm_api.pack_schema(service.SOLVE_SCHEMA)
     assert [p for p, _ in paths] == [["figures"]]
     # 8.2k since the scheme kinds of DECISION-009 (2026-11-20); that schema compiled on the real API the same day

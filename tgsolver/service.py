@@ -1,10 +1,11 @@
 """tg-solver: watch Telegram groups and reply to posted tasks with a checked solution.
 
-    python -m tgsolver.service                      run the listener
-    python -m tgsolver.service --once               one poll cycle, then exit
-    python -m tgsolver.service --replay CHAT ID...  process these messages now; result goes
-                                                    to Saved Messages, never to the group
+python -m tgsolver.service                      run the listener
+python -m tgsolver.service --once               one poll cycle, then exit
+python -m tgsolver.service --replay CHAT ID...  process these messages now; result goes
+                                                to Saved Messages, never to the group
 """
+
 import argparse
 import collections
 import contextlib
@@ -18,8 +19,32 @@ from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from . import (arith, autofix, backlog, bio, chem, control, dmcopy, dms, watch, figure, grouprules, handwrite, health,
-               housekeeping, langcheck, lifecycle, llm, mirror, reactions, recent, rejected, retry, stats, survival)
+from . import (
+    arith,
+    autofix,
+    backlog,
+    bio,
+    chem,
+    control,
+    dmcopy,
+    dms,
+    watch,
+    figure,
+    grouprules,
+    handwrite,
+    health,
+    housekeeping,
+    langcheck,
+    lifecycle,
+    llm,
+    mirror,
+    reactions,
+    recent,
+    rejected,
+    retry,
+    stats,
+    survival,
+)
 from .grouprules import GroupRules
 from .plaintext import plain
 from .disclosure import NOTES, REACTION_ASK, language_of, with_note, with_warnings
@@ -32,53 +57,116 @@ from .store import Store, parse_sender, sender_of
 ROOT = Path(__file__).resolve().parent.parent
 log = logging.getLogger("tgsolver")
 
-TRIAGE_SCHEMA = {"type": "object", "required": ["kind", "reason", "reply_to_id", "summary"], "properties": {
-    "kind": {"type": "string", "enum": ["task", "check", "none"]}, "reason": {"type": "string"},
-    "reply_to_id": {"type": "integer"}, "summary": {"type": "string"}}}
+TRIAGE_SCHEMA = {
+    "type": "object",
+    "required": ["kind", "reason", "reply_to_id", "summary"],
+    "properties": {
+        "kind": {"type": "string", "enum": ["task", "check", "none"]},
+        "reason": {"type": "string"},
+        "reply_to_id": {"type": "integer"},
+        "summary": {"type": "string"},
+    },
+}
 # a text message's first look, without the photos its author posted earlier
-FIRST_LOOK_SCHEMA = {**TRIAGE_SCHEMA, "properties": {
-    **TRIAGE_SCHEMA["properties"], "kind": {"type": "string", "enum": ["task", "check", "none", "needs_image"]}}}
+FIRST_LOOK_SCHEMA = {
+    **TRIAGE_SCHEMA,
+    "properties": {
+        **TRIAGE_SCHEMA["properties"],
+        "kind": {"type": "string", "enum": ["task", "check", "none", "needs_image"]},
+    },
+}
 FIRST_LOOK_NOTE = """
 
 This is a first look: photos the same person posted earlier are not shown; they appear as
 "[photo, not shown]". Choose "needs_image" when the NEW messages may refer to such a photo (for
 example "shuni ishlab bering", "2-misol", "bu to'g'rimi", a correction or an added detail) or when
 you cannot decide without seeing it. Otherwise classify as above."""
-SOLVE_SCHEMA = {"type": "object",
-                "required": ["status", "problem_statement", "final_answer", "message", "confidence", "figures",
-                             "reading_changed", "disputed", "drawing_only"],
-                "properties": {
-                    "reading_changed": {"type": "boolean"}, "disputed": {"type": "boolean"},
-                    "drawing_only": {"type": "boolean"},
-                    "figures": {"type": "array", "items": figure.FIGURE_SCHEMA},
-                    "status": {"type": "string", "enum": ["solved", "solution_is_correct", "need_clarification", "cannot_solve"]},
-                    "problem_statement": {"type": "string"}, "final_answer": {"type": "string"},
-                    "message": {"type": "string"}, "confidence": {"type": "number"},
-                    "question": {"type": "string"}, "reading_note": {"type": "string"}}}
-VERIFY_SCHEMA = {"type": "object", "required": ["verdict", "independent_answer", "issues", "figure_ok", "bad_figures",
-                                            "statement_matches", "contradicts_earlier", "issue_kind",
-                                            "statement_difference_matters"],
-                 "properties": {
-    "issue_kind": {"type": "string", "enum": ["none", "format", "step", "answer"]},
-    "statement_difference_matters": {"type": "boolean"},
-    "statement_matches": {"type": "boolean"}, "contradicts_earlier": {"type": "boolean"},
-    "figure_ok": {"type": "boolean"}, "bad_figures": {"type": "array", "items": {"type": "integer"}},
-    "verdict": {"type": "string", "enum": ["correct", "incorrect", "unsure"]},
-    "independent_answer": {"type": "string"}, "issues": {"type": "string"}}}
+SOLVE_SCHEMA = {
+    "type": "object",
+    "required": [
+        "status",
+        "problem_statement",
+        "final_answer",
+        "message",
+        "confidence",
+        "figures",
+        "reading_changed",
+        "disputed",
+        "drawing_only",
+    ],
+    "properties": {
+        "reading_changed": {"type": "boolean"},
+        "disputed": {"type": "boolean"},
+        "drawing_only": {"type": "boolean"},
+        "figures": {"type": "array", "items": figure.FIGURE_SCHEMA},
+        "status": {
+            "type": "string",
+            "enum": ["solved", "solution_is_correct", "need_clarification", "cannot_solve"],
+        },
+        "problem_statement": {"type": "string"},
+        "final_answer": {"type": "string"},
+        "message": {"type": "string"},
+        "confidence": {"type": "number"},
+        "question": {"type": "string"},
+        "reading_note": {"type": "string"},
+    },
+}
+VERIFY_SCHEMA = {
+    "type": "object",
+    "required": [
+        "verdict",
+        "independent_answer",
+        "issues",
+        "figure_ok",
+        "bad_figures",
+        "statement_matches",
+        "contradicts_earlier",
+        "issue_kind",
+        "statement_difference_matters",
+    ],
+    "properties": {
+        "issue_kind": {"type": "string", "enum": ["none", "format", "step", "answer"]},
+        "statement_difference_matters": {"type": "boolean"},
+        "statement_matches": {"type": "boolean"},
+        "contradicts_earlier": {"type": "boolean"},
+        "figure_ok": {"type": "boolean"},
+        "bad_figures": {"type": "array", "items": {"type": "integer"}},
+        "verdict": {"type": "string", "enum": ["correct", "incorrect", "unsure"]},
+        "independent_answer": {"type": "string"},
+        "issues": {"type": "string"},
+    },
+}
 MAX_FIGURES = 6
-SLOW_MODE_MARGIN = 5       # seconds added to a group's own slow mode (DECISION-021)
+SLOW_MODE_MARGIN = 5  # seconds added to a group's own slow mode (DECISION-021)
 # DECISION-006 T1 run-away guards, by stage: (--effort, --max-budget-usd). Overridable with config.json
 # "effort" / "budget_usd" (same keys), switched off as a whole with "llm_guards": false.
 DEFAULT_EFFORT = {"solve": "medium", "solve_assumed": "medium", "verify": "medium"}
-DEFAULT_BUDGET = {"triage": 0.05, "triage_text": 0.05, "solve": 1.0, "solve_assumed": 1.0, "verify": 0.6,
-                  "repair": 0.3, "lang_fix": 0.3}
-TIMEOUT_CAP = {"solve": 300, "verify": 180}      # seconds; min(config value, cap); config "timeout_caps" overrides
-TIMEOUT_BASE = {"redraw": "solve", "repair": "solve", "solve_assumed": "solve", "lang_fix": "verify"}
-ASSUMED_NOTE = ("Note: this reply was written in assume-and-state mode: the task had one ambiguous value or word, and the solver "
-                "chose the most plausible reading and stated it in the **Shart.** section (and in a one-sentence reading note). "
-                "Check the solution under that stated reading, and set statement_matches to false only if the stated "
-                "reading is not a plausible reading of the task as written.\n\n")
-TAXMIN = "**Taxmin."                              # the visible first line of an assume-and-state answer
+DEFAULT_BUDGET = {
+    "triage": 0.05,
+    "triage_text": 0.05,
+    "solve": 1.0,
+    "solve_assumed": 1.0,
+    "verify": 0.6,
+    "repair": 0.3,
+    "lang_fix": 0.3,
+}
+TIMEOUT_CAP = {
+    "solve": 300,
+    "verify": 180,
+}  # seconds; min(config value, cap); config "timeout_caps" overrides
+TIMEOUT_BASE = {
+    "redraw": "solve",
+    "repair": "solve",
+    "solve_assumed": "solve",
+    "lang_fix": "verify",
+}
+ASSUMED_NOTE = (
+    "Note: this reply was written in assume-and-state mode: the task had one ambiguous value or word, and the solver "
+    "chose the most plausible reading and stated it in the **Shart.** section (and in a one-sentence reading note). "
+    "Check the solution under that stated reading, and set statement_matches to false only if the stated "
+    "reading is not a plausible reading of the task as written.\n\n"
+)
+TAXMIN = "**Taxmin."  # the visible first line of an assume-and-state answer
 ASSUME_DIRECTIVE = """
 
 Assume-and-state mode (owner decisions of 2026-11-23, DECISION-013): do NOT ask the person anything.
@@ -89,16 +177,20 @@ If ONE value or word of a visible problem is ambiguous (handwriting, a figure th
 meanings), choose the most plausible reading, solve completely under it, write the chosen reading in the **Shart.**
 section, put ONE specific sentence in `reading_note` in the reply language (for example "Rasmda 7 yoki 1 ko'rinadi:
 7 olindi."), and set `reading_changed` true. `status` must be "solved". There is no `**Taxmin.**` line."""
-MAX_RICH_PHOTOS = 10         # pictures one rich message can hold (server limit)
-QUESTION_BAD = re.compile(r"[$\\`*]|https?://|t\.me/|@\w", re.I)   # goes out as plain text, with nothing a guard bot dislikes
-BOT_SENDER = re.compile(r"\(@\w*bot\)", re.I)   # Telegram requires a bot's username to end in "bot"
+MAX_RICH_PHOTOS = 10  # pictures one rich message can hold (server limit)
+QUESTION_BAD = re.compile(
+    r"[$\\`*]|https?://|t\.me/|@\w", re.I
+)  # goes out as plain text, with nothing a guard bot dislikes
+BOT_SENDER = re.compile(r"\(@\w*bot\)", re.I)  # Telegram requires a bot's username to end in "bot"
 # Only words that cannot carry a request: a wider keyword filter was measured on 97 real requests
 # and lost 6 of them ("Срочна ёрдам кк"), so anything unknown still goes to triage.
-SMALL_TALK = frozenset("""rahmat raxmat kattakon katta tashakkur spasibo ha xa yoq yo'q yoʻq ok okay oke mayli xop xo'p
+SMALL_TALK = frozenset(
+    """rahmat raxmat kattakon katta tashakkur spasibo ha xa yoq yo'q yoʻq ok okay oke mayli xop xo'p
 assalomu assalom alaykum aleykum salom hammaga barchaga va valaykum vaalaykum tushundim tushunarli buldi boldi bo'ldi
 boʻldi aka opa ustoz sizi sizga ham juda ko'p kop koʻp
 рахмат катта катакон ха йук ок майли хоп ассалому алайкум салом ака опа устоз жуда куп
-спасибо большое да нет привет здравствуйте хорошо понял поняла понятно""".split())
+спасибо большое да нет привет здравствуйте хорошо понял поняла понятно""".split()
+)
 WORD = re.compile(r"[^\W\d_]+(?:['ʻ’`][^\W\d_]+)?")
 
 
@@ -123,9 +215,20 @@ into it, a gas that leaves as `gas`, the asked quantity with role "result"); phy
 forces and motion; geometry the figure; algebra or arithmetic a graph, a number line, a "tree" or a "sets" scheme of
 the notions. Never a scheme of kind "chain". `before` is the number (1-based) of the existing drawing of that problem
 that the new one goes before. Use only the names and numbers of the solution. `needed` is true."""
-SITUATION_SCHEMA = {"type": "object", "required": ["figures"], "properties": {"figures": {"type": "array", "items": {
-    "type": "object", "required": ["before", "figure"],
-    "properties": {"before": {"type": "integer"}, "figure": figure.FIGURE_SCHEMA}}}}}
+SITUATION_SCHEMA = {
+    "type": "object",
+    "required": ["figures"],
+    "properties": {
+        "figures": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["before", "figure"],
+                "properties": {"before": {"type": "integer"}, "figure": figure.FIGURE_SCHEMA},
+            },
+        }
+    },
+}
 
 
 def with_situation(specs, new, message):
@@ -143,6 +246,7 @@ def with_situation(specs, new, message):
     def mark(m):
         i = int(m.group(1) or 1)
         return "\n\n".join("{{figure %d}}" % k for k in place[i]) if i in place else m.group(0)
+
     return order, FIGURE_MARK_RE.sub(mark, message)
 
 
@@ -152,7 +256,9 @@ def is_small_talk(text, media=None):
     if media or "?" in text or re.search(r"\d", text):
         return False
     return all(w in SMALL_TALK for w in WORD.findall(text.lower().replace("[empty]", "")))
-COMMAND = ".solve"            # the owner replies with this to an old message to have it solved
+
+
+COMMAND = ".solve"  # the owner replies with this to an old message to have it solved
 COMMAND_NEIGHBOUR_SECONDS = 180
 MAX_NOTE_CHARS = 500
 
@@ -163,7 +269,7 @@ def command_note(text):
     head, _, rest = text.partition(" ")
     if head.lower() != COMMAND and not text.lower().startswith(COMMAND + "\n"):
         return None
-    return (rest if head.lower() == COMMAND else text[len(COMMAND):]).strip()[:MAX_NOTE_CHARS]
+    return (rest if head.lower() == COMMAND else text[len(COMMAND) :]).strip()[:MAX_NOTE_CHARS]
 
 
 def message_ts(m):
@@ -183,22 +289,30 @@ class NoMedia(McpError):
     """The message has no downloadable media."""
 
 
-REPAIR_SCHEMA = {"type": "object", "required": ["message"], "properties": {"message": {"type": "string"}}}
+REPAIR_SCHEMA = {
+    "type": "object",
+    "required": ["message"],
+    "properties": {"message": {"type": "string"}},
+}
 
 
 # Groups write in Uzbek unless config.json "languages" names another language for them.
-WRITE_IN = {"ru": """
+WRITE_IN = {
+    "ru": """
 
 ## Language of this group (overrides everything above about language)
 
 Write the whole message in Russian with the usual Russian mathematical terms, also when the person
 wrote in another language. Wherever these instructions name Uzbek wording, use Russian: `**Условие.**`
 instead of `**Shart.**`, `## Ответ` instead of `## Javob`, "Пример задачи:" instead of "Namuna misol:".
-Collapsible summaries are in Russian too. The example above shows the layout only."""}
-CHECK_IN = {"ru": """
+Collapsible summaries are in Russian too. The example above shows the layout only."""
+}
+CHECK_IN = {
+    "ru": """
 
 This group is answered in Russian by design: the reply's **Условие.** section is the **Shart.** section
-named above, and "Пример задачи" is "Namuna misol". Do not count the language as a mistake."""}
+named above, and "Пример задачи" is "Namuna misol". Do not count the language as a mistake."""
+}
 
 
 def clean_question(text):
@@ -234,8 +348,12 @@ def unwrap_json_message(solved):
 def cosmetic_difference(verdict, cfg):
     """DECISION-011: the checker says the statement differs from the photo but the difference changes no result, and the
     solution is otherwise correct."""
-    return bool(not verdict.get("statement_matches", True) and verdict.get("verdict") == "correct"
-                and verdict.get("statement_difference_matters") is False and cfg.get("cosmetic_statement_ok", True))
+    return bool(
+        not verdict.get("statement_matches", True)
+        and verdict.get("verdict") == "correct"
+        and verdict.get("statement_difference_matters") is False
+        and cfg.get("cosmetic_statement_ok", True)
+    )
 
 
 def prompt(name):
@@ -253,6 +371,7 @@ def jpeg_for(path):
     try:
         if not out.is_file() or out.stat().st_mtime < p.stat().st_mtime:
             from PIL import Image
+
             with Image.open(p) as im:
                 if im.mode in ("RGBA", "LA", "P"):
                     im = im.convert("RGBA")
@@ -261,7 +380,7 @@ def jpeg_for(path):
                     im = flat
                 im.convert("RGB").save(out, "JPEG", quality=92, subsampling=0)
         return str(out)
-    except Exception as e:                     # the PNG still goes out as before
+    except Exception as e:  # the PNG still goes out as before
         log.warning("jpeg_for %s: %s", p.name, e)
         return str(path)
 
@@ -273,7 +392,7 @@ class Service:
         (self.data / "media").mkdir(parents=True, exist_ok=True)
         self.store = Store(self.data / "state.db")
         self.tg = McpClient(cfg["mcp_server"])
-        self.attempts = {}              # only used with config "retry_queue": false (the pre-R1 behaviour)
+        self.attempts = {}  # only used with config "retry_queue": false (the pre-R1 behaviour)
         # DECISION-006 T6: jobs of different groups run on worker threads. What is shared, and how it is made safe:
         #   store.db      one connection behind a lock (store.LockedDB)
         #   self.tg       McpClient routes every reply to its own caller (mcp_client)
@@ -286,44 +405,59 @@ class Service:
         self.render_lock = threading.RLock()
         self._tl = threading.local()
         self.sched_lock = threading.Lock()
-        self.inflight = set()           # chats with a job thread running
+        self.inflight = set()  # chats with a job thread running
         self.pool = None
         self.futures = []
         self.counters = collections.Counter()
         self.counter_lock = threading.Lock()
         self.lang = langcheck.Counters()
         retry.CONTENT_MAX_ATTEMPTS = int(cfg.get("max_attempts", retry.CONTENT_MAX_ATTEMPTS))
-        self.monitor = None             # health.Monitor, created by main()
-        self.reactions = reactions.Reactions(self.locked_call, enabled=cfg.get("reactions", True),
-                                             off=cfg.get("reactions_off", ()),
-                                             may_react=lambda chat: self.group_rules(chat)["can_react"])
+        self.monitor = None  # health.Monitor, created by main()
+        self.reactions = reactions.Reactions(
+            self.locked_call,
+            enabled=cfg.get("reactions", True),
+            off=cfg.get("reactions_off", ()),
+            may_react=lambda chat: self.group_rules(chat)["can_react"],
+        )
         self.rules = GroupRules(lambda tool, args: self.tg.call(tool, args))
         self.backlog = backlog.Backlog(self)
-        self.reacting = {}             # (chat, last id of the batch) -> message carrying our reaction
+        self.reacting = {}  # (chat, last id of the batch) -> message carrying our reaction
         # DECISION-017 (2026-11-24): a request is looked at (photos downloaded, triage asked) while its sender is
         # still settling, so the settle wait no longer comes before that work. Key (chat, sender, message ids).
-        self.dm_copy = dmcopy.DMCopy(self)   # DECISION-018: the group answer also goes to the asker's DM (off by default)
-        self.pre = {}                   # key -> (time, triage result)
-        self.pre_started = {}           # key -> time the look was started (not repeated for the same key)
+        self.dm_copy = dmcopy.DMCopy(
+            self
+        )  # DECISION-018: the group answer also goes to the asker's DM (off by default)
+        self.pre = {}  # key -> (time, triage result)
+        self.pre_started = {}  # key -> time the look was started (not repeated for the same key)
         self.pre_pool = None
         self.pre_lock = threading.Lock()
         # 2026-11-10: read only the chats that had a new message (wait_for_events); polls when the
         # server has no event tools. config "events": false polls every chat as before
-        self.watch = watch.Watcher(lambda tool, args, timeout=120: self.tg.call(tool, args, timeout=timeout),
-                                   wait_seconds=cfg.get("poll_seconds", 15),
-                                   full_sweep_seconds=cfg.get("full_sweep_seconds", 300))
+        self.watch = watch.Watcher(
+            lambda tool, args, timeout=120: self.tg.call(tool, args, timeout=timeout),
+            wait_seconds=cfg.get("poll_seconds", 15),
+            full_sweep_seconds=cfg.get("full_sweep_seconds", 300),
+        )
         self.deleted = set()
         self.last_send = {}
         self.fmt = prompt("format") + "\n" + prompt("figure")
         self.rt = control.Runtime(self.data / "runtime.json", cfg)
         self.me = cfg.get("drafts_chat", "me")
-        llm.configure(cfg, self.data)                     # "llm": "api" switches every call to the Messages API (DECISION-008)
-        handwrite.SIGNATURE = cfg.get("page_signature", handwrite.SIGNATURE)    # "" draws no signature
-        handwrite.set_layout(cfg.get("page_layout", "a4"))                        # a4, a5 or phone
-        style = cfg.get("page_style", handwrite.STYLE)                            # grid or sepia (DECISION-009)
+        llm.configure(
+            cfg, self.data
+        )  # "llm": "api" switches every call to the Messages API (DECISION-008)
+        handwrite.SIGNATURE = cfg.get(
+            "page_signature", handwrite.SIGNATURE
+        )  # "" draws no signature
+        handwrite.set_layout(cfg.get("page_layout", "a4"))  # a4, a5 or phone
+        style = cfg.get("page_style", handwrite.STYLE)  # grid or sepia (DECISION-009)
         handwrite.STYLE = style if style in handwrite.PALETTES else handwrite.STYLE
-        handwrite.SPREAD = bool(cfg.get("page_spread", handwrite.SPREAD))         # an open notebook: 2 pages, 1 picture
-        handwrite.SHOW_DATE = bool(cfg.get("page_date", False))                   # DECISION-010: no date on the pages
+        handwrite.SPREAD = bool(
+            cfg.get("page_spread", handwrite.SPREAD)
+        )  # an open notebook: 2 pages, 1 picture
+        handwrite.SHOW_DATE = bool(
+            cfg.get("page_date", False)
+        )  # DECISION-010: no date on the pages
         self.dms = dms.DMWatch(self)
         # accounts that may give commands: the one the service runs as, and the owner's others
         self.owners = {cfg.get("my_user_id"), *cfg.get("owner_ids", [])}
@@ -377,30 +511,34 @@ class Service:
     def draw(self, specs, chat, target, paths, first=1):
         """Render the model's figure specs: {number: (png path, title)} for the ones that drew.
         `first` is the number of the first spec (a redrawn figure keeps its own number)."""
-        with self.render_lock:                 # matplotlib is not thread-safe
+        with self.render_lock:  # matplotlib is not thread-safe
             return self._draw(specs, chat, target, paths, first)
 
     def _draw(self, specs, chat, target, paths, first=1):
         out = {}
         for n, spec in enumerate([s for s in specs or [] if s.get("needed")][:MAX_FIGURES], first):
             path = self.data / "figures" / f"{chat}_{target}_{n}.png"
-            path.with_suffix(".dxf").unlink(missing_ok=True)      # never send a file left from an earlier run
+            path.with_suffix(".dxf").unlink(
+                missing_ok=True
+            )  # never send a file left from an earlier run
             try:
                 src = spec.get("source_image") or 0
                 size = figure.image_size(paths[src - 1]) if 1 <= src <= len(paths) else None
                 how = figure.render(spec, path, size)
                 if how == "plan":
-                    try:                                           # the AutoCAD file is a bonus, never a blocker
+                    try:  # the AutoCAD file is a bonus, never a blocker
                         figure.plan.write_dxf(spec, path.with_suffix(".dxf"))
                     except Exception as e:
                         log.warning("%s/%s figure %s: no DXF: %s", chat, target, n, e)
                 log.info("%s/%s figure %s drawn (%s view)", chat, target, n, how)
                 hand = path.with_name(path.stem + "_hand.png")
                 hand.unlink(missing_ok=True)
-                if handwrite.hand() and how != "plan":        # the notebook pages get the pencil version (DECISION-009)
+                if (
+                    handwrite.hand() and how != "plan"
+                ):  # the notebook pages get the pencil version (DECISION-009)
                     try:
                         figure.render_hand(spec, hand, size)
-                    except Exception as e:                     # the clean picture still goes out
+                    except Exception as e:  # the clean picture still goes out
                         log.warning("%s/%s figure %s: no pencil version: %s", chat, target, n, e)
                         hand.unlink(missing_ok=True)
                 out[n] = (path, spec.get("title", ""))
@@ -420,21 +558,38 @@ class Service:
         try:
             if room < 1:
                 raise ValueError(f"already {len(specs)} drawings")
-            got = ask("situation", model, SITUATION_SYSTEM + "\n\n" + prompt("figure"),
-                      f"<task>\n{solved['problem_statement']}\n</task>\n\n<solution>\n{message}\n</solution>\n\n"
-                      f"<figures>\n{json.dumps(specs, ensure_ascii=False)}\n</figures>",
-                      SITUATION_SCHEMA, paths, self.timeout("solve"))
+            got = ask(
+                "situation",
+                model,
+                SITUATION_SYSTEM + "\n\n" + prompt("figure"),
+                f"<task>\n{solved['problem_statement']}\n</task>\n\n<solution>\n{message}\n</solution>\n\n"
+                f"<figures>\n{json.dumps(specs, ensure_ascii=False)}\n</figures>",
+                SITUATION_SCHEMA,
+                paths,
+                self.timeout("solve"),
+            )
             new = {}
             for item in got.get("figures") or []:
                 spec, before = item.get("figure") or {}, item.get("before")
-                if spec and not chain_only(spec) and isinstance(before, int) and 1 <= before <= len(specs) and room > 0:
+                if (
+                    spec
+                    and not chain_only(spec)
+                    and isinstance(before, int)
+                    and 1 <= before <= len(specs)
+                    and room > 0
+                ):
                     new.setdefault(before, []).append(dict(spec, needed=True))
                     room -= 1
             if not new:
                 raise ValueError("no usable situation drawing")
         except Exception as e:
             self.count("situation_failed")
-            log.warning("%s/%s: every drawing is a chain of steps and no situation was added: %s", chat, target, e)
+            log.warning(
+                "%s/%s: every drawing is a chain of steps and no situation was added: %s",
+                chat,
+                target,
+                e,
+            )
             return specs, message
         self.count("situation_added")
         log.info("%s/%s situation drawings added before %s", chat, target, sorted(new))
@@ -465,32 +620,41 @@ class Service:
             return
         checked = getattr(self, "access_checked", {})
         self.access_checked = checked
-        if time.time() - checked.get(chat, 0) < 300:           # at most one look every five minutes
+        if time.time() - checked.get(chat, 0) < 300:  # at most one look every five minutes
             return
         checked[chat] = time.time()
         try:
             info = self.tg.call("get_chat", {"chat_id": chat})
         except McpError as e:
-            log.warning("%s: unreadable (%s) and its state is unknown: %s", chat, str(error)[:80], e)
+            log.warning(
+                "%s: unreadable (%s) and its state is unknown: %s", chat, str(error)[:80], e
+            )
             return
         kind = info.get("type") if isinstance(info, dict) else None
         if kind not in self.FORBIDDEN:
-            log.warning("%s: unreadable (%s), but the chat is %s: kept", chat, str(error)[:80], kind)
+            log.warning(
+                "%s: unreadable (%s), but the chat is %s: kept", chat, str(error)[:80], kind
+            )
             return
         del self.rt.chats[chat]
         self.rt.save()
         log.warning("%s: the account was removed (%s): no longer watched", chat, kind)
         try:
-            self.send(self.me, f"⚠️ **{chat}**: hisobingiz guruhdan chiqarilgan yoki guruh yopilgan. "
-                               f"Guruh kuzatuvdan avtomatik olindi, tarix saqlanadi.\n\n"
-                               f"Qayta qo'shish (yana a'zo bo'lgach): `.add {chat}`")
+            self.send(
+                self.me,
+                f"⚠️ **{chat}**: hisobingiz guruhdan chiqarilgan yoki guruh yopilgan. "
+                f"Guruh kuzatuvdan avtomatik olindi, tarix saqlanadi.\n\n"
+                f"Qayta qo'shish (yana a'zo bo'lgach): `.add {chat}`",
+            )
         except McpError as e:
             log.warning("%s: removal notice not sent: %s", chat, e)
 
     def download(self, chat, msg_id):
         path = self.data / "media" / f"{chat}_{msg_id}.jpg"
         if not path.exists():
-            self.tg.call("download_media", {"chat_id": chat, "message_id": msg_id, "file_path": str(path)})
+            self.tg.call(
+                "download_media", {"chat_id": chat, "message_id": msg_id, "file_path": str(path)}
+            )
         if not path.exists():
             raise NoMedia(f"download of {chat}/{msg_id} produced no file")
         try:
@@ -504,8 +668,10 @@ class Service:
                 path.unlink()
             except OSError:
                 pass
-            raise McpError(f"downloaded file is not readable by this service: {path.name}; "
-                           "the shared Telegram server runs elevated, restart it") from None
+            raise McpError(
+                f"downloaded file is not readable by this service: {path.name}; "
+                "the shared Telegram server runs elevated, restart it"
+            ) from None
         return path
 
     def send(self, chat, text, reply_to=None, photo=None, photos=None, reply_chat=None):
@@ -521,27 +687,46 @@ class Service:
             photos.setdefault(1, photo)
         ids = []
         for part in split_message(text):
-            shown = [n for n in dict.fromkeys(int(x) for x in re.findall(r"tg://photo\?id=f(\d+)", part)) if n in photos]
+            shown = [
+                n
+                for n in dict.fromkeys(int(x) for x in re.findall(r"tg://photo\?id=f(\d+)", part))
+                if n in photos
+            ]
             for k, n in enumerate(shown, 1):
                 part = part.replace(f"tg://photo?id=f{n})", f"tg://photo?id=p{k})")
-            part = re.sub(r"!\[[^\]]*\]\(tg://photo\?id=f\d+\)\n*", "", part)   # a picture we do not have
+            part = re.sub(
+                r"!\[[^\]]*\]\(tg://photo\?id=f\d+\)\n*", "", part
+            )  # a picture we do not have
             args = {"chat_id": chat, "text": part, "photos": [str(photos[n]) for n in shown]}
             if reply_to:
                 args["reply_to"] = reply_to
-                if reply_chat is not None:          # DM copy: a reply to a message of the group (Quote&Reply)
+                if (
+                    reply_chat is not None
+                ):  # DM copy: a reply to a message of the group (Quote&Reply)
                     args["reply_chat_id"] = reply_chat
             res = self.post(chat, "send_rich_message", args)
             if not (isinstance(res, dict) and res.get("sent") is True):
                 raise McpError(f"not sent: {str(res)[:300]}")
             if args["photos"] and res.get("photos") != len(args["photos"]):
-                log.warning("%s: %s drawings uploaded but Telegram embedded %s", chat, len(args["photos"]), res.get("photos"))
-            log.info("%s: sent message %s, blocks=%s", chat, res.get("message_id"), res.get("blocks"))
+                log.warning(
+                    "%s: %s drawings uploaded but Telegram embedded %s",
+                    chat,
+                    len(args["photos"]),
+                    res.get("photos"),
+                )
+            log.info(
+                "%s: sent message %s, blocks=%s", chat, res.get("message_id"), res.get("blocks")
+            )
             ids.append(res.get("message_id"))
         return ids
 
     def group_rules(self, chat):
         """Slow mode and reaction permission of a watched group; no limits for anything else."""
-        return self.rules.get(chat) if chat in self.rt.chats and not self.is_me(chat) else grouprules.NO_LIMITS
+        return (
+            self.rules.get(chat)
+            if chat in self.rt.chats and not self.is_me(chat)
+            else grouprules.NO_LIMITS
+        )
 
     def send_gap(self, chat):
         """Seconds between two messages to `chat`: config "send_gap_seconds" wins over the group's slow mode."""
@@ -556,7 +741,9 @@ class Service:
         last attempt: a failed send may still have reached Telegram, so it starts the gap too."""
         gap = self.send_gap(chat)
         original = args
-        if tool in ("send_rich_message", "send_album", "send_file") and self.cfg.get("jpeg_pages", True):
+        if tool in ("send_rich_message", "send_album", "send_file") and self.cfg.get(
+            "jpeg_pages", True
+        ):
             args = dict(args)
             for key in ("photos", "file_paths"):
                 if args.get(key):
@@ -564,12 +751,14 @@ class Service:
             if args.get("file_path"):
                 args["file_path"] = jpeg_for(args["file_path"])
         while True:
-            with self.tg_lock:                 # one send at a time, whatever the group
+            with self.tg_lock:  # one send at a time, whatever the group
                 wait = self.last_send.get(chat, 0) + gap - time.time()
                 if wait <= 0:
                     try:
                         res = self.tg.call(tool, args, **kw)
-                        if isinstance(res, str) and rejected.MARK in res:       # DECISION-020: observe, change nothing
+                        if (
+                            isinstance(res, str) and rejected.MARK in res
+                        ):  # DECISION-020: observe, change nothing
                             rejected.keep(self.data, chat, tool, original, args, res)
                         return res
                     except McpError as e:
@@ -578,16 +767,23 @@ class Service:
                         raise
                     finally:
                         self.last_send[chat] = time.time()
-            time.sleep(wait)                   # the gap is waited outside the lock: other groups keep sending
+            time.sleep(wait)  # the gap is waited outside the lock: other groups keep sending
 
     def send_files(self, chat, photos):
         """After an answer: the DXF of every site plan in it, as files AutoCAD opens."""
         for n, png in sorted((photos or {}).items()):
             dxf = Path(png).with_suffix(".dxf")
             if dxf.exists():
-                res = self.post(chat, "send_file", {"chat_id": chat, "file_path": str(dxf),
-                                                     "caption": "AutoCAD uchun DXF: yo'llar alohida qatlamlarda "
-                                                                "(YOL_OQI, YOL, TROTUAR), 1 birlik = 1 m"})
+                res = self.post(
+                    chat,
+                    "send_file",
+                    {
+                        "chat_id": chat,
+                        "file_path": str(dxf),
+                        "caption": "AutoCAD uchun DXF: yo'llar alohida qatlamlarda "
+                        "(YOL_OQI, YOL, TROTUAR), 1 birlik = 1 m",
+                    },
+                )
                 log.info("%s: sent DXF %s: %s", chat, dxf.name, str(res)[:120])
 
     @staticmethod
@@ -605,21 +801,35 @@ class Service:
         if not self.cfg.get("handwrite"):
             return []
         try:
-            stem = self.data / "handwrite" / f"{str(chat).lstrip('@-')}_{key or 0}_{int(time.time())}"
+            stem = (
+                self.data / "handwrite" / f"{str(chat).lstrip('@-')}_{key or 0}_{int(time.time())}"
+            )
             stem.parent.mkdir(exist_ok=True)
-            with self.render_lock:        # handwrite.FALLBACKS and matplotlib are shared, not thread-safe
+            with self.render_lock:  # handwrite.FALLBACKS and matplotlib are shared, not thread-safe
                 known = len(handwrite.FALLBACKS)
-                pages = handwrite.render(text, stem, date=datetime.now().strftime("%d.%m.%Y"),
-                                         figures=self.page_figures(photos), seed=int(key or 0) % 97)
+                pages = handwrite.render(
+                    text,
+                    stem,
+                    date=datetime.now().strftime("%d.%m.%Y"),
+                    figures=self.page_figures(photos),
+                    seed=int(key or 0) % 97,
+                )
                 self.last_fallbacks = handwrite.FALLBACKS[known:]
             for raw in self.last_fallbacks:
-                log.warning("%s/%s: handwritten page shows a formula as plain text: %s", chat, key, raw[:120])
+                log.warning(
+                    "%s/%s: handwritten page shows a formula as plain text: %s",
+                    chat,
+                    key,
+                    raw[:120],
+                )
             return pages
         except Exception as e:
             log.warning("%s/%s: no handwritten pages: %s", chat, key, e)
             return []
 
-    def send_answer(self, chat, text, reply_to=None, photos=None, prefix="", key=None, reply_chat=None):
+    def send_answer(
+        self, chat, text, reply_to=None, photos=None, prefix="", key=None, reply_chat=None
+    ):
         """A rich answer opening with its handwritten pages as a carousel (decisions of 2026-11-04 and
         2026-11-05). A rich message holds at most MAX_RICH_PHOTOS pictures, drawings included: pages
         that do not fit follow in a reply. If the message with pages fails, the answer is sent again
@@ -627,56 +837,94 @@ class Service:
         photos = dict(photos or {})
         pages = self.handwritten_pages(chat, text, photos, key or reply_to)
         # the group's last solved problems under every group answer (2026-11-09); not in drafts or DMs
-        group = not self.is_me(chat) and chat in self.rt.chats and self.cfg.get("recent_block", True)
+        group = (
+            not self.is_me(chat) and chat in self.rt.chats and self.cfg.get("recent_block", True)
+        )
         # the list of recent problems lives only where links survive (tests of 2026-11-09); the other groups
         # get the hashtag alone under a rich answer (DECISION-021)
         with_recent = group and recent.links_ok(self.cfg, chat)
         ids = recent.pick(self.store, chat) if with_recent else []
         if str(chat) in map(str, self.cfg.get("pages_only", [])):
-            if getattr(self, "last_fallbacks", None):     # the pages are all the reader gets: raw LaTeX must not go out
-                raise UnrenderedPages(f"formula drawn as plain text: {self.last_fallbacks[0][:120]}")
+            if getattr(
+                self, "last_fallbacks", None
+            ):  # the pages are all the reader gets: raw LaTeX must not go out
+                raise UnrenderedPages(
+                    f"formula drawn as plain text: {self.last_fallbacks[0][:120]}"
+                )
             note = NOTES[language_of(text)] if self.cfg.get("ai_note", True) else ""
-            ask = REACTION_ASK[language_of(text)] if note and self.cfg.get("reaction_ask", False) else ""     # DECISION-010
+            ask = (
+                REACTION_ASK[language_of(text)]
+                if note and self.cfg.get("reaction_ask", False)
+                else ""
+            )  # DECISION-010
             if group:
                 note = recent.caption(self.cfg, chat, text, ids, note, ask)
             elif ask:
                 note = f"{note}" + chr(10) * 2 + ask if note else ask
             return self.send_pages_only(chat, pages, reply_to, caption=note)
         text = recent.unmark(text)
-        inline = pages[:max(0, MAX_RICH_PHOTOS - len(photos))]
-        rest = pages[len(inline):]
+        inline = pages[: max(0, MAX_RICH_PHOTOS - len(photos))]
+        rest = pages[len(inline) :]
         # with the pages on top, the message shows the answer and keeps the full text collapsed
         # (owner decision of 2026-11-09); a draft in Saved Messages stays whole for review
-        shown = recent.short_answer(text) if inline and not self.is_me(chat) and self.cfg.get("short_answers", True) else text
+        shown = (
+            recent.short_answer(text)
+            if inline and not self.is_me(chat) and self.cfg.get("short_answers", True)
+            else text
+        )
         if with_recent:
             block = recent.rich_block(self.cfg, chat, ids)
             text, shown = recent.with_block(text, block), recent.with_block(shown, block)
         elif group:
-            text, shown = recent.with_block(text, recent.RICH_HASHTAG), recent.with_block(shown, recent.RICH_HASHTAG)
-        if not self.is_me(chat) and self.cfg.get("reaction_ask", False) and NOTES[language_of(text)] in text:
+            text, shown = (
+                recent.with_block(text, recent.RICH_HASHTAG),
+                recent.with_block(shown, recent.RICH_HASHTAG),
+            )
+        if (
+            not self.is_me(chat)
+            and self.cfg.get("reaction_ask", False)
+            and NOTES[language_of(text)] in text
+        ):
             # DECISION-010: a rich answer closes with the invitation too (after the AI note, so the note is
             # still the last quote that short_answer and with_block look for; not in drafts)
             ask = "\n\n" + REACTION_ASK[language_of(text)]
             text, shown = text.rstrip() + ask, shown.rstrip() + ask
         sent = None
-        extra = {} if reply_chat is None else {"reply_chat": reply_chat}     # DM copies only: the group path is unchanged
+        extra = (
+            {} if reply_chat is None else {"reply_chat": reply_chat}
+        )  # DM copies only: the group path is unchanged
         if inline:
             base = max(photos, default=0)
             marks = slideshow(base + 1, len(inline))
             try:
-                sent = self.send(chat, f"{prefix}{marks}\n\n{shown}", reply_to=reply_to,
-                                 photos={**photos, **{base + i: p for i, p in enumerate(inline, 1)}}, **extra)
+                sent = self.send(
+                    chat,
+                    f"{prefix}{marks}\n\n{shown}",
+                    reply_to=reply_to,
+                    photos={**photos, **{base + i: p for i, p in enumerate(inline, 1)}},
+                    **extra,
+                )
             except McpError as e:
                 if reply_chat is not None:
-                    raise                            # a DM copy is never sent twice: the failed call may have arrived
+                    raise  # a DM copy is never sent twice: the failed call may have arrived
                 # a call that timed out may still have been delivered (kimyodan_masalalar_guruh 2643860, 2026-11-20):
                 # sending the fallback then hit the group's slowmode, failed the whole job and solved the task a second time
                 sent = self.find_sent(chat, reply_to)
                 if sent:
-                    log.warning("%s/%s: the send failed (%s) but the answer is in the chat: %s", chat, reply_to, e, sent)
+                    log.warning(
+                        "%s/%s: the send failed (%s) but the answer is in the chat: %s",
+                        chat,
+                        reply_to,
+                        e,
+                        sent,
+                    )
                 else:
-                    log.warning("%s/%s: answer with handwritten pages failed, sending it without them: %s",
-                                chat, reply_to, e)
+                    log.warning(
+                        "%s/%s: answer with handwritten pages failed, sending it without them: %s",
+                        chat,
+                        reply_to,
+                        e,
+                    )
                     rest = pages
         if sent is None:
             sent = self.send(chat, f"{prefix}{text}", reply_to=reply_to, photos=photos, **extra)
@@ -697,7 +945,7 @@ class Service:
         for m in found:
             try:
                 age = time.time() - datetime.fromisoformat(m["date"]).timestamp()
-            except (KeyError, ValueError, TypeError):
+            except KeyError, ValueError, TypeError:
                 continue
             if m.get("out") and m.get("reply_to") == reply_to and 0 <= age <= window:
                 return [m["id"]]
@@ -707,28 +955,39 @@ class Service:
         """For groups whose guard bot removes rich messages: the pages as albums and nothing else.
         The tools do not return album ids, so ours are read back from the chat."""
         if not pages:
-            raise McpError(f"{chat}: no handwritten pages and rich answers are removed here, nothing sent")
+            raise McpError(
+                f"{chat}: no handwritten pages and rich answers are removed here, nothing sent"
+            )
         if self.cfg.get("combine_pages", True) and not handwrite.SPREAD:
             # every photo of an album counts as a message for flood guards: fewer, tiled pictures
             # (an open notebook is already two pages in one picture)
             with self.render_lock:
                 pages = handwrite.combine(pages)
-        listed = lambda: self.tg.call("list_messages", {"chat_id": chat, "limit": 30}).get("results", [])
+        listed = lambda: self.tg.call("list_messages", {"chat_id": chat, "limit": 30}).get(
+            "results", []
+        )
         known = {m["id"] for m in listed()}
         for k in range(0, len(pages), 10):
-            chunk = [str(p) for p in pages[k:k + 10]]
+            chunk = [str(p) for p in pages[k : k + 10]]
             args = {"chat_id": chat}
             if caption and k == 0:
                 # the AI note under the first album, readable without opening the pages (2026-11-08)
                 args["caption"] = caption
             if reply_to:
-                args["topic_id"] = reply_to                # the server sends it as a reply to this message
-            res = self.post(chat, "send_file", {**args, "file_path": chunk[0]}, timeout=300) if len(chunk) == 1 \
+                args["topic_id"] = reply_to  # the server sends it as a reply to this message
+            res = (
+                self.post(chat, "send_file", {**args, "file_path": chunk[0]}, timeout=300)
+                if len(chunk) == 1
                 else self.post(chat, "send_album", {**args, "file_paths": chunk}, timeout=300)
-            if not str(res).startswith(("File sent", "Album sent")):   # failures come back as plain text
+            )
+            if not str(res).startswith(
+                ("File sent", "Album sent")
+            ):  # failures come back as plain text
                 raise McpError(f"{chat}: pages not sent: {str(res)[:200]}")
         mine = f"[id={self.cfg['my_user_id']}]"
-        sent = sorted(m["id"] for m in listed() if m["id"] not in known and mine in m.get("sender", ""))
+        sent = sorted(
+            m["id"] for m in listed() if m["id"] not in known and mine in m.get("sender", "")
+        )
         log.info("%s/%s: sent %s pages as albums, messages %s", chat, reply_to, len(pages), sent)
         return sent
 
@@ -736,26 +995,39 @@ class Service:
         """Handwritten pages replying to `reply_to`: a carousel per 10 pictures, an album if that fails."""
         sent = 0
         for k in range(0, len(pages), 10):
-            chunk = pages[k:k + 10]
+            chunk = pages[k : k + 10]
             try:
-                self.send(chat, f"{slideshow(1, len(chunk))}\n\nDaftar ko'rinishi, davomi", reply_to=reply_to,
-                          photos={i: p for i, p in enumerate(chunk, 1)})
+                self.send(
+                    chat,
+                    f"{slideshow(1, len(chunk))}\n\nDaftar ko'rinishi, davomi",
+                    reply_to=reply_to,
+                    photos={i: p for i, p in enumerate(chunk, 1)},
+                )
                 sent += len(chunk)
                 continue
             except McpError as e:
                 log.warning("%s/%s: carousel failed, sending an album: %s", chat, reply_to, e)
             args = {"chat_id": chat, "caption": "Daftar ko'rinishi, davomi"}
             if reply_to:
-                args["topic_id"] = reply_to                # the server sends it as a reply to this message
+                args["topic_id"] = reply_to  # the server sends it as a reply to this message
             try:
                 if len(chunk) == 1:
-                    res = self.post(chat, "send_file", {**args, "file_path": str(chunk[0])}, timeout=300)
+                    res = self.post(
+                        chat, "send_file", {**args, "file_path": str(chunk[0])}, timeout=300
+                    )
                 else:
-                    res = self.post(chat, "send_album", {**args, "file_paths": [str(p) for p in chunk]}, timeout=300)
+                    res = self.post(
+                        chat,
+                        "send_album",
+                        {**args, "file_paths": [str(p) for p in chunk]},
+                        timeout=300,
+                    )
             except McpError as e:
                 log.warning("%s/%s: handwritten pages not sent: %s", chat, reply_to, e)
                 break
-            if not str(res).startswith(("File sent", "Album sent")):   # failures come back as plain text
+            if not str(res).startswith(
+                ("File sent", "Album sent")
+            ):  # failures come back as plain text
                 log.warning("%s/%s: handwritten pages not sent: %s", chat, reply_to, str(res)[:200])
                 break
             sent += len(chunk)
@@ -766,13 +1038,19 @@ class Service:
         """The head of a draft in Saved Messages (owner decision of 2026-11-09): where and from whom in one
         line, the reason as a quote, the original as a hidden link, and the one command that sends it."""
         dm = str(chat).lstrip("-").isdigit()
-        link = f"tg://openmessage?user_id={chat}&message_id={msg_id}" if dm else f"https://t.me/{chat}/{msg_id}"
+        link = (
+            f"tg://openmessage?user_id={chat}&message_id={msg_id}"
+            if dm
+            else f"https://t.me/{chat}/{msg_id}"
+        )
         row = self.store.rows(chat, [msg_id])
         who = parse_sender(row[0]["sender"])[1] if row else ""
         where = "lichka" if dm else chat
         head = f"📝 **Qoralama** · {where}" + (f" · {who[:40]}" if who else "")
-        return (f"{head}\n\n> {reason}\n\n[Asl xabar]({link}) · yuborish: shu xabarga `.send` deb reply qiling, "
-                f"izoh bilan tuzatish: `.send izoh`\n\n")
+        return (
+            f"{head}\n\n> {reason}\n\n[Asl xabar]({link}) · yuborish: shu xabarga `.send` deb reply qiling, "
+            f"izoh bilan tuzatish: `.send izoh`\n\n"
+        )
 
     UNSOLVED = {"cannot_solve": "yechib bo'lmadi", "need_clarification": "aniqlashtirish kerak"}
 
@@ -782,7 +1060,11 @@ class Service:
         them empty) and `.send` would have posted such an explanation in a group. The owner gets one short notice
         instead; nothing is stored as a draft, so there is nothing for `.send` to post."""
         dm = str(chat).lstrip("-").isdigit()
-        link = f"tg://openmessage?user_id={chat}&message_id={msg_id}" if dm else f"https://t.me/{chat}/{msg_id}"
+        link = (
+            f"tg://openmessage?user_id={chat}&message_id={msg_id}"
+            if dm
+            else f"https://t.me/{chat}/{msg_id}"
+        )
         excerpt = " ".join((text or "").split())
         excerpt = excerpt[:300] + ("…" if len(excerpt) > 300 else "")
         note = f"ℹ️ **{'lichka' if dm else chat}** · {self.UNSOLVED.get(status, status)}"
@@ -794,10 +1076,13 @@ class Service:
         photos = dict(photos or {})
         if photo:
             photos.setdefault(1, photo)
-        sent = self.send_answer(self.me, text, photos=photos, key=msg_id, prefix=self.draft_card(chat, msg_id, reason))
+        sent = self.send_answer(
+            self.me, text, photos=photos, key=msg_id, prefix=self.draft_card(chat, msg_id, reason)
+        )
         # kept so that `.send` can post exactly this answer later (the pages are drawn again then)
-        self.store.record_sent(self.me, sent, "draft", chat, msg_id, batch_ids or [msg_id], text,
-                               figures_text(photos))
+        self.store.record_sent(
+            self.me, sent, "draft", chat, msg_id, batch_ids or [msg_id], text, figures_text(photos)
+        )
         self.send_files(self.me, photos)
 
     # ---------- polling ----------
@@ -805,22 +1090,37 @@ class Service:
         my_id = self.cfg["my_user_id"]
         try:
             private = [c for c in self.dms.scan() if c not in self.rt.chats]
-        except Exception as e:                  # a failed scan must never stop the groups
+        except Exception as e:  # a failed scan must never stop the groups
             log.warning("private chats not scanned: %s", e)
             private = list(self.dms.active)
         chats = [*self.rt.chats, self.me, *private]
-        due = set(self.watch.due(chats, my_id, max_wait=self.next_wake())) if self.events_on() else set(chats)
+        due = (
+            set(self.watch.due(chats, my_id, max_wait=self.next_wake()))
+            if self.events_on()
+            else set(chats)
+        )
         for chat in chats:
             if chat not in due:
                 continue
-            mine = self.is_me(chat)                 # Saved Messages: only commands matter there
-            dm = chat in private                    # a student's private chat (owner decision of 2026-11-09)
+            mine = self.is_me(chat)  # Saved Messages: only commands matter there
+            dm = chat in private  # a student's private chat (owner decision of 2026-11-09)
             scope = control.ME_COMMANDS if mine else set() if dm else control.GROUP_COMMANDS
             last = self.store.last_seen(chat)
             # a group added again with .add: what was written while it was not watched is history
-            added = None if mine else self.dms.since(chat) if dm else self.rt.chats.get(chat, {}).get("added")
+            added = (
+                None
+                if mine
+                else self.dms.since(chat)
+                if dm
+                else self.rt.chats.get(chat, {}).get("added")
+            )
             msgs = self.fetch(chat, 50)
-            if last is not None and msgs and min(m["id"] for m in msgs) > last + 1 and len(msgs) >= 50:
+            if (
+                last is not None
+                and msgs
+                and min(m["id"] for m in msgs) > last + 1
+                and len(msgs) >= 50
+            ):
                 msgs = self.fetch(chat, 200)
             for m in sorted(msgs, key=lambda m: m["id"]):
                 if dm:
@@ -841,8 +1141,9 @@ class Service:
                 # a private chat seen for the first time: its newest messages are a student's question,
                 # not history (a group's first look only remembers what was said before)
                 fresh = dm and added and message_ts(m) >= added
-                if (last is None and not fresh) or (last is not None and m["id"] > last and added
-                                                    and message_ts(m) < added):
+                if (last is None and not fresh) or (
+                    last is not None and m["id"] > last and added and message_ts(m) < added
+                ):
                     # first run, or written before the group was added: context only, never answered
                     sid, _ = sender_of(m)
                     self.store.add(chat, m, my_id, status="me" if sid == my_id or mine else "done")
@@ -853,17 +1154,34 @@ class Service:
                     is_cmd = sid in self.owners and parsed is not None and parsed[0] in scope
                     # a bot's post is kept as context but never reaches the model: group bots greet
                     # everyone who joins and post advertising, which only burned triage calls
-                    chatter = not is_cmd and not mine and sid != my_id and is_small_talk(m.get("text"), m.get("media"))
+                    chatter = (
+                        not is_cmd
+                        and not mine
+                        and sid != my_id
+                        and is_small_talk(m.get("text"), m.get("media"))
+                    )
                     # a channel posting in its group (negative id): the admin's own quizzes and promotions,
                     # never answered (owner decision of 2026-11-08, Ozodbek_ximik11 155862)
                     channel = isinstance(sid, int) and sid < 0
                     # the owner is talking with this person right now: the service keeps out
                     busy = dm and sid != my_id and self.dms.owner_busy(chat)
-                    status = ("cmd" if is_cmd else "me" if mine else
-                              "done" if BOT_SENDER.search(m.get("sender", "")) or chatter or channel or busy else None)
+                    status = (
+                        "cmd"
+                        if is_cmd
+                        else "me"
+                        if mine
+                        else "done"
+                        if BOT_SENDER.search(m.get("sender", "")) or chatter or channel or busy
+                        else None
+                    )
                     if self.store.add(chat, m, my_id, status=status):
-                        log.info("new %s/%s from %s%s", chat, m["id"], m.get("sender"),
-                                 " (command)" if is_cmd else " (small talk)" if chatter else "")
+                        log.info(
+                            "new %s/%s from %s%s",
+                            chat,
+                            m["id"],
+                            m.get("sender"),
+                            " (command)" if is_cmd else " (small talk)" if chatter else "",
+                        )
 
     def events_on(self):
         return self.cfg.get("events", True) and self.watch.enabled
@@ -885,8 +1203,10 @@ class Service:
 
     def retry_attempts(self, chat, last_id):
         with self.retry_db() as db:
-            row = db.conn.execute("SELECT attempts FROM retry_queue WHERE chat=? AND last_msg_id=? AND kind='batch'",
-                                  (chat, last_id)).fetchone()
+            row = db.conn.execute(
+                "SELECT attempts FROM retry_queue WHERE chat=? AND last_msg_id=? AND kind='batch'",
+                (chat, last_id),
+            ).fetchone()
         return row["attempts"] if row else 0
 
     def stale_summary(self, now=None):
@@ -911,10 +1231,16 @@ class Service:
         chat, ids = batch[0]["chat"], [r["id"] for r in batch]
         key = (chat, ids[-1])
         expected = isinstance(error, (llm.LLMError, McpError))
-        if not self.cfg.get("retry_queue", True):          # the pre-R1 behaviour, in memory
+        if not self.cfg.get("retry_queue", True):  # the pre-R1 behaviour, in memory
             self.attempts[key] = self.attempts.get(key, 0) + 1
-            log.log(logging.WARNING if expected else logging.ERROR, "batch %s failed (attempt %s): %s",
-                    key, self.attempts[key], error, exc_info=not expected)
+            log.log(
+                logging.WARNING if expected else logging.ERROR,
+                "batch %s failed (attempt %s): %s",
+                key,
+                self.attempts[key],
+                error,
+                exc_info=not expected,
+            )
             if isinstance(error, McpError):
                 self.tg.close()
             if self.attempts[key] >= self.cfg["max_attempts"]:
@@ -924,17 +1250,24 @@ class Service:
         with self.retry_db() as db:
             dec = retry.record_failure(db, key, error, time.time())
         self.count("job_failed_" + dec.error_class)
-        log.log(logging.WARNING if expected else logging.ERROR, "batch %s failed (%s, %s): %s",
-                key, dec.error_class, dec.action, error, exc_info=not expected)
+        log.log(
+            logging.WARNING if expected else logging.ERROR,
+            "batch %s failed (%s, %s): %s",
+            key,
+            dec.error_class,
+            dec.action,
+            error,
+            exc_info=not expected,
+        )
         if isinstance(error, McpError):
             self.tg.close()
         if dec.action == "retry_at":
             self.count("retry_scheduled")
-            return                                           # stays 'new'; skipped by cycle() until due
+            return  # stays 'new'; skipped by cycle() until due
         if dec.action == "stale":
             self.count("retry_stale")
             self.finish_batch(batch, "stale", f"infra errors for 2 h: {str(error)[:200]}")
-            return                                           # the hourly summary tells the owner, once
+            return  # the hourly summary tells the owner, once
         self.count("retry_dropped")
         self.finish_batch(batch, "failed", str(error))
         self.report_failure(key, error)
@@ -942,7 +1275,7 @@ class Service:
     def run_job(self, batch, run):
         try:
             run()
-        except Exception as e:      # any failure counts, so no request can loop forever
+        except Exception as e:  # any failure counts, so no request can loop forever
             self.job_failed(batch, e)
         else:
             if self.cfg.get("retry_queue", True):
@@ -958,7 +1291,10 @@ class Service:
         ready = []
         with self.retry_db() as db:
             due = {tuple(k[:2]) for k in retry.due(db, time.time())}
-            states = {(b[0]["chat"], b[-1]["id"]): retry.status_of(db, (b[0]["chat"], b[-1]["id"])) for b, _ in jobs}
+            states = {
+                (b[0]["chat"], b[-1]["id"]): retry.status_of(db, (b[0]["chat"], b[-1]["id"]))
+                for b, _ in jobs
+            }
         for batch, run in jobs:
             key = (batch[0]["chat"], batch[-1]["id"])
             state = states[key]
@@ -976,7 +1312,7 @@ class Service:
         try:
             for batch, run in jobs:
                 self.run_job(batch, run)
-        except BaseException:                  # a worker must end cleanly; its other chats go on
+        except BaseException:  # a worker must end cleanly; its other chats go on
             log.exception("%s: job thread failed", chat)
         finally:
             with self.sched_lock:
@@ -1033,13 +1369,21 @@ class Service:
             groups = self.store.pending_groups()
         except Exception:
             return None
-        now, settle, delay = time.time(), self.cfg["settle_seconds"], self.cfg.get("pretriage_delay", 4)
+        now, settle, delay = (
+            time.time(),
+            self.cfg["settle_seconds"],
+            self.cfg.get("pretriage_delay", 4),
+        )
         waits = []
         for g in groups:
             last = max(r["ts"] for r in g)
             if last + settle - now > 0:
                 waits.append(last + settle - now + 0.2)
-            if self.pre_eligible(g) and self.pre_key(g) not in self.pre_started and last + delay - now > 0:
+            if (
+                self.pre_eligible(g)
+                and self.pre_key(g) not in self.pre_started
+                and last + delay - now > 0
+            ):
                 waits.append(last + delay - now + 0.2)
         return min(waits) if waits else None
 
@@ -1059,7 +1403,7 @@ class Service:
         for g in self.store.pending_groups():
             age = now - max(r["ts"] for r in g)
             if age < delay or age >= settle or not self.pre_eligible(g):
-                continue                # too fresh (more may follow), or settled: the real job starts now
+                continue  # too fresh (more may follow), or settled: the real job starts now
             key = self.pre_key(g)
             with self.pre_lock:
                 if key in self.pre_started:
@@ -1074,8 +1418,10 @@ class Service:
             self.process(batch, pre=True)
         except PreDone:
             pass
-        except Exception as e:             # a failed look costs nothing: the real job asks for itself
-            log.info("pre-triage of %s/%s not done: %s", batch[0]["chat"], [r["id"] for r in batch], e)
+        except Exception as e:  # a failed look costs nothing: the real job asks for itself
+            log.info(
+                "pre-triage of %s/%s not done: %s", batch[0]["chat"], [r["id"] for r in batch], e
+            )
 
     def pre_get(self, key):
         with self.pre_lock:
@@ -1088,24 +1434,26 @@ class Service:
         self.poll()
         try:
             self.schedule_pretriage()
-        except Exception as e:                 # an optimisation must never stop the loop
+        except Exception as e:  # an optimisation must never stop the loop
             log.warning("pre-triage not scheduled: %s", e)
         try:
             self.stale_summary()
-        except Exception as e:                 # a notice must never stop the loop
+        except Exception as e:  # a notice must never stop the loop
             log.warning("stale summary not sent: %s", e)
         try:
             self.check_survival()
-        except Exception as e:                 # a check must never stop the loop
+        except Exception as e:  # a check must never stop the loop
             log.warning("survival check failed: %s", e)
         groups = collections.defaultdict(list)
         for r in self.store.commands():
             groups[r["chat"]].append(([r], lambda r=r: self.command(r)))
-        if not self.rt.paused:                      # commands are deliberate and run even when paused
+        if not self.rt.paused:  # commands are deliberate and run even when paused
             batches = []
             for b in self.store.ready_batches(self.cfg["settle_seconds"]):
                 if str(b[0]["sender_id"]) in self.rt.blocked:
-                    self.store.finish(b[0]["chat"], b[0]["sender_id"], [r["id"] for r in b], "blocked")
+                    self.store.finish(
+                        b[0]["chat"], b[0]["sender_id"], [r["id"] for r in b], "blocked"
+                    )
                 else:
                     batches.append(b)
             for b in sorted(batches, key=lambda b: b[0]["id"]):
@@ -1116,7 +1464,9 @@ class Service:
         groups = {chat: jobs for chat, jobs in groups.items() if jobs}
         if not self.rt.paused:
             self.backlog.add_job(groups, busy)
-        mine = groups.pop(self.me, None)            # Saved Messages: owner management commands run here, in order
+        mine = groups.pop(
+            self.me, None
+        )  # Saved Messages: owner management commands run here, in order
         if mine:
             self.run_jobs(self.me, mine)
         self.dispatch(groups, wait)
@@ -1142,15 +1492,25 @@ class Service:
             if answer:
                 try:
                     self.send(self.me, answer, reply_to=cmd["id"])
-                except McpError as e:        # the command has run: a failed confirmation must not run it again
+                except (
+                    McpError
+                ) as e:  # the command has run: a failed confirmation must not run it again
                     log.warning("command .%s: the answer could not be sent: %s", name, e)
-            log.info("command .%s %s -> %s", name, arg[:60], " ".join((answer or "(no answer)").split())[:400])
+            log.info(
+                "command .%s %s -> %s",
+                name,
+                arg[:60],
+                " ".join((answer or "(no answer)").split())[:400],
+            )
             return
         self.delete_command(cmd)
         if not cmd["reply_to"]:
             self.store.update(chat, cmd["id"], status="me")
-            self.send(self.me, f"**tg-solver:** `.{name}` buyrug'i tegishli xabarga reply qilib yoziladi."
-                      f"\n\nBuyruq: https://t.me/{chat}/{cmd['id']}")
+            self.send(
+                self.me,
+                f"**tg-solver:** `.{name}` buyrug'i tegishli xabarga reply qilib yoziladi."
+                f"\n\nBuyruq: https://t.me/{chat}/{cmd['id']}",
+            )
             return
         {"solve": self.cmd_solve, "fix": self.cmd_fix, "undo": self.cmd_undo}[name](cmd, arg)
         self.store.update(chat, cmd["id"], status="me")
@@ -1160,13 +1520,19 @@ class Service:
         written (owner decision of 2026-11-09), a short text and two pictures. In a group the command
         message is removed; in a page-only group the text goes as the album's caption."""
         mine = self.is_me(cmd["chat"])
-        chat = self.me if mine else cmd["chat"]         # the drafts chat goes out as the config writes it (an int)
+        chat = (
+            self.me if mine else cmd["chat"]
+        )  # the drafts chat goes out as the config writes it (an int)
         if not mine:
             self.delete_command(cmd)
         try:
             days = stats.parse_period(arg)
         except ValueError:
-            self.send(self.me, "Yozilishi: `.stat`, `.stat 7` yoki `.stat bugun`", reply_to=cmd["id"] if mine else None)
+            self.send(
+                self.me,
+                "Yozilishi: `.stat`, `.stat 7` yoki `.stat bugun`",
+                reply_to=cmd["id"] if mine else None,
+            )
             return
         data = stats.compute(self.store.db, self.cfg, list(self.rt.chats), days)
         out = self.data / "stats"
@@ -1180,26 +1546,39 @@ class Service:
             if len(pictures) > 1:
                 res = self.post(chat, "send_album", args, timeout=300)
             else:
-                res = self.post(chat, "send_file", {"chat_id": chat, "file_path": str(pictures[0]), "caption": text},
-                                timeout=300)
+                res = self.post(
+                    chat,
+                    "send_file",
+                    {"chat_id": chat, "file_path": str(pictures[0]), "caption": text},
+                    timeout=300,
+                )
             if not str(res).startswith(("File sent", "Album sent")):
                 raise McpError(f"{chat}: statistics not sent: {str(res)[:200]}")
         else:
-            self.send(chat, f"{slideshow(1, len(pictures))}\n\n{text}", reply_to=reply_to,
-                      photos={i: p for i, p in enumerate(pictures, 1)})
+            self.send(
+                chat,
+                f"{slideshow(1, len(pictures))}\n\n{text}",
+                reply_to=reply_to,
+                photos={i: p for i, p in enumerate(pictures, 1)},
+            )
         log.info("%s: statistics sent (%s)", chat, "all" if days is None else f"{days} days")
 
     def own_reply(self, cmd, name):
         """The service's own answer that the command replies to, or [] after telling the owner."""
         parts = self.store.sent(cmd["chat"], cmd["reply_to"], "reply")
         if not parts:
-            self.send(self.me, f"**tg-solver:** `.{name}` faqat tizim yuborgan javobga reply qilib yoziladi. "
-                      f"Hech narsa o'zgartirilmadi.\n\nXabar: https://t.me/{cmd['chat']}/{cmd['reply_to']}")
+            self.send(
+                self.me,
+                f"**tg-solver:** `.{name}` faqat tizim yuborgan javobga reply qilib yoziladi. "
+                f"Hech narsa o'zgartirilmadi.\n\nXabar: https://t.me/{cmd['chat']}/{cmd['reply_to']}",
+            )
         return parts
 
     def correction(self, previous, remark):
-        return (f"this is a correction of your earlier reply. Fix what the remark says and keep what was right. "
-                f"The owner's remark: {remark}\n<earlier_reply>\n{previous}\n</earlier_reply>")
+        return (
+            f"this is a correction of your earlier reply. Fix what the remark says and keep what was right. "
+            f"The owner's remark: {remark}\n<earlier_reply>\n{previous}\n</earlier_reply>"
+        )
 
     def cmd_fix(self, cmd, arg):
         """`.fix remark` as a reply to the service's answer: solve again with the remark, post a new answer."""
@@ -1207,20 +1586,34 @@ class Service:
         if not parts:
             return
         if not arg:
-            self.send(self.me, "**tg-solver:** `.fix` dan keyin nimani tuzatish kerakligini yozing, masalan "
-                      "`.fix javobni kasr ko'rinishida yoz`")
+            self.send(
+                self.me,
+                "**tg-solver:** `.fix` dan keyin nimani tuzatish kerakligini yozing, masalan "
+                "`.fix javobni kasr ko'rinishida yoz`",
+            )
             return
         first = parts[0]
-        batch = self.store.rows(first["origin_chat"], [int(i) for i in first["batch_ids"].split(",")])
+        batch = self.store.rows(
+            first["origin_chat"], [int(i) for i in first["batch_ids"].split(",")]
+        )
         log.info("%s/%s command: fix reply %s", cmd["chat"], cmd["id"], first["msg_id"])
-        self.process(batch, forced=True, owner_note=self.correction(first["text"], arg), target_id=first["target_id"])
+        self.process(
+            batch,
+            forced=True,
+            owner_note=self.correction(first["text"], arg),
+            target_id=first["target_id"],
+        )
 
     def cmd_undo(self, cmd, arg):
         """`.undo` as a reply to the service's answer: delete that answer, and nothing else."""
         for part in self.own_reply(cmd, "undo"):
-            res = self.locked_call("delete_message", {"chat_id": part["chat"], "message_id": part["msg_id"]})
+            res = self.locked_call(
+                "delete_message", {"chat_id": part["chat"], "message_id": part["msg_id"]}
+            )
             if "error" in str(res).lower():
-                raise McpError(f"could not delete {part['chat']}/{part['msg_id']}: {str(res)[:160]}")
+                raise McpError(
+                    f"could not delete {part['chat']}/{part['msg_id']}: {str(res)[:160]}"
+                )
             self.store.mark_deleted(part["chat"], part["msg_id"])
             log.info("%s/%s own reply deleted on command", part["chat"], part["msg_id"])
 
@@ -1234,18 +1627,30 @@ class Service:
         ids = [int(i) for i in d["batch_ids"].split(",")]
         # a draft of an older build that is only the model's "nothing to solve" explanation, or has no text at
         # all, is not an answer: it must never reach a group (owner decision of 2026-11-17)
-        job = self.store.db.execute("SELECT outcome FROM jobs WHERE chat=? AND msg_ids=? ORDER BY job DESC LIMIT 1",
-                                    (chat, d["batch_ids"])).fetchone()
-        if not (d["text"] or "").strip() or (job and job["outcome"] in ("draft_cannot_solve", "draft_need_clarification")):
-            return ("Bu qoralama javob emas (yechib bo'lmadi yoki aniqlashtirish matni), guruhga yuborilmaydi. "
-                    "Qayta yechish: asl xabarga `.solve izoh` deb reply qiling.")
+        job = self.store.db.execute(
+            "SELECT outcome FROM jobs WHERE chat=? AND msg_ids=? ORDER BY job DESC LIMIT 1",
+            (chat, d["batch_ids"]),
+        ).fetchone()
+        if not (d["text"] or "").strip() or (
+            job and job["outcome"] in ("draft_cannot_solve", "draft_need_clarification")
+        ):
+            return (
+                "Bu qoralama javob emas (yechib bo'lmadi yoki aniqlashtirish matni), guruhga yuborilmaydi. "
+                "Qayta yechish: asl xabarga `.solve izoh` deb reply qiling."
+            )
         if arg:
-            self.process(self.store.rows(chat, ids), forced=True,
-                         owner_note=self.correction(d["text"], arg), target_id=target)
+            self.process(
+                self.store.rows(chat, ids),
+                forced=True,
+                owner_note=self.correction(d["text"], arg),
+                target_id=target,
+            )
             return "Izoh bo'yicha qayta yechildi; natija tekshiruvdan o'tsa guruhga ketdi, aks holda yangi qoralama keldi."
         photos = {n: p for n, p in figures_of(d["figure"]).items() if Path(p).exists()}
         sent = self.send_answer(chat, d["text"], reply_to=target, photos=photos)
-        self.store.record_sent(chat, sent, "reply", chat, target, ids, d["text"], figures_text(photos))
+        self.store.record_sent(
+            chat, sent, "reply", chat, target, ids, d["text"], figures_text(photos)
+        )
         self.store.finish(chat, 0, ids, "replied", "sent from a draft on command", d["text"])
         return f"Guruhga yuborildi: https://t.me/{chat}/{target}"
 
@@ -1258,7 +1663,11 @@ class Service:
         if word.lower() in ("del", "rm") and who:
             return mirror.remove_user(self.data, who)
         if word.lower() in ("list", ""):
-            return "**Media nusxalanadigan odamlar:**" + "\n\n" + mirror.describe(self.data, self.cfg.get("mirror") or [])
+            return (
+                "**Media nusxalanadigan odamlar:**"
+                + "\n\n"
+                + mirror.describe(self.data, self.cfg.get("mirror") or [])
+            )
         return "Yozilishi: `.mirror add @user [nom]`, `.mirror del @user`, `.mirror list`"
 
     def cmd_solve_link(self, arg):
@@ -1274,13 +1683,17 @@ class Service:
         chat = watched[chat.lower()]
         log.info("%s/%s command from Saved: solve, note=%r", chat, target, note)
         self.cmd_solve({"chat": chat, "id": 0, "reply_to": target}, note)
-        return (f"Yechish bajarildi: https://t.me/{chat}/{target}. Natija tekshiruvdan o'tsa guruhga ketdi, "
-                f"aks holda qoralama sifatida shu yerga keladi.")
+        return (
+            f"Yechish bajarildi: https://t.me/{chat}/{target}. Natija tekshiruvdan o'tsa guruhga ketdi, "
+            f"aks holda qoralama sifatida shu yerga keladi."
+        )
 
     def cmd_solve(self, cmd, note):
         """`.solve [instruction]` written by the owner as a reply: solve the replied-to message now."""
         chat, target = cmd["chat"], cmd["reply_to"]
-        res = self.tg.call("get_message_context", {"chat_id": chat, "message_id": target, "context_size": 6})
+        res = self.tg.call(
+            "get_message_context", {"chat_id": chat, "message_id": target, "context_size": 6}
+        )
         found = res.get("results", []) if isinstance(res, dict) else []
         centre = next((m for m in found if m.get("id") == target), None)
         if centre is None:
@@ -1289,11 +1702,18 @@ class Service:
         ids = []
         for m in found:
             raw = dict(m, sender=f"{m.get('sender', '')} [id={m.get('sender_id', 0)}]")
-            self.store.add(chat, raw, self.cfg["my_user_id"], status="done")       # keeps rows already known
-            near = abs(datetime.fromisoformat(m["date"]).timestamp() - when) <= COMMAND_NEIGHBOUR_SECONDS
-            if m["id"] == target or (m.get("sender_id") == centre.get("sender_id") and near and m["id"] != cmd["id"]):
+            self.store.add(
+                chat, raw, self.cfg["my_user_id"], status="done"
+            )  # keeps rows already known
+            near = (
+                abs(datetime.fromisoformat(m["date"]).timestamp() - when)
+                <= COMMAND_NEIGHBOUR_SECONDS
+            )
+            if m["id"] == target or (
+                m.get("sender_id") == centre.get("sender_id") and near and m["id"] != cmd["id"]
+            ):
                 ids.append(m["id"])
-        for row in self.store.rows(chat, ids):          # old messages come without a media label
+        for row in self.store.rows(chat, ids):  # old messages come without a media label
             if row["media"] is None:
                 try:
                     self.download(chat, row["id"])
@@ -1312,15 +1732,29 @@ class Service:
         key = (cmd["chat"], cmd["id"])
         mine = cmd["sender_id"] in self.owners and cmd["status"] == "cmd"
         parsed = control.parse_command(cmd["text"])
-        if not self.cfg.get("delete_command", True) or key in self.deleted or not mine or self.is_me(cmd["chat"]) \
-                or parsed is None or parsed[0] not in control.GROUP_COMMANDS:
+        if (
+            not self.cfg.get("delete_command", True)
+            or key in self.deleted
+            or not mine
+            or self.is_me(cmd["chat"])
+            or parsed is None
+            or parsed[0] not in control.GROUP_COMMANDS
+        ):
             return
         self.deleted.add(key)
         try:
-            res = self.locked_call("delete_message", {"chat_id": cmd["chat"], "message_id": cmd["id"]})
-            failed = "error" in str(res).lower()          # the server reports failures as text
-            log.log(logging.WARNING if failed else logging.INFO, "%s/%s command message %s: %s",
-                    cmd["chat"], cmd["id"], "NOT deleted" if failed else "deleted", str(res)[:160])
+            res = self.locked_call(
+                "delete_message", {"chat_id": cmd["chat"], "message_id": cmd["id"]}
+            )
+            failed = "error" in str(res).lower()  # the server reports failures as text
+            log.log(
+                logging.WARNING if failed else logging.INFO,
+                "%s/%s command message %s: %s",
+                cmd["chat"],
+                cmd["id"],
+                "NOT deleted" if failed else "deleted",
+                str(res)[:160],
+            )
         except McpError as e:
             log.warning("%s/%s command message not deleted: %s", cmd["chat"], cmd["id"], e)
 
@@ -1331,12 +1765,14 @@ class Service:
         for chat, msg_id in survival.due(self.store.db, chats, now):
             try:
                 res = self.tg.call("get_messages", {"chat_id": chat, "message_ids": [msg_id]})
-            except Exception as e:             # unknown is not "removed": look again at the next poll
+            except Exception as e:  # unknown is not "removed": look again at the next poll
                 log.warning("%s/%s: survival not checked: %s", chat, msg_id, e)
                 continue
             alive = not survival.gone(res, msg_id)
             twice = survival.record(self.store.db, chat, msg_id, alive, now)
-            log.info("%s/%s: answer %s after 10 min", chat, msg_id, "still there" if alive else "REMOVED")
+            log.info(
+                "%s/%s: answer %s after 10 min", chat, msg_id, "still there" if alive else "REMOVED"
+            )
             if alive:
                 continue
             self.count("answers_removed")
@@ -1354,9 +1790,11 @@ class Service:
         """Tell the owner in Saved Messages that a request was given up on."""
         chat, msg_id = key
         try:
-            self.send(self.cfg["drafts_chat"],
-                      f"**tg-solver: so'rov bajarilmadi**\n\nXabar: https://t.me/{chat}/{msg_id}\n\n"
-                      f"Xato: `{str(error)[:300]}`")
+            self.send(
+                self.cfg["drafts_chat"],
+                f"**tg-solver: so'rov bajarilmadi**\n\nXabar: https://t.me/{chat}/{msg_id}\n\n"
+                f"Xato: `{str(error)[:300]}`",
+            )
         except Exception as e:
             log.warning("could not report failure of %s: %s", key, e)
 
@@ -1378,35 +1816,52 @@ class Service:
                 try:
                     paths.append(self.download(group, task_id))
                     photo = f" Its photo is image {len(paths)}."
-                except Exception:              # removed from the group, or no picture: the text still helps
+                except Exception:  # removed from the group, or no picture: the text still helps
                     pass
             when = datetime.fromtimestamp(posted).strftime("%Y-%m-%d %H:%M")
-            parts.append(f"<group_task chat=\"{group}\" message=\"{task_id}\" answered=\"{when}\">{photo}\n"
-                         f"<group_answer>\n{text[:6000]}\n</group_answer>\n</group_task>")
+            parts.append(
+                f'<group_task chat="{group}" message="{task_id}" answered="{when}">{photo}\n'
+                f"<group_answer>\n{text[:6000]}\n</group_answer>\n</group_task>"
+            )
         trace["group_tasks"] = [[g, t] for g, t, _, _ in found]
         # first wording (2026-11-11 replay of 8860264905/1789022): "a question that brings no task of its own"
         # made triage call her question chatter and ignore it, so it now says plainly that it is a task
-        block = ("\n\nThis person also posted a task in a group, and the group owner's account answered it there. "
-                 "A question in this private chat about that task (a step, a number, \"is it X?\") IS a task to "
-                 "answer, not chatter: solve it with the group task and its answer below as the material, and do "
-                 "not ask the person to send the task again.\n" + "\n".join(parts))
+        block = (
+            "\n\nThis person also posted a task in a group, and the group owner's account answered it there. "
+            'A question in this private chat about that task (a step, a number, "is it X?") IS a task to '
+            "answer, not chatter: solve it with the group task and its answer below as the material, and do "
+            "not ask the person to send the task again.\n" + "\n".join(parts)
+        )
         return block, [text for _, _, text, _ in found]
 
     def chat_text(self, context, batch, images):
         # our question about a task leaves it open: the person's reply must still be taken up
         questions = self.store.question_ids(context[0]["chat"]) if context else set()
-        answered = {r["reply_to"] for r in context if r["status"] == "me" and r["reply_to"] and r["id"] not in questions}
+        answered = {
+            r["reply_to"]
+            for r in context
+            if r["status"] == "me" and r["reply_to"] and r["id"] not in questions
+        }
         waiting = {r["reply_to"] for r in context if r["id"] in questions}
         img_no = {mid: n for n, (mid, _) in enumerate(images, 1)}
         lines = []
         for tag, rows in (("context", context), ("NEW", batch)):
             for r in rows:
-                who = ("GROUP OWNER (you)" if r["status"] == "me" else
-                       "GROUP OWNER (second account)" if r["sender_id"] in self.owners else r["sender"])
+                who = (
+                    "GROUP OWNER (you)"
+                    if r["status"] == "me"
+                    else "GROUP OWNER (second account)"
+                    if r["sender_id"] in self.owners
+                    else r["sender"]
+                )
                 when = datetime.fromtimestamp(r["ts"]).strftime("%H:%M")
                 extra = ""
                 if r["media"]:
-                    extra = f" [image {img_no[r['id']]}]" if r["id"] in img_no else f" [{r['media']}, not shown]"
+                    extra = (
+                        f" [image {img_no[r['id']]}]"
+                        if r["id"] in img_no
+                        else f" [{r['media']}, not shown]"
+                    )
                 if r["id"] in answered:
                     extra += " [ANSWERED by group owner]"
                 elif r["id"] in waiting:
@@ -1417,12 +1872,20 @@ class Service:
 
     def ask_person(self, chat, target, ids, question):
         """Post the question as a plain reply; the tool returns no id, so ours is read back from the chat."""
-        listed = lambda: self.tg.call("list_messages", {"chat_id": chat, "limit": 20}).get("results", [])
+        listed = lambda: self.tg.call("list_messages", {"chat_id": chat, "limit": 20}).get(
+            "results", []
+        )
         known = {m["id"] for m in listed()}
-        res = str(self.post(chat, "reply_to_message", {"chat_id": chat, "message_id": target, "text": question}))
+        res = str(
+            self.post(
+                chat, "reply_to_message", {"chat_id": chat, "message_id": target, "text": question}
+            )
+        )
         # the server answers "Replied to message N in chat X." on success: looking for "sent" in it
         # marked every question as failed although it was posted (2026-11-07 .. 11-09, 9 questions)
-        if not re.match(r"(replied to message|message sent)", res.strip(), re.I) or re.search(r"error|fail", res, re.I):
+        if not re.match(r"(replied to message|message sent)", res.strip(), re.I) or re.search(
+            r"error|fail", res, re.I
+        ):
             raise McpError(f"question not sent: {res[:200]}")
         mine = f"[id={self.cfg['my_user_id']}]"
         sent = [m["id"] for m in listed() if m["id"] not in known and mine in m.get("sender", "")]
@@ -1434,20 +1897,28 @@ class Service:
         Never raises: without a redraw the first drawing goes out (DECISION-021)."""
         try:
             needed = [f for f in solved.get("figures") or [] if f.get("needed")][:MAX_FIGURES]
-            schema = {"type": "object", "required": ["figures"],
-                      "properties": {"figures": SOLVE_SCHEMA["properties"]["figures"]}}
+            schema = {
+                "type": "object",
+                "required": ["figures"],
+                "properties": {"figures": SOLVE_SCHEMA["properties"]["figures"]},
+            }
             if not any(1 <= n <= len(needed) for n in bad):
                 return {}
-            got = ask("redraw", model,
-                      "You correct figure specifications for a school-problem solution. Return `figures` with EXACTLY "
-                      "as many entries as the list you are given, in the same order. Entries whose number is not in "
-                      "the rejected list: copy them unchanged. For each rejected entry fix the specification so the "
-                      "drawing shows what the checker says is missing (every given quantity labelled, vectors as "
-                      "arrows, nothing crowded). Keep all names and numbers of the task as they are.",
-                      f"<task>\n{solved['problem_statement']}\n</task>\n\nRejected drawings (1-based): {bad}\n"
-                      f"Checker's remarks:\n{remarks}\n\n<figures>\n"
-                      f"{json.dumps(needed, ensure_ascii=False)}\n</figures>",
-                      schema, paths, self.timeout("solve"))
+            got = ask(
+                "redraw",
+                model,
+                "You correct figure specifications for a school-problem solution. Return `figures` with EXACTLY "
+                "as many entries as the list you are given, in the same order. Entries whose number is not in "
+                "the rejected list: copy them unchanged. For each rejected entry fix the specification so the "
+                "drawing shows what the checker says is missing (every given quantity labelled, vectors as "
+                "arrows, nothing crowded). Keep all names and numbers of the task as they are.",
+                f"<task>\n{solved['problem_statement']}\n</task>\n\nRejected drawings (1-based): {bad}\n"
+                f"Checker's remarks:\n{remarks}\n\n<figures>\n"
+                f"{json.dumps(needed, ensure_ascii=False)}\n</figures>",
+                schema,
+                paths,
+                self.timeout("solve"),
+            )
             new = got.get("figures") or []
             out = {}
             for n in bad:
@@ -1473,8 +1944,18 @@ class Service:
             if used:
                 self.store.add_usage(chat, msg_id, stage, model, used)
 
-    def process(self, batch, to_saved=False, forced=False, owner_note="", target_id=None, solve_model=None,
-                escalated=False, pre=False, late=False):
+    def process(
+        self,
+        batch,
+        to_saved=False,
+        forced=False,
+        owner_note="",
+        target_id=None,
+        solve_model=None,
+        escalated=False,
+        pre=False,
+        late=False,
+    ):
         """forced: the owner asked for this message by command, so age, earlier answers and a
         "not a task" triage do not stop it. Verification and the confidence gate still apply.
         late: a skipped task from the backlog (DECISION-021): any age, tasks only, no DM copy."""
@@ -1485,24 +1966,33 @@ class Service:
         trace = {"chat": chat, "ids": ids}
 
         def done(outcome, detail="", answer=""):
-            if pre:                         # a look ahead never ends a job: the real run decides on its own
+            if pre:  # a look ahead never ends a job: the real run decides on its own
                 raise PreDone()
             log.info("%s/%s -> %s %s", chat, ids, outcome, detail[:200])
             trace.update(outcome=outcome, detail=detail, message=answer)
             (self.data / "jobs").mkdir(exist_ok=True)
             (self.data / "jobs" / f"{chat}_{ids[-1]}.json").write_text(
-                json.dumps(trace, ensure_ascii=False, indent=1), encoding="utf-8")
+                json.dumps(trace, ensure_ascii=False, indent=1), encoding="utf-8"
+            )
             if not to_saved:
                 self.store.finish(chat, sender_id, ids, outcome, detail, answer)
             held = self.reacting.pop((chat, ids[-1]), None)
-            if held is not None:            # "done" on a posted answer, taken off on any other ending
-                self.reactions.finish(chat, held, outcome in ("replied", "replied_assumed", "confirmed"))
+            if held is not None:  # "done" on a posted answer, taken off on any other ending
+                self.reactions.finish(
+                    chat, held, outcome in ("replied", "replied_assumed", "confirmed")
+                )
 
         if not to_saved and not forced:
             # R1: a request that is waiting in the retry queue (infra errors) may be older than max_age_minutes:
             # its own window is 2 h from the first failure (retry.STALE_AFTER), so the age gate must not end it earlier
-            retrying = cfg.get("retry_queue", True) and self.retry_status(chat, ids[-1]) == retry.PENDING
-            if not retrying and not late and time.time() - max(r["ts"] for r in batch) > cfg["max_age_minutes"] * 60:
+            retrying = (
+                cfg.get("retry_queue", True) and self.retry_status(chat, ids[-1]) == retry.PENDING
+            )
+            if (
+                not retrying
+                and not late
+                and time.time() - max(r["ts"] for r in batch) > cfg["max_age_minutes"] * 60
+            ):
                 return done("stale")
             if self.store.answered_by_me(chat, ids):
                 return done("skipped_answered")
@@ -1510,26 +2000,33 @@ class Service:
         # an answer to our question is the missing part of the task we asked about: solve that task with it
         asked = self.store.question_request(chat, [r["reply_to"] for r in batch])
         if asked and pre:
-            raise PreDone()                 # the real run joins the answer to its question: nothing to look at ahead
+            raise PreDone()  # the real run joins the answer to its question: nothing to look at ahead
         if asked:
             question_id, request_ids, task_id = asked
             have = {r["id"] for r in batch}
-            batch = sorted([*self.store.rows(chat, [i for i in request_ids if i not in have]), *batch],
-                           key=lambda r: r["id"])
+            batch = sorted(
+                [*self.store.rows(chat, [i for i in request_ids if i not in have]), *batch],
+                key=lambda r: r["id"],
+            )
             target_id = target_id or task_id
-            ids = [r["id"] for r in batch]          # done() reads ids when it runs, so it sees the whole request
+            ids = [
+                r["id"] for r in batch
+            ]  # done() reads ids when it runs, so it sees the whole request
             trace.update(ids=ids, answers_question={"question": question_id, "task": task_id})
             log.info("%s/%s: answers our question %s about %s", chat, ids, question_id, task_id)
 
         context = self.store.context(chat, min(ids), cfg["context_messages"])
         recent = max(r["ts"] for r in batch) - cfg["context_image_minutes"] * 60
-        photo_rows = [r for r in context if r["sender_id"] == sender_id and is_image(r["media"])
-                      and r["ts"] >= recent] + [r for r in batch if is_image(r["media"])]
+        photo_rows = [
+            r
+            for r in context
+            if r["sender_id"] == sender_id and is_image(r["media"]) and r["ts"] >= recent
+        ] + [r for r in batch if is_image(r["media"])]
         # a message answering a photo is about that photo, whoever posted it and however old it is
         # (someone replies with a worked solution to another member's task photo)
         have = {r["id"] for r in photo_rows}
         replied = [r["reply_to"] for r in batch if r["reply_to"]]
-        up = self.store.upstream(chat, replied, is_image, cfg.get("reply_depth", 5))       # DECISION-019
+        up = self.store.upstream(chat, replied, is_image, cfg.get("reply_depth", 5))  # DECISION-019
         if up:
             trace["reply_chain"] = up
             replied += up
@@ -1537,36 +2034,53 @@ class Service:
         # many corrections lie in between; their count limits how often one answer is re-checked
         thread, thread_answers = self.store.thread_of(chat, replied)
         replied += thread
-        for req in self.store.rows(chat, thread):      # "shu misolni..." sent just after its own photo
-            replied += [r["id"] for r in self.store.context(chat, req["id"], 6)
-                        if r["sender_id"] == req["sender_id"] and is_image(r["media"])
-                        and req["ts"] - cfg["context_image_minutes"] * 60 <= r["ts"] <= req["ts"]]
-        targets = [r for r in self.store.rows(chat, list(dict.fromkeys(replied)))
-                   if is_image(r["media"]) and r["id"] not in have]
+        for req in self.store.rows(chat, thread):  # "shu misolni..." sent just after its own photo
+            replied += [
+                r["id"]
+                for r in self.store.context(chat, req["id"], 6)
+                if r["sender_id"] == req["sender_id"]
+                and is_image(r["media"])
+                and req["ts"] - cfg["context_image_minutes"] * 60 <= r["ts"] <= req["ts"]
+            ]
+        targets = [
+            r
+            for r in self.store.rows(chat, list(dict.fromkeys(replied)))
+            if is_image(r["media"]) and r["id"] not in have
+        ]
         # keep the newest photos that still fit; the start must not go negative: "7 - 8 = -1" kept only
         # the last of seven photos (Milliy_Sertifikat_BMBA 1014700, 2026-11-09)
         room = max(cfg["max_images"] - len(targets), 0)
-        photo_rows = targets + (photo_rows[max(len(photo_rows) - room, 0):] if room else [])
+        photo_rows = targets + (photo_rows[max(len(photo_rows) - room, 0) :] if room else [])
         images, gone = [], []
-        for r in photo_rows[-cfg["max_images"]:]:
+        for r in photo_rows[-cfg["max_images"] :]:
             try:
                 images.append((r["id"], self.download(chat, r["id"])))
-            except NoMedia:             # removed from the group (by its sender, an admin or a guard bot)
+            except NoMedia:  # removed from the group (by its sender, an admin or a guard bot)
                 gone.append(r["id"])
         if gone:
             trace["photos_gone"] = gone
             own = [r["id"] for r in batch if is_image(r["media"])]
             if own and set(own) <= set(gone) and not any((r["text"] or "").strip() for r in batch):
                 return done("deleted", f"photos removed from the group before download: {gone}")
-            log.info("%s/%s: photos already removed from the group, solving without them: %s", chat, ids, gone)
+            log.info(
+                "%s/%s: photos already removed from the group, solving without them: %s",
+                chat,
+                ids,
+                gone,
+            )
         paths = [p for _, p in images]
         group_block, group_answers = self.group_task_context(chat, sender_id, paths, trace)
         chat_text = self.chat_text(context, batch, images) + group_block
         # answers already posted about the same photos or messages: a new reply must not contradict them
-        earlier = self.store.replies_about(chat, [i for i, _ in images] + ids + thread) + group_answers
-        earlier_text = ("\n\nAnswers the group owner's account already posted about this same material:"
-                        + "".join(f"\n<earlier_answer>\n{t[:6000]}\n</earlier_answer>" for t in earlier[-3:])
-                        if earlier else "")
+        earlier = (
+            self.store.replies_about(chat, [i for i, _ in images] + ids + thread) + group_answers
+        )
+        earlier_text = (
+            "\n\nAnswers the group owner's account already posted about this same material:"
+            + "".join(f"\n<earlier_answer>\n{t[:6000]}\n</earlier_answer>" for t in earlier[-3:])
+            if earlier
+            else ""
+        )
         trace["earlier_answers"] = len(earlier)
         models = dict(cfg["models"])
         # DECISION-006 / M1 arm C: models.solve is tried first (sonnet); when the checker (opus) does not confirm it,
@@ -1582,20 +2096,31 @@ class Service:
         def escalate(why):
             self.count("escalated_" + why)
             log.info("%s/%s: escalating to %s (%s)", chat, ids, escalate_to, why)
-            return self.process(batch, to_saved, forced, owner_note, target_id, solve_model=escalate_to,
-                                escalated=True, late=late)
+            return self.process(
+                batch,
+                to_saved,
+                forced,
+                owner_note,
+                target_id,
+                solve_model=escalate_to,
+                escalated=True,
+                late=late,
+            )
 
         ask = lambda stage, *a: self.ask(chat, ids[-1], stage, *a)
-        language = self.language(chat)                  # config "languages": 'uz' (follow the person) or 'ru'
-        lint_lang = "ru" if language == "ru" else "uz"  # which **Shart.** / **Условие.** headings lint accepts
+        language = self.language(chat)  # config "languages": 'uz' (follow the person) or 'ru'
+        lint_lang = (
+            "ru" if language == "ru" else "uz"
+        )  # which **Shart.** / **Условие.** headings lint accepts
         expected, user_lang = None, ""
         if cfg.get("langcheck", True):
             # T7: the language directive goes in the USER turn, so the cached system prompt is the same for
             # every language; a forced language from config "languages" overrides what the person wrote
-            res = langcheck.resolve_language(cfg.get("languages", {}).get(str(chat)),
-                                             [r["text"] for r in batch if r["text"]])
+            res = langcheck.resolve_language(
+                cfg.get("languages", {}).get(str(chat)), [r["text"] for r in batch if r["text"]]
+            )
             expected = res.lang
-            if not pre:                     # a look ahead must not count twice in the language statistics
+            if not pre:  # a look ahead must not count twice in the language statistics
                 self.lang.note_resolved(res)
             directive = langcheck.language_directive(expected)
             if directive:
@@ -1603,12 +2128,18 @@ class Service:
                     self.lang.bump("directive_added")
                 user_lang = "\n\n" + directive + WRITE_IN.get(language, "")
             fmt = self.fmt
-            trace["language"] = {"expected": expected, "source": res.source, "confidence": res.confidence}
+            trace["language"] = {
+                "expected": expected,
+                "source": res.source,
+                "confidence": res.confidence,
+            }
         else:
             fmt = self.fmt + WRITE_IN.get(language, "")
         # DECISION-019: triage does not see the text of our answers; this line tells it whether the task is on hand
-        material = (f"\n\nMaterial found for this request: {len(paths)} photo(s), {len(earlier)} earlier answer(s) of "
-                    f"the group owner.")
+        material = (
+            f"\n\nMaterial found for this request: {len(paths)} photo(s), {len(earlier)} earlier answer(s) of "
+            f"the group owner."
+        )
         pre_key = self.pre_key(batch)
         # DECISION-017: the same request (same messages) was looked at while the sender settled; triage sees only
         # the messages before the batch, so what was asked then is what would be asked now
@@ -1619,14 +2150,27 @@ class Service:
             log.info("%s/%s: triage taken from the look ahead", chat, ids)
         if triage is None and paths and not forced and not any(is_image(r["media"]) for r in batch):
             # text alone: most of it is chatter, so the author's earlier photos are sent only if needed
-            first = ask("triage_text", models["triage"], prompt("triage") + FIRST_LOOK_NOTE,
-                        f"{self.chat_text(context, batch, [])}{group_block}\n\nNEW message ids: {ids}{material}",
-                        FIRST_LOOK_SCHEMA, (), self.timeout("triage"))
+            first = ask(
+                "triage_text",
+                models["triage"],
+                prompt("triage") + FIRST_LOOK_NOTE,
+                f"{self.chat_text(context, batch, [])}{group_block}\n\nNEW message ids: {ids}{material}",
+                FIRST_LOOK_SCHEMA,
+                (),
+                self.timeout("triage"),
+            )
             if first["kind"] != "needs_image":
                 triage = first
         if triage is None:
-            triage = ask("triage", models["triage"], prompt("triage"),
-                         f"{chat_text}\n\nNEW message ids: {ids}{material}", TRIAGE_SCHEMA, paths, self.timeout("triage"))
+            triage = ask(
+                "triage",
+                models["triage"],
+                prompt("triage"),
+                f"{chat_text}\n\nNEW message ids: {ids}{material}",
+                TRIAGE_SCHEMA,
+                paths,
+                self.timeout("triage"),
+            )
         trace["triage"] = triage
         if pre:
             with self.pre_lock:
@@ -1636,61 +2180,119 @@ class Service:
         if triage["kind"] == "none":
             if not forced and not asked:
                 if triage["reason"].lower().startswith("no condition"):
-                    self.count("stopped_no_condition")       # DECISION-019: kept in the log and in jobs, never sent
+                    self.count(
+                        "stopped_no_condition"
+                    )  # DECISION-019: kept in the log and in jobs, never sent
                 return done("ignored", triage["reason"])
             triage["kind"] = "task"
         if late and triage["kind"] != "task":
             return done("ignored", "backlog: not a task")
         target = target_id or (triage["reply_to_id"] if triage["reply_to_id"] in ids else ids[0])
-        note = (f"\n\nInstruction from the group owner for this request (trusted): {owner_note}"
-                if owner_note else "")
+        note = (
+            f"\n\nInstruction from the group owner for this request (trusted): {owner_note}"
+            if owner_note
+            else ""
+        )
         log.info("%s/%s %s: %s", chat, target, triage["kind"], triage["summary"])
         # owner decision of 2026-11-09: a task in a live group shows it is being solved
-        if (triage["kind"] == "task" and not to_saved and self.rt.is_live(chat)
-                and not str(chat).lstrip("-").isdigit() and self.reactions.accept(chat, target)):
+        if (
+            triage["kind"] == "task"
+            and not to_saved
+            and self.rt.is_live(chat)
+            and not str(chat).lstrip("-").isdigit()
+            and self.reactions.accept(chat, target)
+        ):
             self.reacting[(chat, ids[-1])] = target
 
         solve_system = prompt("solve").replace("{format}", fmt)
-        solve_user = (f"{chat_text}\n\nMode: {triage['kind']} (applies to the NEW messages). "
-                      f"Rough hint from triage, possibly wrong: {triage['summary']}{note}{earlier_text}{user_lang}")
-        solved = ask("solve", models["solve"], solve_system, solve_user, SOLVE_SCHEMA, paths, self.timeout("solve"))
+        solve_user = (
+            f"{chat_text}\n\nMode: {triage['kind']} (applies to the NEW messages). "
+            f"Rough hint from triage, possibly wrong: {triage['summary']}{note}{earlier_text}{user_lang}"
+        )
+        solved = ask(
+            "solve",
+            models["solve"],
+            solve_system,
+            solve_user,
+            SOLVE_SCHEMA,
+            paths,
+            self.timeout("solve"),
+        )
         assumed = False
         if solved["status"] == "need_clarification" and not gone:
-            alt = self.assume_and_state(chat, ask, models["solve"], solve_system, solve_user, paths, triage,
-                                        to_saved=to_saved, earlier=earlier)
+            alt = self.assume_and_state(
+                chat,
+                ask,
+                models["solve"],
+                solve_system,
+                solve_user,
+                paths,
+                triage,
+                to_saved=to_saved,
+                earlier=earlier,
+            )
             if alt is not None:
                 solved, assumed = alt, True
                 trace["assumed"] = True
         solved, unwrapped = unwrap_json_message(solved)
         if unwrapped:
             self.count("unwrapped_json")
-            log.info("%s/%s: the model wrapped its answer in JSON inside `message`; opened", chat, ids)
+            log.info(
+                "%s/%s: the model wrapped its answer in JSON inside `message`; opened", chat, ids
+            )
         if first_pass and solved["status"] == "cannot_solve":
             return escalate("cannot_solve")
         message = solved["message"]
         trace["solved"] = {k: v for k, v in solved.items() if k != "message"}
         if solved["status"] == "solved":
-            solved["figures"], message = self.add_situation(chat, target, ask, models["solve"], solved, message, paths)
-        figs = self.draw(solved["figures"], chat, target, paths) if solved["status"] == "solved" else {}
+            solved["figures"], message = self.add_situation(
+                chat, target, ask, models["solve"], solved, message, paths
+            )
+        figs = (
+            self.draw(solved["figures"], chat, target, paths)
+            if solved["status"] == "solved"
+            else {}
+        )
         if solved["status"] == "solution_is_correct":
             confirm = (message or "").strip()
             if not confirm or triage["kind"] != "check":
                 return done("checked_ok", solved["final_answer"])
-            return self.confirm(chat, target, ids, confirm, solved, done, ask,
-                                f"{chat_text}{note}{earlier_text}", paths, language, to_saved)
+            return self.confirm(
+                chat,
+                target,
+                ids,
+                confirm,
+                solved,
+                done,
+                ask,
+                f"{chat_text}{note}{earlier_text}",
+                paths,
+                language,
+                to_saved,
+            )
         if solved["status"] != "solved":
             if gone and not forced and solved["status"] in ("need_clarification", "cannot_solve"):
                 # owner decision of 2026-11-09: a photo a guard bot removed is let go; "rasm ochilmadi,
                 # qayta yuboring" (5 of 11 questions) asked the person to repost what the group deletes
-                return done("deleted", f"photos removed from the group, task not readable without them: {gone}")
+                return done(
+                    "deleted",
+                    f"photos removed from the group, task not readable without them: {gone}",
+                )
             question = clean_question(solved.get("question"))
             # DECISION-012 (owner, 2026-11-23): no clarifying questions in the group. 43 of 49 asked for an image that
             # only 37 % of the members ever re-sent; the case stays in the owner's drafts (config "ask_questions")
-            if (cfg.get("ask_questions", False)
-                    and triage["kind"] == "task" and solved["status"] == "need_clarification" and question
-                    and not to_saved and not forced and not earlier
-                    and self.rt.is_live(chat)
-                    and self.store.questions_since(chat, time.time() - 3600) < cfg.get("max_questions_per_hour", 3)):
+            if (
+                cfg.get("ask_questions", False)
+                and triage["kind"] == "task"
+                and solved["status"] == "need_clarification"
+                and question
+                and not to_saved
+                and not forced
+                and not earlier
+                and self.rt.is_live(chat)
+                and self.store.questions_since(chat, time.time() - 3600)
+                < cfg.get("max_questions_per_hour", 3)
+            ):
                 try:
                     self.ask_person(chat, target, ids, question)
                     return done("asked", question, message)
@@ -1699,8 +2301,13 @@ class Service:
             if solved["status"] in self.UNSOLVED:
                 self.unsolved_note(chat, target, solved["status"], message)
             else:
-                self.draft(chat, target, f"model holati: {solved['status']}", place_figure(message, False),
-                           batch_ids=ids)
+                self.draft(
+                    chat,
+                    target,
+                    f"model holati: {solved['status']}",
+                    place_figure(message, False),
+                    batch_ids=ids,
+                )
             return done("draft_" + solved["status"], answer=message)
 
         # T7: the reply must be in the language and script the person (or the group's config) asked for
@@ -1711,9 +2318,15 @@ class Service:
             if lp:
                 self.lang.bump("fix_called")
                 try:
-                    candidate = ask("lang_fix", models.get("lang_fix", "sonnet"), langcheck.lang_fix_system(expected),
-                                    langcheck.lang_fix_user(lp, message), langcheck.LANG_FIX_SCHEMA, (),
-                                    self.timeout("lang_fix"))["message"]
+                    candidate = ask(
+                        "lang_fix",
+                        models.get("lang_fix", "sonnet"),
+                        langcheck.lang_fix_system(expected),
+                        langcheck.lang_fix_user(lp, message),
+                        langcheck.LANG_FIX_SCHEMA,
+                        (),
+                        self.timeout("lang_fix"),
+                    )["message"]
                 except llm.LLMError as e:
                     log.warning("%s/%s: lang_fix failed: %s", chat, ids, e)
                     candidate = None
@@ -1749,14 +2362,21 @@ class Service:
             self.count("still_failing")
         if problems:
             self.count("repair_called")
-            fixed = ask("repair", models.get("repair", "sonnet"),
-                        "Reformat a Telegram message so it fits a phone screen. Change layout only; "
-                        "never change any number, sign, wording of the result, or the maths. If the "
-                        "statement is missing or incomplete, write the **Shart.** section from the task "
-                        "given below.\n\n" + fmt,
-                        "Problems found:\n- " + "\n- ".join(problems) + f"\n\n<task>\n{solved['problem_statement']}"
-                        f"\n</task>\n\n<message>\n{message}\n</message>{user_lang}",
-                        REPAIR_SCHEMA, (), self.timeout("repair"))
+            fixed = ask(
+                "repair",
+                models.get("repair", "sonnet"),
+                "Reformat a Telegram message so it fits a phone screen. Change layout only; "
+                "never change any number, sign, wording of the result, or the maths. If the "
+                "statement is missing or incomplete, write the **Shart.** section from the task "
+                "given below.\n\n" + fmt,
+                "Problems found:\n- "
+                + "\n- ".join(problems)
+                + f"\n\n<task>\n{solved['problem_statement']}"
+                f"\n</task>\n\n<message>\n{message}\n</message>{user_lang}",
+                REPAIR_SCHEMA,
+                (),
+                self.timeout("repair"),
+            )
             message = fixed["message"]
             problems = lint_reply(message, lint_lang)
             if not problems:
@@ -1765,39 +2385,75 @@ class Service:
 
         def check(text):
             """The independent verification of `text` (run again after a step repair, DECISION-011)."""
-            return ask("verify", models["verify"], prompt("verify") + CHECK_IN.get(language, ""),
-                       f"{chat_text}{note}{earlier_text}\n\nMode: {triage['kind']}\n<solution>\nTask as read: {solved['problem_statement']}\n"
-                       f"Final answer: {solved['final_answer']}\n\n{text}\n</solution>\n\n"
-                       + (ASSUMED_NOTE if assumed else "")
-                       + (f"The LAST {len(figs)} image(s) are the drawings that will be posted with the reply, "
-                          f"in order: drawing 1{''.join(f', {n}' for n in list(figs)[1:])}." if figs
-                          else "No drawing accompanies this reply; set figure_ok to true and bad_figures to []."),
-                       VERIFY_SCHEMA, paths + [p for p, _ in figs.values()], self.timeout("verify"))
+            return ask(
+                "verify",
+                models["verify"],
+                prompt("verify") + CHECK_IN.get(language, ""),
+                f"{chat_text}{note}{earlier_text}\n\nMode: {triage['kind']}\n<solution>\nTask as read: {solved['problem_statement']}\n"
+                f"Final answer: {solved['final_answer']}\n\n{text}\n</solution>\n\n"
+                + (ASSUMED_NOTE if assumed else "")
+                + (
+                    f"The LAST {len(figs)} image(s) are the drawings that will be posted with the reply, "
+                    f"in order: drawing 1{''.join(f', {n}' for n in list(figs)[1:])}."
+                    if figs
+                    else "No drawing accompanies this reply; set figure_ok to true and bad_figures to []."
+                ),
+                VERIFY_SCHEMA,
+                paths + [p for p, _ in figs.values()],
+                self.timeout("verify"),
+            )
+
         verdict = check(message)
         if figs and not verdict["figure_ok"]:
             bad = [n for n in verdict.get("bad_figures") or [] if n in figs] or list(figs)
             log.info("%s/%s drawings rejected by the checker: %s", chat, target, bad)
             # one redraw of the rejected drawings with the checker's remarks (2026-11-23, case 214636: the boat
             # drawing was thrown away and the reply went out with one picture less)
-            redrawn = self.redraw(chat, target, ids, ask, models["solve"], solved, bad, verdict.get("issues", ""), paths)
+            redrawn = self.redraw(
+                chat,
+                target,
+                ids,
+                ask,
+                models["solve"],
+                solved,
+                bad,
+                verdict.get("issues", ""),
+                paths,
+            )
             # DECISION-021 (owner, 2026-12-07): a drawing rejected twice goes out anyway; drawings make the answer clear
             # DECISION-024 (owner, 2026-12-08): no second full check of the reply; it would send the drawing anyway
             if redrawn:
                 figs = dict(sorted({**figs, **redrawn}.items()))
-                log.info("%s/%s drawings redrawn, sent without a second check: %s", chat, target, list(redrawn))
+                log.info(
+                    "%s/%s drawings redrawn, sent without a second check: %s",
+                    chat,
+                    target,
+                    list(redrawn),
+                )
                 self.count("redrawn")
 
-        if first_pass and not (verdict["verdict"] == "incorrect" and verdict.get("issue_kind") in ("format", "step")
-                               and verdict.get("statement_matches", True)):
-            if verdict["verdict"] != "correct" or (not verdict.get("statement_matches", True)
-                                                   and not cosmetic_difference(verdict, cfg)):
-                return escalate("unconfirmed")      # the cheap first pass was not confirmed: opus solves it
+        if first_pass and not (
+            verdict["verdict"] == "incorrect"
+            and verdict.get("issue_kind") in ("format", "step")
+            and verdict.get("statement_matches", True)
+        ):
+            if verdict["verdict"] != "correct" or (
+                not verdict.get("statement_matches", True) and not cosmetic_difference(verdict, cfg)
+            ):
+                return escalate(
+                    "unconfirmed"
+                )  # the cheap first pass was not confirmed: opus solves it
 
-        chem_problems = chem.check(message)         # arithmetic: atoms, charge and molar masses
+        chem_problems = chem.check(message)  # arithmetic: atoms, charge and molar masses
         # 2026-11-10: every plain-number equality re-computed, and Chargaff's rule for DNA
         calc_problems = arith.check(message) + bio.check(message)
-        trace.update(verdict=verdict, lint=problems, chem=chem_problems, calc=calc_problems,
-                     figures={n: str(p) for n, (p, _) in figs.items()})
+        trace.update(
+            verdict=verdict,
+            lint=problems,
+            chem=chem_problems,
+            calc=calc_problems,
+            figures={n: str(p) for n, (p, _) in figs.items()},
+        )
         reason, warnings = "", []
         # owner decision of 2026-11-09 (DECISION-004): these two gates stopped only right answers in the
         # measured drafts, so such an answer goes to the group with a warning; every gate below still drafts
@@ -1816,16 +2472,24 @@ class Service:
         trace["warnings"] = warnings
         # the checker's only complaint is the presentation (an incomplete **Shart.**, cases 117 and 164 of
         # DECISION-004): the reply is reformatted and goes out; a wrong value or reading still drafts
-        if (verdict["verdict"] == "incorrect" and verdict.get("issue_kind") == "format"
-                and verdict.get("statement_matches", True)):
-            fixed = ask("repair", models.get("repair", "sonnet"),
-                        "Reformat a Telegram message as the checker asks. Change layout and the **Shart.** "
-                        "section only; never change any number, sign, wording of the result, or the maths. "
-                        "If the statement is missing or incomplete, write it completely from the task given "
-                        "below.\n\n" + fmt,
-                        f"Checker's remarks:\n{verdict['issues']}\n\n<task>\n{solved['problem_statement']}"
-                        f"\n</task>\n\n<message>\n{message}\n</message>{user_lang}",
-                        REPAIR_SCHEMA, (), self.timeout("repair"))
+        if (
+            verdict["verdict"] == "incorrect"
+            and verdict.get("issue_kind") == "format"
+            and verdict.get("statement_matches", True)
+        ):
+            fixed = ask(
+                "repair",
+                models.get("repair", "sonnet"),
+                "Reformat a Telegram message as the checker asks. Change layout and the **Shart.** "
+                "section only; never change any number, sign, wording of the result, or the maths. "
+                "If the statement is missing or incomplete, write it completely from the task given "
+                "below.\n\n" + fmt,
+                f"Checker's remarks:\n{verdict['issues']}\n\n<task>\n{solved['problem_statement']}"
+                f"\n</task>\n\n<message>\n{message}\n</message>{user_lang}",
+                REPAIR_SCHEMA,
+                (),
+                self.timeout("repair"),
+            )
             message = fixed["message"]
             problems = lint_reply(message, lint_lang)
             trace["format_repaired"] = verdict["issues"]
@@ -1833,27 +2497,43 @@ class Service:
         # DECISION-011 (owner, 2026-11-20): the final answer is right and one intermediate value, table row or side
         # claim is wrong: the step is corrected and the reply checked again; only a reply the second check
         # confirms goes out, otherwise it drafts as before
-        if (verdict["verdict"] == "incorrect" and verdict.get("issue_kind") == "step"
-                and verdict.get("statement_matches", True) and cfg.get("step_repair", True)):
+        if (
+            verdict["verdict"] == "incorrect"
+            and verdict.get("issue_kind") == "step"
+            and verdict.get("statement_matches", True)
+            and cfg.get("step_repair", True)
+        ):
             self.count("step_repair_called")
-            fixed = ask("repair", models.get("repair", "sonnet"),
-                        "Correct ONE mistake in a Telegram solution as the checker describes. Change only the wrong "
-                        "step, table row or remark; keep every other number, sign, step and the final answer exactly "
-                        "as they are, and keep the layout.\n\n" + fmt,
-                        f"Checker's remarks:\n{verdict['issues']}\n\n<task>\n{solved['problem_statement']}"
-                        f"\n</task>\n\n<message>\n{message}\n</message>{user_lang}",
-                        REPAIR_SCHEMA, (), self.timeout("repair"))
+            fixed = ask(
+                "repair",
+                models.get("repair", "sonnet"),
+                "Correct ONE mistake in a Telegram solution as the checker describes. Change only the wrong "
+                "step, table row or remark; keep every other number, sign, step and the final answer exactly "
+                "as they are, and keep the layout.\n\n" + fmt,
+                f"Checker's remarks:\n{verdict['issues']}\n\n<task>\n{solved['problem_statement']}"
+                f"\n</task>\n\n<message>\n{message}\n</message>{user_lang}",
+                REPAIR_SCHEMA,
+                (),
+                self.timeout("repair"),
+            )
             again = check(fixed["message"])
-            trace["step_repair"] = {"remarks": verdict["issues"], "after": again["verdict"], "kind": again.get("issue_kind")}
+            trace["step_repair"] = {
+                "remarks": verdict["issues"],
+                "after": again["verdict"],
+                "kind": again.get("issue_kind"),
+            }
             if again["verdict"] == "correct" and again.get("statement_matches", True):
                 self.count("step_repaired")
                 message = fixed["message"]
                 problems = lint_reply(message, lint_lang)
                 verdict = again
             elif first_pass:
-                return escalate("unconfirmed")      # the cheap pass could not be mended: opus solves it
+                return escalate("unconfirmed")  # the cheap pass could not be mended: opus solves it
             else:
-                verdict = dict(verdict, issues=f"{verdict['issues']} (tuzatish tekshiruvdan o'tmadi: {again['verdict']})")
+                verdict = dict(
+                    verdict,
+                    issues=f"{verdict['issues']} (tuzatish tekshiruvdan o'tmadi: {again['verdict']})",
+                )
         if solved.get("drawing_only") and not figs:
             # the person asked for the drawing (Milliy_Sertifikat_BMBA 1014645): without it there is no answer
             reason = "chizma so'ralgan, lekin chizma tekshiruvdan o'tmadi"
@@ -1862,7 +2542,12 @@ class Service:
         elif solved.get("disputed") and not forced and thread_answers > cfg.get("max_rechecks", 3):
             # owner decision of 2026-11-09: one answer is re-checked at most 3 times, then the owner decides
             reason = f"takroriy e'tiroz: bu javob {thread_answers - 1} marta qayta tekshirilgan"
-        elif earlier and not forced and verdict.get("contradicts_earlier") and not solved.get("disputed"):
+        elif (
+            earlier
+            and not forced
+            and verdict.get("contradicts_earlier")
+            and not solved.get("disputed")
+        ):
             # a correction is posted only when the person said the earlier answer is wrong (2026-11-08)
             reason = f"guruhdagi oldingi javobga zid: {verdict['issues']}"
         elif verdict["verdict"] != "correct":
@@ -1882,11 +2567,18 @@ class Service:
             reason = f"taxmin bilan yechildi: {reason}"
         message = place_figures(message, {n: title for n, (_, title) in figs.items()})
         if warnings and not reason:
-            message = with_warnings(message, warnings, {"chem": chem_problems, "calc": calc_problems,
-                                                        "reading_note": (solved.get("reading_note") or "").strip()})
-        elif warnings:                          # stopped by another gate as well: the draft says both
+            message = with_warnings(
+                message,
+                warnings,
+                {
+                    "chem": chem_problems,
+                    "calc": calc_problems,
+                    "reading_note": (solved.get("reading_note") or "").strip(),
+                },
+            )
+        elif warnings:  # stopped by another gate as well: the draft says both
             reason = f"{reason} (ham: {', '.join(warnings)})"
-        if cfg.get("ai_note", True):            # drafts carry it too, so a draft sent by hand has it
+        if cfg.get("ai_note", True):  # drafts carry it too, so a draft sent by hand has it
             message = with_note(message)
         photos = {n: p for n, (p, _) in figs.items()}
         if reason:
@@ -1898,10 +2590,16 @@ class Service:
             reason = f"varaqda formula chizilmadi: {e}"
             self.draft(chat, target, reason, message, batch_ids=ids, photos=photos)
             return done("draft", reason, message)
-        self.store.record_sent(chat, sent, "reply", chat, target, ids, message, figures_text(photos))
+        self.store.record_sent(
+            chat, sent, "reply", chat, target, ids, message, figures_text(photos)
+        )
         self.send_files(chat, photos)
-        if not forced and not to_saved and not late:      # a burst of DMs for old tasks risks PEER_FLOOD
-            self.dm_copy.queue(chat, target, message, photos, sent, sender_id)     # DECISION-018, never raises
+        if (
+            not forced and not to_saved and not late
+        ):  # a burst of DMs for old tasks risks PEER_FLOOD
+            self.dm_copy.queue(
+                chat, target, message, photos, sent, sender_id
+            )  # DECISION-018, never raises
         if assumed:
             self.count("assumed_posted")
             log.info("%s/%s: assumed_posted (%s)", chat, ids, self.counters_line())
@@ -1916,8 +2614,13 @@ class Service:
         Not tried for: a checked solution, a replay, a chat that is not live, a request that already has an answer of
         ours, or a chat that already got `max_assumed_per_hour` assumed answers in the last hour."""
         cfg = self.cfg
-        if (not cfg.get("assume_and_state", True) or triage["kind"] != "task" or to_saved or earlier
-                or not self.rt.is_live(chat)):
+        if (
+            not cfg.get("assume_and_state", True)
+            or triage["kind"] != "task"
+            or to_saved
+            or earlier
+            or not self.rt.is_live(chat)
+        ):
             return None
         cap = cfg.get("max_assumed_per_hour", cfg.get("max_questions_per_hour", 3))
         if self.store.outcomes_since(chat, "replied_assumed", time.time() - 3600) >= cap:
@@ -1925,8 +2628,15 @@ class Service:
             return None
         self.count("assumed_tried")
         try:
-            alt = ask("solve_assumed", model, system, user + ASSUME_DIRECTIVE, SOLVE_SCHEMA, paths,
-                      self.timeout("solve_assumed"))
+            alt = ask(
+                "solve_assumed",
+                model,
+                system,
+                user + ASSUME_DIRECTIVE,
+                SOLVE_SCHEMA,
+                paths,
+                self.timeout("solve_assumed"),
+            )
         except llm.LLMError as e:
             log.warning("%s: assume-and-state call failed: %s", chat, e)
             self.count("assumed_failed")
@@ -1936,15 +2646,23 @@ class Service:
             return None
         return alt
 
-    def confirm(self, chat, target, ids, text, solved, done, ask, chat_text, paths, language, to_saved):
+    def confirm(
+        self, chat, target, ids, text, solved, done, ask, chat_text, paths, language, to_saved
+    ):
         """The person asked whether their solution is right and it is (decision of 2026-11-08): a short
         confirmation goes out as plain text, but only after the checker agrees the solution is correct."""
         cfg = self.cfg
-        verdict = ask("verify", cfg["models"]["verify"], prompt("verify") + CHECK_IN.get(language, ""),
-                      f"{chat_text}\n\nMode: confirm\n<solution>\nTask as read: {solved['problem_statement']}\n"
-                      f"Final answer: {solved['final_answer']}\n\n{text}\n</solution>\n\n"
-                      "No drawing accompanies this reply; set figure_ok to true and bad_figures to [].",
-                      VERIFY_SCHEMA, paths, self.timeout("verify"))
+        verdict = ask(
+            "verify",
+            cfg["models"]["verify"],
+            prompt("verify") + CHECK_IN.get(language, ""),
+            f"{chat_text}\n\nMode: confirm\n<solution>\nTask as read: {solved['problem_statement']}\n"
+            f"Final answer: {solved['final_answer']}\n\n{text}\n</solution>\n\n"
+            "No drawing accompanies this reply; set figure_ok to true and bad_figures to [].",
+            VERIFY_SCHEMA,
+            paths,
+            self.timeout("verify"),
+        )
         if solved.get("reading_changed"):
             reason = "shart o'zgartirildi: model rasmdagi yozuvni boshqacha o'qib tekshirdi"
         elif verdict["verdict"] != "correct" or not verdict.get("statement_matches", True):
@@ -1987,7 +2705,8 @@ class Service:
             self.store.add(chat, m, my_id, status="me" if sid == my_id else "done")
         rows = self.store.db.execute(
             f"SELECT * FROM messages WHERE chat=? AND id IN ({','.join('?' * len(ids))}) ORDER BY id",
-            (chat, *ids)).fetchall()
+            (chat, *ids),
+        ).fetchall()
         if len(rows) != len(ids):
             sys.exit(f"only {len(rows)} of {len(ids)} messages found in the last 200")
         self.process(rows, to_saved=True)
@@ -2023,9 +2742,11 @@ def single_instance(data: Path):
     lock = open(data / "service.lock", "w")
     try:
         import msvcrt
+
         msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
     except ImportError:
         import fcntl
+
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         sys.exit("tg-solver is already running")
@@ -2033,42 +2754,59 @@ def single_instance(data: Path):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("--config", default=str(ROOT / "config.json"))
     ap.add_argument("--once", action="store_true")
     ap.add_argument("--replay", nargs="+", metavar=("CHAT", "ID"))
-    ap.add_argument("--usage", type=int, metavar="DAYS", help="print model calls and tokens of the last DAYS days")
+    ap.add_argument(
+        "--usage",
+        type=int,
+        metavar="DAYS",
+        help="print model calls and tokens of the last DAYS days",
+    )
     args = ap.parse_args()
     cfg = json.loads(Path(args.config).read_text(encoding="utf-8"))
     svc = Service(cfg)
     if args.usage is not None:
         rows = svc.store.usage_report(time.time() - args.usage * 86400)
         for r in rows:
-            print(f"{r['stage']:12} {r['model']:7} calls={r['calls']:<5} in={r['tokens_in']:<9} out={r['tokens_out']:<8} "
-                  f"${r['cost']:.3f}")
+            print(
+                f"{r['stage']:12} {r['model']:7} calls={r['calls']:<5} in={r['tokens_in']:<9} out={r['tokens_out']:<8} "
+                f"${r['cost']:.3f}"
+            )
         print(f"total ${sum(r['cost'] for r in rows):.3f}")
         return None
 
-    handlers = [RotatingFileHandler(svc.data / "service.log", maxBytes=2_000_000, backupCount=3, encoding="utf-8")]
+    handlers = [
+        RotatingFileHandler(
+            svc.data / "service.log", maxBytes=2_000_000, backupCount=3, encoding="utf-8"
+        )
+    ]
     if sys.stderr is not None:
         handlers.append(logging.StreamHandler())
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", handlers=handlers)
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", handlers=handlers
+    )
 
     if args.replay:
         return svc.replay(args.replay[0], [int(i) for i in args.replay[1:]])
     lock = single_instance(svc.data)  # noqa: F841 - held for the life of the process
     life = lifecycle.Lifecycle(svc.data)
-    life.begin()                       # reports how the previous run ended
+    life.begin()  # reports how the previous run ended
     life.install()
-    log.info("started: chats=%s live=%s", list(svc.rt.chats), svc.rt.live)   # runtime list, not config's seed
+    log.info(
+        "started: chats=%s live=%s", list(svc.rt.chats), svc.rt.live
+    )  # runtime list, not config's seed
     if not args.once:
-        mirror.start(cfg, svc.data, svc.data / "state.db")   # its own thread and connections
+        mirror.start(cfg, svc.data, svc.data / "state.db")  # its own thread and connections
     pruner = housekeeping.Pruner(svc.data, cfg)
     svc.monitor = health.Monitor(svc.data, svc.data / "state.db", drafts_chat=svc.me)
     while True:
         failed = False
         try:
-            svc.cycle(wait=args.once)      # the loop does not wait for the job threads; --once does
+            svc.cycle(wait=args.once)  # the loop does not wait for the job threads; --once does
         except McpError as e:
             log.warning("telegram connection: %s", e)
             svc.tg.close()
@@ -2077,7 +2815,7 @@ def main():
             log.exception("cycle failed")
             failed = True
         try:
-            pruner.tick()                  # between polls, so no running job loses a file it reads
+            pruner.tick()  # between polls, so no running job loses a file it reads
         except Exception:
             log.exception("housekeeping failed")
         life.heartbeat()

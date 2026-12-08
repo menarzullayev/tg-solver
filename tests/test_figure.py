@@ -13,14 +13,28 @@ S3, S6 = math.sqrt(3), math.sqrt(6)
 
 def tetra_spec():
     """Regular tetrahedron, edge 6, with the incircle of the base ACD."""
-    pts = {"A": (0, 0, 0), "D": (6, 0, 0), "C": (3, 3 * S3, 0), "B": (3, S3, 2 * S6), "O": (3, S3, 0)}
+    pts = {
+        "A": (0, 0, 0),
+        "D": (6, 0, 0),
+        "C": (3, 3 * S3, 0),
+        "B": (3, S3, 2 * S6),
+        "O": (3, S3, 0),
+    }
     return {
-        "needed": True, "title": "Tetraedr",
-        "points": [{"name": n, "x": x, "y": y, "z": z, "show": True} for n, (x, y, z) in pts.items()],
-        "segments": [{"a": a, "b": b, "dashed": a + b == "AC", "label": ""}
-                     for a, b in ("AD", "DC", "AC", "AB", "DB", "CB")],
+        "needed": True,
+        "title": "Tetraedr",
+        "points": [
+            {"name": n, "x": x, "y": y, "z": z, "show": True} for n, (x, y, z) in pts.items()
+        ],
+        "segments": [
+            {"a": a, "b": b, "dashed": a + b == "AC", "label": ""}
+            for a, b in ("AD", "DC", "AC", "AB", "DB", "CB")
+        ],
         "circles": [{"center": "O", "radius": S3, "normal": [0, 0, 1], "dashed": False}],
-        "faces": [["A", "C", "D"]], "surfaces": [], "source_image": 0, "source_points": [],
+        "faces": [["A", "C", "D"]],
+        "surfaces": [],
+        "source_image": 0,
+        "source_points": [],
     }
 
 
@@ -29,7 +43,9 @@ def wedge_spec():
     spec = tetra_spec()
     spec["points"].append({"name": "O2", "x": 4, "y": 4 * S3 / 3, "z": 2 * S6 / 3, "show": True})
     n = np.cross(np.array([3, S3, 2 * S6]) - [6, 0, 0], np.array([3, 3 * S3, 0]) - [6, 0, 0])
-    spec["circles"].append({"center": "O2", "radius": S3, "normal": list(n / np.linalg.norm(n)), "dashed": False})
+    spec["circles"].append(
+        {"center": "O2", "radius": S3, "normal": list(n / np.linalg.norm(n)), "dashed": False}
+    )
     spec["surfaces"] = [{"from": "O", "to": "O2"}]
     return spec
 
@@ -70,10 +86,10 @@ class SurfaceTest(unittest.TestCase):
         a, b = figure.lateral_surface(spec, P, spec["surfaces"][0])
         gen = b - a
         length = np.linalg.norm(gen, axis=1)
-        axis = (P["O2"] - P["O"]) / 2                     # |O O2| = 2
+        axis = (P["O2"] - P["O"]) / 2  # |O O2| = 2
         long_ones = length > 1e-6
         self.assertTrue(np.allclose(gen[long_ones] / length[long_ones, None], axis, atol=1e-9))
-        self.assertAlmostEqual(length.min(), 0, places=6)   # the circles touch at the midpoint of CD
+        self.assertAlmostEqual(length.min(), 0, places=6)  # the circles touch at the midpoint of CD
         self.assertAlmostEqual(length.max(), 4, places=3)
 
     def test_straight_cylinder_and_cone(self):
@@ -83,13 +99,19 @@ class SurfaceTest(unittest.TestCase):
         spec["surfaces"] = [{"from": "O", "to": "T"}]
         P = figure.validate(spec)
         a, b = figure.lateral_surface(spec, P, spec["surfaces"][0])
-        self.assertTrue(np.allclose(b - a, [0, 0, 5], atol=1e-9))   # no twist despite opposite normals
+        self.assertTrue(
+            np.allclose(b - a, [0, 0, 5], atol=1e-9)
+        )  # no twist despite opposite normals
         spec["surfaces"] = [{"from": "O", "to": "B"}]
         a, b = figure.lateral_surface(spec, figure.validate(spec), spec["surfaces"][0])
         self.assertTrue(np.allclose(b, P["B"]))
 
     def test_rejects_surface_not_starting_at_a_circle(self):
-        for bad in ({"from": "A", "to": "B"}, {"from": "O", "to": "nope"}, {"from": "O", "to": "O"}):
+        for bad in (
+            {"from": "A", "to": "B"},
+            {"from": "O", "to": "nope"},
+            {"from": "O", "to": "O"},
+        ):
             spec = tetra_spec()
             spec["surfaces"] = [bad]
             with self.assertRaises(figure.FigureError):
@@ -128,7 +150,9 @@ class CameraTest(unittest.TestCase):
         size = (1000, 1000)
         three = [{"name": n, "u": 0.1 * i, "v": 0.2 * i} for i, n in enumerate("ABC", 1)]
         self.assertIsNone(figure.fitted_camera(self.P, three, size))
-        coplanar = [{"name": n, "u": 0.1 * i, "v": 0.5 - 0.07 * i * i} for i, n in enumerate("ADCO", 1)]
+        coplanar = [
+            {"name": n, "u": 0.1 * i, "v": 0.5 - 0.07 * i * i} for i, n in enumerate("ADCO", 1)
+        ]
         self.assertIsNone(figure.fitted_camera(self.P, coplanar, size))
 
 

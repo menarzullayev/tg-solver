@@ -1,10 +1,11 @@
 """Live mirror list from the terminal: the running service picks a change up within one tick (about 20 s), no restart.
 
-    python tools/mirror.py add @username [label]
-    python tools/mirror.py add 123456789 [label]
-    python tools/mirror.py del @username
-    python tools/mirror.py list
+python tools/mirror.py add @username [label]
+python tools/mirror.py add 123456789 [label]
+python tools/mirror.py del @username
+python tools/mirror.py list
 """
+
 import json
 import sys
 from pathlib import Path

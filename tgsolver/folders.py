@@ -21,14 +21,23 @@ def place(tg, chat, folder_title):
         else:
             failed.append(f"{title} ({r[:80]})")
 
-    run(folder_title, "add_chat_to_folder", {"folder_id": target["id"], "chat_id": chat}, ("added", "already"))
+    run(
+        folder_title,
+        "add_chat_to_folder",
+        {"folder_id": target["id"], "chat_id": chat},
+        ("added", "already"),
+    )
     for f in folders:
         if f["id"] == target["id"]:
             continue
         full = tg.call("get_folder", {"folder_id": f["id"]}, timeout=60)
         if not (full.get("filters") or {}).get("groups"):
-            continue        # folders without the groups category list chats by hand and never show it
-        run(f"-{f['title']}", "exclude_chat_from_folder", {"folder_id": f["id"], "chat_id": chat},
-            ("excluded",))
+            continue  # folders without the groups category list chats by hand and never show it
+        run(
+            f"-{f['title']}",
+            "exclude_chat_from_folder",
+            {"folder_id": f["id"], "chat_id": chat},
+            ("excluded",),
+        )
     text = "Folder: " + ", ".join(done)
     return text + (f"; bajarilmadi: {'; '.join(failed)}" if failed else "")

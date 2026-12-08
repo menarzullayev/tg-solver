@@ -5,6 +5,7 @@
 Defaults to everything since the service restart of 2026-11-20 03:22 (local time). Read-only: state.db is opened
 with mode=ro, the service log is only read. Prints Markdown.
 """
+
 import collections
 import datetime
 import json
@@ -27,37 +28,55 @@ def main():
     until = parse(sys.argv[2]) if len(sys.argv) > 2 else datetime.datetime.now()
     a, b = since.timestamp(), until.timestamp()
     db = sqlite3.connect(f"file:{(HOME / 'state.db').as_posix()}?mode=ro", uri=True)
-    out = [f"# Kunlik hisobot: {since:%d.%m %H:%M} - {until:%d.%m %H:%M} ({(b - a) / 3600:.1f} soat)\n"]
+    out = [
+        f"# Kunlik hisobot: {since:%d.%m %H:%M} - {until:%d.%m %H:%M} ({(b - a) / 3600:.1f} soat)\n"
+    ]
 
-    jobs = db.execute("select outcome, detail, chat from jobs where created between ? and ?", (a, b)).fetchall()
+    jobs = db.execute(
+        "select outcome, detail, chat from jobs where created between ? and ?", (a, b)
+    ).fetchall()
     oc = collections.Counter(j[0] for j in jobs)
     real = {k: v for k, v in oc.items() if k != "ignored"}
-    out.append(f"## Ishlar\nKelgan murojaat (jami {len(jobs)}, shundan e'tiborsiz {oc.get('ignored', 0)}): " +
-               (", ".join(f"{k} {v}" for k, v in sorted(real.items(), key=lambda kv: -kv[1])) or "hali javob yo'q"))
+    out.append(
+        f"## Ishlar\nKelgan murojaat (jami {len(jobs)}, shundan e'tiborsiz {oc.get('ignored', 0)}): "
+        + (
+            ", ".join(f"{k} {v}" for k, v in sorted(real.items(), key=lambda kv: -kv[1]))
+            or "hali javob yo'q"
+        )
+    )
     drafts = [(d or "", c) for o, d, c in jobs if o == "draft"]
     if drafts:
         out.append("\nQoralamalar:")
         for d, c in drafts:
             out.append(f"- {c}: {d[:150].replace(chr(10), ' ')}")
     posted = oc.get("replied", 0) + oc.get("replied_assumed", 0) + oc.get("confirmed", 0)
-    out.append(f"\nQoralama ulushi: {len(drafts)}/{posted + len(drafts)}" + (f" = {100 * len(drafts) / (posted + len(drafts)):.0f} %" if posted + len(drafts) else ""))
+    out.append(
+        f"\nQoralama ulushi: {len(drafts)}/{posted + len(drafts)}"
+        + (f" = {100 * len(drafts) / (posted + len(drafts)):.0f} %" if posted + len(drafts) else "")
+    )
 
-    sent = db.execute("select chat, text, figure from sent where kind='reply' and created between ? and ?", (a, b)).fetchall()
+    sent = db.execute(
+        "select chat, text, figure from sent where kind='reply' and created between ? and ?", (a, b)
+    ).fetchall()
     out.append(f"\n## Yuborilgan javoblar: {len(sent)}")
     tags = {"==": 0, "++": 0, "!!": 0}
     with_tag = with_figure = warned = 0
     for chat, text, fig in sent:
         t = text or ""
-        n = {"==": len(re.findall(r"==.+?==", t)),
-             "++": len(re.findall(r"(?<![\w+])\+\+(?=\S).+?(?<=\S)\+\+", t)),
-             "!!": len(re.findall(r"(?<![\w!])!!(?=\S).+?(?<=\S)!!", t))}
+        n = {
+            "==": len(re.findall(r"==.+?==", t)),
+            "++": len(re.findall(r"(?<![\w+])\+\+(?=\S).+?(?<=\S)\+\+", t)),
+            "!!": len(re.findall(r"(?<![\w!])!!(?=\S).+?(?<=\S)!!", t)),
+        }
         for k, v in n.items():
             tags[k] += v
         with_tag += any(n.values())
         with_figure += bool(fig)
         warned += "Rasmdagi shartni" in t or "Avtomatik" in t and "tekshiruvi" in t
     if sent:
-        out.append(f"- model teglari (==/++/!!): {tags['==']}/{tags['++']}/{tags['!!']}; teg qo'ygan javoblar {with_tag}/{len(sent)}")
+        out.append(
+            f"- model teglari (==/++/!!): {tags['==']}/{tags['++']}/{tags['!!']}; teg qo'ygan javoblar {with_tag}/{len(sent)}"
+        )
         out.append(f"- chizmali javoblar: {with_figure}/{len(sent)}; ogohlantirishli: {warned}")
 
     log = (HOME / "service.log").read_text(encoding="utf-8", errors="replace").splitlines()
@@ -66,10 +85,16 @@ def main():
         m = re.match(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)", ln)
         if m and a <= datetime.datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S").timestamp() <= b:
             mine.append(ln)
-    views = collections.Counter(re.search(r"drawn \((\w+) view\)", ln).group(1) for ln in mine if "drawn (" in ln)
+    views = collections.Counter(
+        re.search(r"drawn \((\w+) view\)", ln).group(1) for ln in mine if "drawn (" in ln
+    )
     out.append(f"\n## Chizmalar (xizmat logi)\n- chizilgan turlar: {dict(views) or 'yo`q'}")
-    for key, label in (("skipped", "figure ... skipped"), ("no pencil", "no pencil version"), ("no handwritten pages", "no handwritten pages"),
-                       ("unrendered", "formula drawn as plain text")):
+    for key, label in (
+        ("skipped", "figure ... skipped"),
+        ("no pencil", "no pencil version"),
+        ("no handwritten pages", "no handwritten pages"),
+        ("unrendered", "formula drawn as plain text"),
+    ):
         n = sum(1 for ln in mine if label in ln)
         if n:
             out.append(f"- {label}: {n}")
@@ -78,8 +103,12 @@ def main():
     counters = [ln for ln in mine if "step_repair" in ln]
     if counters:
         last = counters[-1]
-        out.append("\n## Qadam tuzatish\n- " + ", ".join(re.findall(r"(step_repair\w*[=:]\s*\d+)", last)))
-    errs = collections.Counter(re.sub(r"\d+", "N", ln[24:110]) for ln in mine if " ERROR " in ln or "Traceback" in ln)
+        out.append(
+            "\n## Qadam tuzatish\n- " + ", ".join(re.findall(r"(step_repair\w*[=:]\s*\d+)", last))
+        )
+    errs = collections.Counter(
+        re.sub(r"\d+", "N", ln[24:110]) for ln in mine if " ERROR " in ln or "Traceback" in ln
+    )
     out.append(f"\n## Xatolar logda: {sum(errs.values())}")
     for k, v in errs.most_common(6):
         out.append(f"- {v}x {k}")
@@ -87,7 +116,10 @@ def main():
     for k, v in warns.most_common(6):
         out.append(f"- ogohlantirish {v}x {k}")
 
-    use = db.execute("select model, stage, count(*), sum(cost) from usage where ts between ? and ? group by model, stage", (a, b)).fetchall()
+    use = db.execute(
+        "select model, stage, count(*), sum(cost) from usage where ts between ? and ? group by model, stage",
+        (a, b),
+    ).fetchall()
     out.append("\n## tg-solver o'z hisobi (usage jadvali)")
     tot = 0.0
     for m, s, n, c in sorted(use, key=lambda r: -(r[3] or 0)):
@@ -97,7 +129,7 @@ def main():
     try:
         spend = json.loads((HOME / "api_spend.json").read_text(encoding="utf-8"))
         out.append(f"- API kunlik hisob (api_spend.json): {spend}")
-    except (OSError, ValueError):
+    except OSError, ValueError:
         pass
     print("\n".join(out))
 

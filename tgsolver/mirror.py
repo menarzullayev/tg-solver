@@ -13,6 +13,7 @@ per 30 s shared by every agent on the account) and made group reads wait, 431 ti
 chat is still read on the first tick, after a server restart, an event gap or an error, every
 `mirror_full_seconds`, while a copy waits for a retry, and always on a server without event tools.
 """
+
 import json
 import logging
 import re
@@ -36,10 +37,18 @@ CREATE TABLE IF NOT EXISTS mirror (
 """
 # stickers are left out: a copy arrives as a bare .tgs/.webp file, not a sticker (decision 2026-11-01)
 DOWNLOADABLE = re.compile(r"^(photo|voice|video_note|video|audio|gif|document)\b")
-KIND_LABEL = {"photo": "rasm", "voice": "ovozli xabar", "video_note": "dumaloq video", "video": "video",
-              "audio": "audio", "gif": "GIF", "sticker": "stiker", "document": "fayl"}
+KIND_LABEL = {
+    "photo": "rasm",
+    "voice": "ovozli xabar",
+    "video_note": "dumaloq video",
+    "video": "video",
+    "audio": "audio",
+    "gif": "GIF",
+    "sticker": "stiker",
+    "document": "fayl",
+}
 MAX_TRIES = 3
-CAPTION_LIMIT = 1000        # Telegram allows 1024 characters in a caption without Premium
+CAPTION_LIMIT = 1000  # Telegram allows 1024 characters in a caption without Premium
 DOWNLOADED = re.compile(r"Media downloaded to (.+?)\.?\s*$")
 
 
@@ -76,8 +85,8 @@ def ogg_seconds(path):
     try:
         data = Path(path).read_bytes()
         at = data.rfind(b"OggS")
-        return round(int.from_bytes(data[at + 6:at + 14], "little") / 48000) if at >= 0 else 0
-    except (OSError, ValueError):
+        return round(int.from_bytes(data[at + 6 : at + 14], "little") / 48000) if at >= 0 else 0
+    except OSError, ValueError:
         return 0
 
 
@@ -97,7 +106,7 @@ def parse_who(text):
 def load_users(data_dir):
     try:
         return json.loads((Path(data_dir).expanduser() / USERS_FILE).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except OSError, ValueError:
         return []
 
 
@@ -152,7 +161,7 @@ def caption(label, kind, raw, when):
     text = (raw.get("text") or "").strip()
     if text and text != "[empty]":
         head += "\n\n" + text
-    return head if len(head) <= CAPTION_LIMIT else head[:CAPTION_LIMIT - 1] + "…"
+    return head if len(head) <= CAPTION_LIMIT else head[: CAPTION_LIMIT - 1] + "…"
 
 
 def target_name(server, chat, msg_id, kind):
@@ -171,8 +180,17 @@ def target_name(server, chat, msg_id, kind):
 
 
 class Mirror:
-    def __init__(self, entries, data_dir, db_path, client=McpClient, saved="me", events=False, full_seconds=600,
-                 default_server=None):
+    def __init__(
+        self,
+        entries,
+        data_dir,
+        db_path,
+        client=McpClient,
+        saved="me",
+        events=False,
+        full_seconds=600,
+        default_server=None,
+    ):
         """entries: [{"server": MCP server, "chat": user id, "user_id": int, "label": str}]."""
         self.entries = entries
         self.events, self.full_seconds = events, full_seconds
@@ -188,7 +206,7 @@ class Mirror:
         self.data_dir = Path(data_dir).expanduser()
         self.default_server = default_server or (entries[0]["server"] if entries else None)
         self.users_stamp = None
-        self.resolved = {}                  # who -> entry (or None while it cannot be resolved)
+        self.resolved = {}  # who -> entry (or None while it cannot be resolved)
 
     def client(self, server):
         if server not in self.clients:
@@ -199,8 +217,13 @@ class Mirror:
         """The event cursor of one server; a long-poll of 0 s, so a tick never waits for it."""
         if server not in self.watchers:
             self.watchers[server] = Watcher(
-                lambda tool, args, timeout=120: self.client(server).call(tool, args, timeout=timeout),
-                wait_seconds=0, full_sweep_seconds=self.full_seconds, sleep=lambda _s: None)
+                lambda tool, args, timeout=120: self.client(server).call(
+                    tool, args, timeout=timeout
+                ),
+                wait_seconds=0,
+                full_sweep_seconds=self.full_seconds,
+                sleep=lambda _s: None,
+            )
         return self.watchers[server]
 
     def due(self, server, entries):
@@ -218,21 +241,30 @@ class Mirror:
 
     # ---------- state ----------
     def last_seen(self, server, chat):
-        row = self.db.execute("SELECT max(id) FROM mirror WHERE server=? AND chat=?", (server, chat)).fetchone()
+        row = self.db.execute(
+            "SELECT max(id) FROM mirror WHERE server=? AND chat=?", (server, chat)
+        ).fetchone()
         return row[0]
 
     def remember(self, server, chat, m, status):
         ts = datetime.fromisoformat(m["date"]).timestamp() if m.get("date") else time.time()
-        self.db.execute("INSERT OR IGNORE INTO mirror (server, chat, id, ts, media, text, status) VALUES (?,?,?,?,?,?,?)",
-                        (server, chat, m["id"], ts, m.get("media") or "", m.get("text") or "", status))
+        self.db.execute(
+            "INSERT OR IGNORE INTO mirror (server, chat, id, ts, media, text, status) VALUES (?,?,?,?,?,?,?)",
+            (server, chat, m["id"], ts, m.get("media") or "", m.get("text") or "", status),
+        )
 
     def pending(self, server, chat):
-        return self.db.execute("SELECT id, ts, media, text, tries FROM mirror WHERE server=? AND chat=? "
-                               "AND status='todo' ORDER BY id", (server, chat)).fetchall()
+        return self.db.execute(
+            "SELECT id, ts, media, text, tries FROM mirror WHERE server=? AND chat=? "
+            "AND status='todo' ORDER BY id",
+            (server, chat),
+        ).fetchall()
 
     def mark(self, server, chat, msg_id, status, detail="", tried=False):
-        self.db.execute("UPDATE mirror SET status=?, detail=?, tries=tries+? WHERE server=? AND chat=? AND id=?",
-                        (status, detail[:300], int(tried), server, chat, msg_id))
+        self.db.execute(
+            "UPDATE mirror SET status=?, detail=?, tries=tries+? WHERE server=? AND chat=? AND id=?",
+            (status, detail[:300], int(tried), server, chat, msg_id),
+        )
 
     # ---------- work ----------
     def refresh(self):
@@ -257,9 +289,14 @@ class Mirror:
             server = u.get("server") or self.default_server
             try:
                 uid, name = self.resolve(server, who)
-                self.resolved[who] = {"server": server, "chat": uid, "user_id": uid, "label": u.get("label") or name}
+                self.resolved[who] = {
+                    "server": server,
+                    "chat": uid,
+                    "user_id": uid,
+                    "label": u.get("label") or name,
+                }
                 log.info("mirror: %s added to the live list (id %s)", who, uid)
-            except Exception as err:          # not found now: tried again on the next tick
+            except Exception as err:  # not found now: tried again on the next tick
                 self.resolved[who] = None
                 log.warning("mirror: cannot resolve %s: %s", who, str(err)[:160])
         self.entries = self.static + [e for e in self.resolved.values() if e]
@@ -285,7 +322,7 @@ class Mirror:
         for server, entries in by_server.items():
             try:
                 due[server] = self.due(server, entries)
-            except Exception as err:              # the event cursor failing must not stop the copies
+            except Exception as err:  # the event cursor failing must not stop the copies
                 log.warning("%s: events unavailable, reading every chat: %s", server, err)
                 due[server] = {str(e["chat"]) for e in entries}
         for e in self.entries:
@@ -306,7 +343,7 @@ class Mirror:
         tg = self.client(server)
         res = tg.call("list_messages", {"chat_id": e["chat"], "limit": 30})
         if isinstance(res, str) and res.startswith("No messages found"):
-            res = {"results": []}                       # no chat with her on this account yet
+            res = {"results": []}  # no chat with her on this account yet
         if not isinstance(res, dict):
             raise McpError(f"list_messages: {str(res)[:200]}")
         msgs = sorted(res.get("results", []), key=lambda m: m["id"])
@@ -319,9 +356,13 @@ class Mirror:
                 continue
             sid, _ = sender_of(m)
             wanted = last is not None and sid == user and DOWNLOADABLE.match(m.get("media") or "")
-            self.remember(server, chat, m, "todo" if wanted else "history" if last is None else "skip")
+            self.remember(
+                server, chat, m, "todo" if wanted else "history" if last is None else "skip"
+            )
         if last is None:
-            log.info("%s/%s: watching from message %s", server, chat, msgs[-1]["id"] if msgs else "-")
+            log.info(
+                "%s/%s: watching from message %s", server, chat, msgs[-1]["id"] if msgs else "-"
+            )
         self.db.commit()
         for msg_id, ts, media, text, tries in self.pending(server, chat):
             try:
@@ -331,25 +372,41 @@ class Mirror:
             except MirrorError as err:
                 status = "failed" if tries + 1 >= MAX_TRIES else "todo"
                 self.mark(server, chat, msg_id, status, str(err), tried=True)
-                log.warning("%s/%s: message %s not copied (try %s): %s", server, chat, msg_id, tries + 1, err)
+                log.warning(
+                    "%s/%s: message %s not copied (try %s): %s",
+                    server,
+                    chat,
+                    msg_id,
+                    tries + 1,
+                    err,
+                )
             self.db.commit()
 
     def copy(self, tg, e, msg_id, ts, media, text):
         rel = target_name(e["server"], e["chat"], msg_id, media)
         (self.root / rel).parent.mkdir(parents=True, exist_ok=True)
-        res = str(tg.call("download_media", {"chat_id": e["chat"], "message_id": msg_id,
-                                             "file_path": str(self.root / rel)}, timeout=600))
+        res = str(
+            tg.call(
+                "download_media",
+                {"chat_id": e["chat"], "message_id": msg_id, "file_path": str(self.root / rel)},
+                timeout=600,
+            )
+        )
         m = DOWNLOADED.search(res)
         path = Path(m.group(1)) if m else None
         if not path or not path.is_file() or path.stat().st_size == 0:
             raise MirrorError(f"download: {res[:200]}")
-        cap = caption(e.get("label") or str(e["chat"]), media, {"text": text}, datetime.fromtimestamp(ts))
+        cap = caption(
+            e.get("label") or str(e["chat"]), media, {"text": text}, datetime.fromtimestamp(ts)
+        )
         self.deliver(tg, e, msg_id, media, path, cap)
 
     def send_file(self, tg, path, cap, document=False):
         args = {"chat_id": self.saved, "file_path": str(path), "caption": cap}
         if document:
-            args["force_document"] = True               # a picture sent as a file stays a file (no recompression)
+            args["force_document"] = (
+                True  # a picture sent as a file stays a file (no recompression)
+            )
         res = str(tg.call("send_file", args, timeout=600))
         if not res.startswith("File sent"):
             raise MirrorError(f"send: {res[:200]}")
@@ -363,41 +420,84 @@ class Mirror:
         if kind not in ("voice", "audio", "video_note", "gif"):
             return self.send_file(tg, path, cap)
         try:
-            raw = find_message(tg.call("raw_call", {"method": "messages.GetMessages",
-                                                    "params": {"id": [{"_": "types.InputMessageID", "id": msg_id}]}}))
+            raw = find_message(
+                tg.call(
+                    "raw_call",
+                    {
+                        "method": "messages.GetMessages",
+                        "params": {"id": [{"_": "types.InputMessageID", "id": msg_id}]},
+                    },
+                )
+            )
         except McpError:
             raw = None
         attrs = attributes(raw)
-        audio, video = attrs.get("DocumentAttributeAudio", {}), attrs.get("DocumentAttributeVideo", {})
+        audio, video = (
+            attrs.get("DocumentAttributeAudio", {}),
+            attrs.get("DocumentAttributeVideo", {}),
+        )
         method, params = None, None
         if kind == "voice":
-            params = {"chat_id": self.saved, "voice": str(path), "caption": cap,
-                      "duration": round(audio.get("duration") or 0) or ogg_seconds(path)}
-            wave = (audio.get("waveform") or {}).get("base64") if isinstance(audio.get("waveform"), dict) else None
+            params = {
+                "chat_id": self.saved,
+                "voice": str(path),
+                "caption": cap,
+                "duration": round(audio.get("duration") or 0) or ogg_seconds(path),
+            }
+            wave = (
+                (audio.get("waveform") or {}).get("base64")
+                if isinstance(audio.get("waveform"), dict)
+                else None
+            )
             if wave:
                 params["waveform"] = {"_": "__bytes__", "base64": wave}
             method = "send_voice"
         elif kind == "audio":
-            params = {"chat_id": self.saved, "audio": str(path), "caption": cap, "duration": round(audio.get("duration") or 0),
-                      "performer": audio.get("performer"), "title": audio.get("title")}
+            params = {
+                "chat_id": self.saved,
+                "audio": str(path),
+                "caption": cap,
+                "duration": round(audio.get("duration") or 0),
+                "performer": audio.get("performer"),
+                "title": audio.get("title"),
+            }
             method = "send_audio"
         elif kind == "video_note":
             side = video.get("w") or 0
-            params = {"chat_id": self.saved, "video_note": str(path), "duration": round(video.get("duration") or 0), "length": side or 384}
+            params = {
+                "chat_id": self.saved,
+                "video_note": str(path),
+                "duration": round(video.get("duration") or 0),
+                "length": side or 384,
+            }
             method = "send_video_note"
         elif kind == "gif":
-            params = {"chat_id": self.saved, "animation": str(path), "caption": cap, "duration": round(video.get("duration") or 0),
-                      "width": video.get("w") or 0, "height": video.get("h") or 0}
+            params = {
+                "chat_id": self.saved,
+                "animation": str(path),
+                "caption": cap,
+                "duration": round(video.get("duration") or 0),
+                "width": video.get("w") or 0,
+                "height": video.get("h") or 0,
+            }
             method = "send_animation"
-        tries = [params] + ([{k: v for k, v in params.items() if k != "waveform"}] if "waveform" in params else [])
+        tries = [params] + (
+            [{k: v for k, v in params.items() if k != "waveform"}] if "waveform" in params else []
+        )
         for p in tries:
             try:
-                res = tg.call("client_call", {"method": method, "params": {k: v for k, v in p.items() if v is not None}}, timeout=600)
+                res = tg.call(
+                    "client_call",
+                    {"method": method, "params": {k: v for k, v in p.items() if v is not None}},
+                    timeout=600,
+                )
                 if isinstance(res, dict) and res.get("ok") is False:
                     raise McpError(str(res)[:200])
                 return
             except McpError as err:
-                log.warning("%s: %s of message %s failed (%s)", e["server"], method, msg_id, str(err)[:160])
+                log.warning(
+                    "%s: %s of message %s failed (%s)", e["server"], method, msg_id, str(err)[:160]
+                )
         log.warning("%s: message %s is copied as a plain file", e["server"], msg_id)
         self.send_file(tg, path, cap, document=kind == "audio")
 
@@ -411,10 +511,23 @@ class Mirror:
 def start(cfg, data_dir, db_path):
     """Start the mirror thread (its list is the config entries plus the live list of mirror_users.json)."""
     entries = cfg.get("mirror") or []
-    mirror = Mirror(entries, data_dir, db_path, events=cfg.get("mirror_events", True),
-                    full_seconds=cfg.get("mirror_full_seconds", 600), default_server=cfg.get("mcp_server"))
+    mirror = Mirror(
+        entries,
+        data_dir,
+        db_path,
+        events=cfg.get("mirror_events", True),
+        full_seconds=cfg.get("mirror_full_seconds", 600),
+        default_server=cfg.get("mcp_server"),
+    )
     stop = threading.Event()
-    threading.Thread(target=mirror.run_forever, args=(cfg.get("mirror_seconds", 20), stop),
-                     name="mirror", daemon=True).start()
-    log.info("mirror: started, config entries: %s", ", ".join(f"{e['label']}@{e['server']}" for e in entries) or "none")
+    threading.Thread(
+        target=mirror.run_forever,
+        args=(cfg.get("mirror_seconds", 20), stop),
+        name="mirror",
+        daemon=True,
+    ).start()
+    log.info(
+        "mirror: started, config entries: %s",
+        ", ".join(f"{e['label']}@{e['server']}" for e in entries) or "none",
+    )
     return mirror, stop

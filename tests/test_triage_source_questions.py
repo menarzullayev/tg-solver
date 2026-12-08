@@ -2,9 +2,12 @@
 from is "none" for triage, because a named source cannot be checked. A message that also asks to solve stays a task.
 Measured on the real photo with Haiku: "qaysi to'plamdan" was a task with the old prompt, none with this one; the
 controls ("shuni yechib bering", "qaysi kitob bu? va yechib bering") stayed tasks."""
+
 from pathlib import Path
 
-TRIAGE = (Path(__file__).resolve().parent.parent / "prompts" / "triage.md").read_text(encoding="utf-8")
+TRIAGE = (Path(__file__).resolve().parent.parent / "prompts" / "triage.md").read_text(
+    encoding="utf-8"
+)
 
 
 def test_source_questions_are_none():

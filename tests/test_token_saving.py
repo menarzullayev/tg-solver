@@ -1,5 +1,6 @@
 """What keeps tokens from being wasted (decisions of 2026-11-05): no hidden context, no model for
 small talk, no photos for plain text, and every call counted."""
+
 import json
 import tempfile
 import unittest
@@ -19,8 +20,15 @@ def now_iso():
 
 
 def result_line(**extra):
-    return json.dumps({"type": "result", "is_error": False, "structured_output": {"ok": True},
-                       "total_cost_usd": 0.5, **extra})
+    return json.dumps(
+        {
+            "type": "result",
+            "is_error": False,
+            "structured_output": {"ok": True},
+            "total_cost_usd": 0.5,
+            **extra,
+        }
+    )
 
 
 class HiddenContextTest(unittest.TestCase):
@@ -35,14 +43,32 @@ class HiddenContextTest(unittest.TestCase):
         self.assertEqual(cmd[cmd.index("--setting-sources") + 1], "")
 
     def test_what_a_call_spent_is_kept(self):
-        usage = {"input_tokens": 2, "cache_creation_input_tokens": 600, "cache_read_input_tokens": 40, "output_tokens": 9}
+        usage = {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 600,
+            "cache_read_input_tokens": 40,
+            "output_tokens": 9,
+        }
         self.run_llm(result_line(usage=usage))
-        self.assertEqual(llm.last_usage, {"input": 2, "cache_create": 600, "cache_read": 40, "output": 9, "cost": 0.5})
+        self.assertEqual(
+            llm.last_usage,
+            {"input": 2, "cache_create": 600, "cache_read": 40, "output": 9, "cost": 0.5},
+        )
 
 
 class SmallTalkTest(unittest.TestCase):
     def test_greetings_and_thanks(self):
-        for text in ("Rahmat kattakon", "Assalomu alaykum hammaga", "ha", ".", "", "[empty]", "рахмат ака", "👍", "Yo'q"):
+        for text in (
+            "Rahmat kattakon",
+            "Assalomu alaykum hammaga",
+            "ha",
+            ".",
+            "",
+            "[empty]",
+            "рахмат ака",
+            "👍",
+            "Yo'q",
+        ):
             self.assertTrue(is_small_talk(text), text)
 
     def test_russian_thanks(self):
@@ -52,9 +78,13 @@ class SmallTalkTest(unittest.TestCase):
             self.assertFalse(is_small_talk(text), text)
 
     def test_real_requests_a_wider_filter_lost_are_kept(self):
-        for text in ("Срочна ёрдам кк", "Ёрдам берадганлар лч ёзсн", "Iphonde bolmadida saqlab bolmayapti",
-                     "Assalomu aleykum Koordinatalar usuli haqida malumot kerak edi",
-                     "Assalomu alaykum Rasmni fayl papkaga otqazishni kim biladi orgatvoreylar"):
+        for text in (
+            "Срочна ёрдам кк",
+            "Ёрдам берадганлар лч ёзсн",
+            "Iphonde bolmadida saqlab bolmayapti",
+            "Assalomu aleykum Koordinatalar usuli haqida malumot kerak edi",
+            "Assalomu alaykum Rasmni fayl papkaga otqazishni kim biladi orgatvoreylar",
+        ):
             self.assertFalse(is_small_talk(text), text)
 
     def test_digits_question_marks_and_media_are_kept(self):
@@ -71,7 +101,11 @@ class FakeTg:
     def call(self, tool, args, timeout=120):
         self.calls.append(tool)
         if tool == "list_messages":
-            return {"results": list(reversed(self.msgs))} if args["chat_id"] == GROUP else {"results": []}
+            return (
+                {"results": list(reversed(self.msgs))}
+                if args["chat_id"] == GROUP
+                else {"results": []}
+            )
         return {"sent": True, "message_id": 900, "photos": 0, "blocks": []}
 
     def close(self):
@@ -99,7 +133,11 @@ class WithService(unittest.TestCase):
         return {"kind": kind, "reason": "r", "reply_to_id": 11, "summary": "s"}
 
     def add(self, i, text="", media=None):
-        self.svc.store.add(GROUP, {"id": i, "sender": f"G [id={HER}]", "date": now_iso(), "text": text, "media": media}, ME)
+        self.svc.store.add(
+            GROUP,
+            {"id": i, "sender": f"G [id={HER}]", "date": now_iso(), "text": text, "media": media},
+            ME,
+        )
 
     def process(self, ids, **kw):
         with mock.patch.object(service.llm, "run", self.fake_run):
@@ -108,20 +146,32 @@ class WithService(unittest.TestCase):
 
 class SmallTalkInPollTest(WithService):
     def test_small_talk_is_stored_but_never_batched(self):
-        msg = lambda i, text: {"id": i, "sender": f"Zebo [id={HER}]", "text": text, "date": now_iso()}
+        msg = lambda i, text: {
+            "id": i,
+            "sender": f"Zebo [id={HER}]",
+            "text": text,
+            "date": now_iso(),
+        }
         self.svc.tg.msgs = [msg(1, "eski")]
         self.svc.poll()
         self.svc.tg.msgs += [msg(2, "Rahmat kattakon"), msg(3, "integral yordam kerak")]
         self.svc.poll()
         batches = self.svc.store.ready_batches(0, now=datetime.now().timestamp() + 60)
         self.assertEqual([[r["id"] for r in b] for b in batches], [[3]])
-        self.assertEqual(len(self.svc.store.rows(GROUP, [2])), 1)      # still there as context
-
+        self.assertEqual(len(self.svc.store.rows(GROUP, [2])), 1)  # still there as context
 
     def test_our_own_reply_with_no_text_stays_ours(self):
         # a rich message lists as "[empty]"; marked done, it would stop counting as our answer
-        own = {"id": 2, "sender": f"Me [id={ME}]", "text": "[empty]", "date": now_iso(), "reply_to": 1}
-        self.svc.tg.msgs = [{"id": 1, "sender": f"Zebo [id={HER}]", "text": "eski", "date": now_iso()}]
+        own = {
+            "id": 2,
+            "sender": f"Me [id={ME}]",
+            "text": "[empty]",
+            "date": now_iso(),
+            "reply_to": 1,
+        }
+        self.svc.tg.msgs = [
+            {"id": 1, "sender": f"Zebo [id={HER}]", "text": "eski", "date": now_iso()}
+        ]
         self.svc.poll()
         self.svc.tg.msgs.append(own)
         self.svc.poll()
@@ -133,20 +183,26 @@ class FirstLookTest(WithService):
         self.add(10, media="photo")
         self.add(11, "Aka bu yerda kim bor")
         self.process([11])
-        self.assertEqual([(s is FIRST_LOOK_SCHEMA, imgs) for s, imgs, _ in self.calls], [(True, [])])
+        self.assertEqual(
+            [(s is FIRST_LOOK_SCHEMA, imgs) for s, imgs, _ in self.calls], [(True, [])]
+        )
 
     def test_a_message_about_the_photo_is_asked_again_with_it(self):
         self.first = "needs_image"
         self.add(10, media="photo")
         self.add(11, "shuni ishlab bering")
         self.process([11])
-        self.assertEqual([(s is TRIAGE_SCHEMA, imgs) for s, imgs, _ in self.calls],
-                         [(False, []), (True, [self.photo])])
+        self.assertEqual(
+            [(s is TRIAGE_SCHEMA, imgs) for s, imgs, _ in self.calls],
+            [(False, []), (True, [self.photo])],
+        )
 
     def test_a_new_photo_is_seen_at_once(self):
         self.add(11, media="photo")
         self.process([11])
-        self.assertEqual([(s is TRIAGE_SCHEMA, imgs) for s, imgs, _ in self.calls], [(True, [self.photo])])
+        self.assertEqual(
+            [(s is TRIAGE_SCHEMA, imgs) for s, imgs, _ in self.calls], [(True, [self.photo])]
+        )
 
     def test_text_with_no_photos_around_needs_no_first_look(self):
         self.add(11, "integral bor")
@@ -162,7 +218,10 @@ class FirstLookTest(WithService):
             calls.append((schema, list(images)))
             raise llm.LLMError("stop here")
 
-        with mock.patch.object(service.llm, "run", stop_after_triage), self.assertRaises(llm.LLMError):
+        with (
+            mock.patch.object(service.llm, "run", stop_after_triage),
+            self.assertRaises(llm.LLMError),
+        ):
             self.svc.process(self.svc.store.rows(GROUP, [11]), forced=True)
         self.assertEqual(calls, [(TRIAGE_SCHEMA, [self.photo])])
 
@@ -170,14 +229,21 @@ class FirstLookTest(WithService):
 class CountingTest(WithService):
     def test_a_call_is_counted_even_when_it_fails(self):
         def spends_then_fails(model, system, user, schema, images=(), timeout=0, **kw):
-            llm.record_usage({"input": 1, "cache_create": 2, "cache_read": 3, "output": 4, "cost": 0.25})
+            llm.record_usage(
+                {"input": 1, "cache_create": 2, "cache_read": 3, "output": 4, "cost": 0.25}
+            )
             raise llm.LLMError("no")
 
-        with mock.patch.object(service.llm, "run", spends_then_fails), self.assertRaises(llm.LLMError):
+        with (
+            mock.patch.object(service.llm, "run", spends_then_fails),
+            self.assertRaises(llm.LLMError),
+        ):
             self.svc.ask(GROUP, 11, "solve", "opus", "s", "t", {}, (), 1)
         r = self.svc.store.usage_report()[0]
-        self.assertEqual((r["stage"], r["model"], r["calls"], r["tokens_in"], r["tokens_out"], r["cost"]),
-                         ("solve", "opus", 1, 6, 4, 0.25))
+        self.assertEqual(
+            (r["stage"], r["model"], r["calls"], r["tokens_in"], r["tokens_out"], r["cost"]),
+            ("solve", "opus", 1, 6, 4, 0.25),
+        )
 
     def test_the_report_respects_its_window(self):
         used = {"input": 1, "cache_create": 0, "cache_read": 0, "output": 1, "cost": 1.0}

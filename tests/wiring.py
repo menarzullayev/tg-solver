@@ -2,6 +2,7 @@
 
 Nothing here talks to Telegram or to a model: FakeTg records calls, FakeLLM answers by schema.
 """
+
 import json
 import tempfile
 import threading
@@ -22,18 +23,27 @@ QUESTION = "Assalomu alaykum! Rasmda topshiriq sharti ko'rinmayapti, iltimos sha
 
 class FakeTg:
     """Records every call (thread-safe) and tracks how many send-type calls run at the same moment."""
-    SENDS = ("send_rich_message", "reply_to_message", "send_file", "send_album", "delete_message", "send_reaction",
-             "remove_reaction")
+
+    SENDS = (
+        "send_rich_message",
+        "reply_to_message",
+        "send_file",
+        "send_album",
+        "delete_message",
+        "send_reaction",
+        "remove_reaction",
+    )
 
     def __init__(self, delay=0.0):
         self.calls, self.delay = [], delay
         self.lock = threading.Lock()
         self.active = self.max_active = 0
-        self.times = []                     # (tool, chat, start, end)
+        self.times = []  # (tool, chat, start, end)
         self.posted = []
 
     def call(self, tool, args, timeout=120):
         import time
+
         send = tool in self.SENDS
         with self.lock:
             self.calls.append((tool, args))
@@ -63,43 +73,82 @@ class FakeTg:
         pass
 
     def tools(self, chat=None):
-        return [t for t, a in self.calls if t in self.SENDS and (chat is None or a.get("chat_id") == chat)]
+        return [
+            t
+            for t, a in self.calls
+            if t in self.SENDS and (chat is None or a.get("chat_id") == chat)
+        ]
 
     def texts(self, chat):
-        return [a.get("text", "") for t, a in self.calls if t == "send_rich_message" and a.get("chat_id") == chat]
+        return [
+            a.get("text", "")
+            for t, a in self.calls
+            if t == "send_rich_message" and a.get("chat_id") == chat
+        ]
 
 
 class FakeLLM:
     """llm.run stand-in. `solve`, `repair`, `lang_fix`, `verify` are queues or callables; every call is recorded."""
 
     def __init__(self):
-        self.calls = []                    # dicts: schema name, model, system, user, kwargs
+        self.calls = []  # dicts: schema name, model, system, user, kwargs
         self.lock = threading.Lock()
         self.kind = "task"
         self.solve, self.solve_assumed, self.repair, self.lang_fix = [], [], [], []
-        self.verify = {"verdict": "correct", "independent_answer": "4", "issues": "", "figure_ok": True,
-                       "bad_figures": [], "statement_matches": True, "contradicts_earlier": False, "issue_kind": "none"}
-        self.verify_queue = []             # verdict dicts returned first (one per verify call), then self.verify
-        self.error = None                  # an exception to raise on the next solve
-        self.error_always = None           # ... or on every solve
+        self.verify = {
+            "verdict": "correct",
+            "independent_answer": "4",
+            "issues": "",
+            "figure_ok": True,
+            "bad_figures": [],
+            "statement_matches": True,
+            "contradicts_earlier": False,
+            "issue_kind": "none",
+        }
+        self.verify_queue = []  # verdict dicts returned first (one per verify call), then self.verify
+        self.error = None  # an exception to raise on the next solve
+        self.error_always = None  # ... or on every solve
 
     @staticmethod
     def solved(message=GOOD_UZ, status="solved", **kw):
-        return {"status": status, "problem_statement": "2+2", "final_answer": "4", "message": message,
-                "confidence": 0.95, "figures": [], "reading_changed": False, "disputed": False,
-                "drawing_only": False, "question": kw.pop("question", ""), **kw}
+        return {
+            "status": status,
+            "problem_statement": "2+2",
+            "final_answer": "4",
+            "message": message,
+            "confidence": 0.95,
+            "figures": [],
+            "reading_changed": False,
+            "disputed": False,
+            "drawing_only": False,
+            "question": kw.pop("question", ""),
+            **kw,
+        }
 
     def names(self):
         return [c["name"] for c in self.calls]
 
     def __call__(self, model, system, user, schema, images=(), timeout=0, **kw):
-        name = {id(TRIAGE_SCHEMA): "triage", id(SOLVE_SCHEMA): "solve", id(REPAIR_SCHEMA): "repair",
-                id(VERIFY_SCHEMA): "verify", id(LANG_FIX_SCHEMA): "lang_fix"}.get(id(schema), "other")
+        name = {
+            id(TRIAGE_SCHEMA): "triage",
+            id(SOLVE_SCHEMA): "solve",
+            id(REPAIR_SCHEMA): "repair",
+            id(VERIFY_SCHEMA): "verify",
+            id(LANG_FIX_SCHEMA): "lang_fix",
+        }.get(id(schema), "other")
         if name == "solve" and "Assume-and-state mode" in user:
             name = "solve_assumed"
         with self.lock:
-            self.calls.append({"name": name, "model": model, "system": system, "user": user, "kw": kw,
-                               "timeout": timeout})
+            self.calls.append(
+                {
+                    "name": name,
+                    "model": model,
+                    "system": system,
+                    "user": user,
+                    "kw": kw,
+                    "timeout": timeout,
+                }
+            )
         if name == "triage":
             return {"kind": self.kind, "reason": "", "reply_to_id": 11, "summary": "2+2"}
         if name in ("solve", "solve_assumed"):
@@ -127,10 +176,25 @@ class FakeLLM:
 
 
 def make_config(data_dir, **over):
-    cfg = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))   # the COMMITTED one (conftest)
-    cfg.update(data_dir=str(data_dir), mirror=[], handwrite=False, my_user_id=ME, chats=[GROUP], drafts_chat="me",
-               settle_seconds=0, languages={}, pages_only=[], links_ok=[], send_gap_seconds={}, reactions=False,
-               max_questions_per_hour=3, ask_questions=True)   # DECISION-012: off in production, the mechanism stays tested
+    cfg = json.loads(
+        (ROOT / "config.json").read_text(encoding="utf-8")
+    )  # the COMMITTED one (conftest)
+    cfg.update(
+        data_dir=str(data_dir),
+        mirror=[],
+        handwrite=False,
+        my_user_id=ME,
+        chats=[GROUP],
+        drafts_chat="me",
+        settle_seconds=0,
+        languages={},
+        pages_only=[],
+        links_ok=[],
+        send_gap_seconds={},
+        reactions=False,
+        max_questions_per_hour=3,
+        ask_questions=True,
+    )  # DECISION-012: off in production, the mechanism stays tested
     cfg.update(over)
     return cfg
 
@@ -156,16 +220,26 @@ class Base(unittest.TestCase):
         if self.svc.pool is not None:
             self.svc.pool.shutdown(wait=True)
 
-    def add(self, i, chat=GROUP, sender=HER, text="2+2 ni hisoblab bering, iltimos", age_seconds=0, **kw):
-        ts = datetime.fromtimestamp(datetime.now(timezone.utc).timestamp() - age_seconds, timezone.utc)
-        self.svc.store.add(chat, {"id": i, "sender": f"G [id={sender}]", "date": ts.isoformat(), "text": text, **kw}, ME)
+    def add(
+        self, i, chat=GROUP, sender=HER, text="2+2 ni hisoblab bering, iltimos", age_seconds=0, **kw
+    ):
+        ts = datetime.fromtimestamp(
+            datetime.now(timezone.utc).timestamp() - age_seconds, timezone.utc
+        )
+        self.svc.store.add(
+            chat,
+            {"id": i, "sender": f"G [id={sender}]", "date": ts.isoformat(), "text": text, **kw},
+            ME,
+        )
 
     def process(self, i=11, chat=GROUP, **kw):
         self.add(i, chat)
         self.svc.process(self.svc.store.rows(chat, [i]), **kw)
 
     def job(self):
-        return self.svc.store.db.execute("SELECT outcome, detail FROM jobs ORDER BY job DESC").fetchone()
+        return self.svc.store.db.execute(
+            "SELECT outcome, detail FROM jobs ORDER BY job DESC"
+        ).fetchone()
 
     def outcomes(self):
         return [r[0] for r in self.svc.store.db.execute("SELECT outcome FROM jobs ORDER BY job")]

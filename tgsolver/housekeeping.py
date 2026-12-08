@@ -6,13 +6,14 @@ needed again (a dispute, a reply to an old task) is downloaded from Telegram aga
 keep both for one day. Only files directly in these two folders are touched: state.db, jobs, figures,
 mirror copies and anything in a subfolder stay.
 """
+
 import logging
 import time
 from pathlib import Path
 
 log = logging.getLogger("tgsolver")
 FOLDERS = {"handwrite": "keep_pages_hours", "media": "keep_media_hours"}
-EVERY = 3600                       # seconds between two passes
+EVERY = 3600  # seconds between two passes
 
 
 def prune(data: Path, cfg: dict, now=None):
@@ -32,11 +33,14 @@ def prune(data: Path, cfg: dict, now=None):
                     n = p.stat().st_size
                     p.unlink()
                     files, size = files + 1, size + n
-            except OSError as e:          # in use or already gone: the next pass tries again
+            except OSError as e:  # in use or already gone: the next pass tries again
                 log.warning("housekeeping: %s: %s", p.name, e)
         done[folder] = (files, size)
     if any(f for f, _ in done.values()):
-        log.info("housekeeping: deleted %s", ", ".join(f"{k} {f} files {s / 1e6:.1f} MB" for k, (f, s) in done.items()))
+        log.info(
+            "housekeeping: deleted %s",
+            ", ".join(f"{k} {f} files {s / 1e6:.1f} MB" for k, (f, s) in done.items()),
+        )
     return done
 
 

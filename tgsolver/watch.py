@@ -9,6 +9,7 @@ Every chat is read anyway on the first cycle, after a server restart or a gap in
 any error, every `full_sweep_seconds` as a safety net, and always when the server has no event tools
 (the older fork): the service then polls exactly as before.
 """
+
 import logging
 import time
 
@@ -16,13 +17,25 @@ log = logging.getLogger("tgsolver")
 
 
 class Watcher:
-    def __init__(self, call, wait_seconds=15.0, full_sweep_seconds=300.0, clock=time.monotonic, sleep=time.sleep):
-        self.call, self.wait_seconds, self.full_sweep_seconds, self.clock = call, wait_seconds, full_sweep_seconds, clock
+    def __init__(
+        self,
+        call,
+        wait_seconds=15.0,
+        full_sweep_seconds=300.0,
+        clock=time.monotonic,
+        sleep=time.sleep,
+    ):
+        self.call, self.wait_seconds, self.full_sweep_seconds, self.clock = (
+            call,
+            wait_seconds,
+            full_sweep_seconds,
+            clock,
+        )
         self.sleep = sleep
-        self.enabled = True            # turned off for good when the server has no wait_for_events
+        self.enabled = True  # turned off for good when the server has no wait_for_events
         self.boot, self.seq = None, 0
         self.last_sweep = None
-        self.ids = {}                  # chat name or id as the service writes it -> marked numeric id
+        self.ids = {}  # chat name or id as the service writes it -> marked numeric id
 
     def chat_id(self, chat, my_id):
         """The marked numeric id events use for a watched chat; None when it cannot be resolved."""
@@ -35,7 +48,9 @@ class Watcher:
         else:
             try:
                 res = self.call("get_chat", {"chat_id": chat})
-                cid = int(res["id"]) if isinstance(res, dict) and res.get("id") is not None else None
+                cid = (
+                    int(res["id"]) if isinstance(res, dict) and res.get("id") is not None else None
+                )
             except Exception as e:
                 log.warning("watch: no id for %s: %s", chat, e)
                 cid = None
@@ -48,24 +63,34 @@ class Watcher:
         shortens that wait so the loop is awake exactly when a request finishes settling (2026-11-24: a batch
         that became ready between two long polls waited for the next one, up to wait_seconds)."""
         now = self.clock()
-        wait = self.wait_seconds if max_wait is None else max(1.0, min(self.wait_seconds, float(max_wait)))
+        wait = (
+            self.wait_seconds
+            if max_wait is None
+            else max(1.0, min(self.wait_seconds, float(max_wait)))
+        )
         sweep = self.last_sweep is None or now - self.last_sweep >= self.full_sweep_seconds
         if not self.enabled or sweep:
             if self.enabled:
-                self._advance(timeout=0)       # keep the event position current before a full read
+                self._advance(timeout=0)  # keep the event position current before a full read
             self.last_sweep = now
             return list(chats)
         try:
-            res = self.call("wait_for_events", {"after_seq": self.seq, "boot": self.boot,
-                                                "timeout": wait, "limit": 500},
-                            timeout=self.wait_seconds + 30)
+            res = self.call(
+                "wait_for_events",
+                {"after_seq": self.seq, "boot": self.boot, "timeout": wait, "limit": 500},
+                timeout=self.wait_seconds + 30,
+            )
         except Exception as e:
-            if "wait_for_events" in str(e) and ("Unknown tool" in str(e) or "not found" in str(e).lower()):
+            if "wait_for_events" in str(e) and (
+                "Unknown tool" in str(e) or "not found" in str(e).lower()
+            ):
                 log.info("watch: the server has no event tools, polling every chat")
                 self.enabled = False
             else:
                 log.warning("watch: events unavailable this cycle (%s), reading every chat", e)
-                self.sleep(self.wait_seconds)  # the wait did not happen: pause here, or the loop spins
+                self.sleep(
+                    self.wait_seconds
+                )  # the wait did not happen: pause here, or the loop spins
             self.last_sweep = now
             return list(chats)
         if not isinstance(res, dict) or "last_seq" not in res:
@@ -75,7 +100,10 @@ class Watcher:
             return list(chats)
         if res.get("reset") or res.get("gap"):
             self._take(res)
-            log.info("watch: event log %s, reading every chat", "restarted" if res.get("reset") else "has a gap")
+            log.info(
+                "watch: event log %s, reading every chat",
+                "restarted" if res.get("reset") else "has a gap",
+            )
             self.last_sweep = now
             return list(chats)
         self._take(res)
@@ -95,7 +123,9 @@ class Watcher:
         try:
             res = self.call("wait_for_events", {"after_seq": -1, "timeout": timeout, "limit": 1})
         except Exception as e:
-            if "wait_for_events" in str(e) and ("Unknown tool" in str(e) or "not found" in str(e).lower()):
+            if "wait_for_events" in str(e) and (
+                "Unknown tool" in str(e) or "not found" in str(e).lower()
+            ):
                 log.info("watch: the server has no event tools, polling every chat")
                 self.enabled = False
             return

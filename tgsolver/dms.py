@@ -5,10 +5,11 @@ colleagues are contacts, so their chats are never read, not even by triage. Bots
 service accounts and the owner's accounts are left out too. A chat where the owner wrote in the last
 half hour is the owner's own conversation: the service stays out of it.
 """
+
 import re
 import time
 
-SERVICE_IDS = {777000, 93372553, 42777}        # Telegram notifications, BotFather, Telegram
+SERVICE_IDS = {777000, 93372553, 42777}  # Telegram notifications, BotFather, Telegram
 BOT_NAME = re.compile(r"bot$", re.I)
 
 
@@ -17,8 +18,12 @@ TASK_WORDS = re.compile(
     r"limit|determinant|matritsa|vektor|test|savol|variant|javob|formula|grafik|chizma|kimyo|fizika|matematik|"
     r"geometri|algebra|mol\b|gramm?\b|massa|tezlik|kuch\b|energiya|zaryad|reaksiya|eritma|"
     r"задач|реш|найд|вычисл|уравнен|пример|ечим|масала|мисол|топинг",
-    re.I)
-MATH_TEXT = re.compile(r"\d\s*[-+*/^=<>≤≥√]\s*[\dxyzabn(]|[=<>≤≥]\s*\d|[√∫∑π]|\b[a-z]\s*\^|\b(sin|cos|tg|ln|log)\b", re.I)
+    re.I,
+)
+MATH_TEXT = re.compile(
+    r"\d\s*[-+*/^=<>≤≥√]\s*[\dxyzabn(]|[=<>≤≥]\s*\d|[√∫∑π]|\b[a-z]\s*\^|\b(sin|cos|tg|ln|log)\b",
+    re.I,
+)
 
 
 def looks_like_a_task(text, media):
@@ -39,13 +44,15 @@ class DMWatch:
     def __init__(self, svc):
         self.svc = svc
         cfg = svc.cfg
-        self.enabled = cfg.get("watch_dms", False)   # config.json turns it on
+        self.enabled = cfg.get("watch_dms", False)  # config.json turns it on
         self.scan_every = cfg.get("dm_scan_seconds", 60)
         self.contacts_every = cfg.get("dm_contacts_seconds", 600)
-        self.grace = cfg.get("dm_grace_seconds", 600)        # a first message this recent is still answered
+        self.grace = cfg.get(
+            "dm_grace_seconds", 600
+        )  # a first message this recent is still answered
         self.owner_quiet = cfg.get("dm_owner_quiet_seconds", 1800)
         self.ignore = {int(x) for x in cfg.get("dm_ignore", [])}
-        self.active = {}                  # chat id (str) -> when it was first seen
+        self.active = {}  # chat id (str) -> when it was first seen
         self.contacts, self.contacts_at, self.scanned_at = set(), 0.0, 0.0
 
     def refresh_contacts(self):
@@ -81,7 +88,7 @@ class DMWatch:
             if self.allowed(c):
                 self.active.setdefault(key, time.time())
             else:
-                self.active.pop(key, None)      # became a contact, for instance
+                self.active.pop(key, None)  # became a contact, for instance
         return list(self.active)
 
     def since(self, chat):
@@ -94,5 +101,7 @@ class DMWatch:
         # the service's own answers are 'me' too: only what the owner typed counts
         row = self.svc.store.db.execute(
             "SELECT max(ts) FROM messages WHERE chat=? AND status='me' AND id NOT IN "
-            "(SELECT msg_id FROM sent WHERE chat=?)", (chat, chat)).fetchone()
+            "(SELECT msg_id FROM sent WHERE chat=?)",
+            (chat, chat),
+        ).fetchone()
         return bool(row and row[0] and time.time() - row[0] < self.owner_quiet)

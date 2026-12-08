@@ -1,0 +1,20 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+# PR1 (0007): tooling and caller only. Lint and typing debt is listed per file in pyproject.toml
+# with a shortcut reason; PR2 (the L3 move) removes those entries.
+jobs:
+  ci:
+    uses: menarzullayev/.github/.github/workflows/ci-python.yml@v1.4
+    with:
+      coverage-source: tgsolver
+      diff-cover-min: 0
+      required-files: false
+      fluent-check: false
