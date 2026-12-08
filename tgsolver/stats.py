@@ -109,21 +109,21 @@ def compute(db: Any, cfg: Any, live_chats: Any, days: Any = None) -> Any:
             + drafts
         )
         rows.append(
-            dict(
-                chat=c,
-                live=c in live_chats,
-                msgs=m[0],
-                people=m[1],
-                tasks=tasks,
-                answers=len(answers),
-                alive=len(answers) - deleted,
-                deleted=deleted,
-                drafts=drafts,
-                checked=oc["checked_ok"],
-                wait=statistics.median(waits) / 60 if waits else None,
-                thanks=thanks,
-                cost=cost,
-            )
+            {
+                "chat": c,
+                "live": c in live_chats,
+                "msgs": m[0],
+                "people": m[1],
+                "tasks": tasks,
+                "answers": len(answers),
+                "alive": len(answers) - deleted,
+                "deleted": deleted,
+                "drafts": drafts,
+                "checked": oc["checked_ok"],
+                "wait": statistics.median(waits) / 60 if waits else None,
+                "thanks": thanks,
+                "cost": cost,
+            }
         )
     rows.sort(key=lambda r: (-r["answers"], -r["tasks"]))
     total = {
@@ -175,23 +175,23 @@ def compute(db: Any, cfg: Any, live_chats: Any, days: Any = None) -> Any:
         drafts_chat,
         max(since, usage_from or 0),
     )[0][0]
-    return dict(
-        days=days,
-        rows=rows,
-        total=total,
-        reasons=reasons.most_common(6),
-        stages=stages,
-        usage_from=usage_from,
-        daily=dict(sorted(daily.items())),
-        first=first,
-        priced=priced,
-        live=len(live_chats),
-        figures=q(
+    return {
+        "days": days,
+        "rows": rows,
+        "total": total,
+        "reasons": reasons.most_common(6),
+        "stages": stages,
+        "usage_from": usage_from,
+        "daily": dict(sorted(daily.items())),
+        "first": first,
+        "priced": priced,
+        "live": len(live_chats),
+        "figures": q(
             "SELECT count(*) FROM sent WHERE kind='reply' AND figure IS NOT NULL "
             "AND msg_id=first_id AND created>=?",
             since,
         )[0][0],
-    )
+    }
 
 
 def period_text(data: Any) -> Any:

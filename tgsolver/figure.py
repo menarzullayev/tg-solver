@@ -440,16 +440,16 @@ def render(spec: dict[str, Any], out_path: Any, image_size: Any = None) -> str:
         ax.plot(q[:, 0], q[:, 1], color=RED, lw=1.3)
         if an.get("label"):
             requests.append(
-                dict(
-                    text=an["label"],
-                    at=at,
-                    prefer=at - P[an["at"]] @ cam,
-                    size=10.5,
-                    color=RED,
-                    center=True,
-                    dists=(0, 8, 14),
-                    order=1,
-                )
+                {
+                    "text": an["label"],
+                    "at": at,
+                    "prefer": at - P[an["at"]] @ cam,
+                    "size": 10.5,
+                    "color": RED,
+                    "center": True,
+                    "dists": (0, 8, 14),
+                    "order": 1,
+                }
             )
     for p in spec["points"]:
         if not p.get("show", True):
@@ -459,17 +459,17 @@ def render(spec: dict[str, Any], out_path: Any, image_size: Any = None) -> str:
         away = away / np.linalg.norm(away) if np.linalg.norm(away) > 1e-9 else np.array([0.0, 1.0])
         ax.plot(q[0], q[1], "o", ms=4, color=INK)
         requests.append(
-            dict(
-                text=p["name"],
-                at=q,
-                prefer=away,
-                size=13,
-                weight="bold",
-                color=INK,
-                center=True,
-                dists=(13, 18),
-                order=0,
-            )
+            {
+                "text": p["name"],
+                "at": q,
+                "prefer": away,
+                "size": 13,
+                "weight": "bold",
+                "color": INK,
+                "center": True,
+                "dists": (13, 18),
+                "order": 0,
+            }
         )
     for r in requests:
         r.setdefault("dists", (6, 11, 17))

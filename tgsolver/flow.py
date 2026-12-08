@@ -7,6 +7,7 @@ section is started before the previous process has finished it) is computed here
 drawing always agrees with the arithmetic of the method, whatever the reply says.
 """
 
+import itertools
 import math
 from typing import Any
 
@@ -97,7 +98,7 @@ def crew_days(durations: Any, workers: Any) -> Any:
     ends = [s + sum(r[j] for r in durations) for j, s in enumerate(starts)]
     cuts = sorted(set(starts + ends + [0.0, total]))
     steps: list[Any] = []
-    for a, b in zip(cuts, cuts[1:]):
+    for a, b in itertools.pairwise(cuts):
         w = sum(workers[j] for j in range(len(starts)) if starts[j] <= a < ends[j])
         if steps and steps[-1][2] == w:
             steps[-1] = (steps[-1][0], b, w)
@@ -207,7 +208,7 @@ def render(spec: Any, out_path: Any) -> str:
                 ha="center" if wide else ("right" if rising else "left"),
                 fontsize=8.5,
                 color="#1f4e79",
-                bbox=dict(fc="white", ec="none", pad=0.5, alpha=0.85),
+                bbox={"fc": "white", "ec": "none", "pad": 0.5, "alpha": 0.85},
             )
         low.axhline(peak, color="#c0392b", ls="--", lw=1)
         low.text(

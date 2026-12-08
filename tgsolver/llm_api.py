@@ -168,9 +168,9 @@ def pack_schema(schema: Any) -> Any:
                     "description": "A JSON value, encoded as a string, that matches this JSON "
                     "Schema: " + json.dumps(items, separators=(",", ":")),
                 }
-                paths.append((path + [name], items))
+                paths.append(([*path, name], items))
             elif sub.get("type") == "object":
-                walk(sub, path + [name])
+                walk(sub, [*path, name])
 
     walk(schema, [])
     return schema, paths
@@ -379,13 +379,13 @@ def run(
     output_config = {"format": {"type": "json_schema", "schema": strict_schema(packed)}}
     if effort:
         output_config["effort"] = effort
-    kwargs = dict(
-        model=model_id,
-        max_tokens=max_tokens_for(model_id, max_budget_usd),
-        system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
-        messages=[{"role": "user", "content": content}],
-        output_config=output_config,
-    )
+    kwargs = {
+        "model": model_id,
+        "max_tokens": max_tokens_for(model_id, max_budget_usd),
+        "system": [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
+        "messages": [{"role": "user", "content": content}],
+        "output_config": output_config,
+    }
     deadline = time.monotonic() + timeout
     message = None
     try:

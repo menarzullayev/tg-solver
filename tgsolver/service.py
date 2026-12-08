@@ -242,7 +242,7 @@ def with_situation(specs: Any, new: Any, message: Any) -> Any:
             order.append(sp)
             marks.append(len(order))
         order.append(s)
-        place[i] = marks + [len(order)]
+        place[i] = [*marks, len(order)]
 
     def mark(m: Any) -> Any:
         i = int(m.group(1) or 1)

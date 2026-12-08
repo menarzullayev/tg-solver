@@ -16,6 +16,7 @@ Only aggregates are read or written: counts, ages, costs. No message text, no na
 
 import collections
 import datetime as dt
+import itertools
 import json
 import re
 import sqlite3
@@ -179,7 +180,9 @@ def find_restarts(crash_lines: Any, planned: Any) -> Any:
         ts = _local_ts(m.group(2)) if m else None
         if m and ts is not None:
             runs.append((int(m.group(1)), ts))
-    return [Restart(pid, prev, ts, prev in planned) for (prev, _), (pid, ts) in zip(runs, runs[1:])]
+    return [
+        Restart(pid, prev, ts, prev in planned) for (prev, _), (pid, ts) in itertools.pairwise(runs)
+    ]
 
 
 # ---------------------------------------------------------------- database signals

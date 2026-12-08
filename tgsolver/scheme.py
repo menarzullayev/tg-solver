@@ -339,7 +339,7 @@ def _arrow(ax: Any, x0: Any, y0: Any, x1: Any, y1: Any, colour: Any = INK, lw: A
         "",
         (x1, y1),
         (x0, y0),
-        arrowprops=dict(arrowstyle="-|>", color=colour, lw=lw, shrinkA=0, shrinkB=0),
+        arrowprops={"arrowstyle": "-|>", "color": colour, "lw": lw, "shrinkA": 0, "shrinkB": 0},
     )
 
 
@@ -509,7 +509,7 @@ def _tree(plt: Any, sc: Any, title: Any) -> Any:
             ha="center",
             va="center",
             zorder=3,
-            bbox=dict(boxstyle="round,pad=0.3", fc="white", ec=c, lw=1.5),
+            bbox={"boxstyle": "round,pad=0.3", "fc": "white", "ec": c, "lw": 1.5},
         )
     return fig
 
@@ -584,7 +584,7 @@ def _numline(plt: Any, sc: Any, title: Any) -> Any:
         "",
         (x1 + pad * 0.95, 0),
         (x0 - pad * 0.95, 0),
-        arrowprops=dict(arrowstyle="-|>", color=INK, lw=1.8),
+        arrowprops={"arrowstyle": "-|>", "color": INK, "lw": 1.8},
     )
     for t in ln.get("ticks") or []:
         ax.plot([t, t], [-0.12, 0.12], color=INK, lw=1.4)
