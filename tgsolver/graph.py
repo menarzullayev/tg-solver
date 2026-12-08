@@ -6,6 +6,7 @@ Expressions come from the model, so they are never passed to eval(): they are pa
 
 import ast
 import math
+from typing import Any
 
 import numpy as np
 
@@ -213,7 +214,7 @@ def compile_expr(expr: str, var: str = "x"):
     return evaluate
 
 
-def label_anchor(normal):
+def label_anchor(normal: Any) -> tuple[str, str]:
     """Text alignment that keeps a label wholly on the side its offset points to, so a long
     label never runs back across the line it describes."""
     ha = "left" if normal[0] > 0.35 else "right" if normal[0] < -0.35 else "center"

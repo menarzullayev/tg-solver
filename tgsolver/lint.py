@@ -21,8 +21,9 @@ TELEGRAM_LIMIT = 20000  # rich messages: a 19 909-character one was accepted on 
 FIGURE_MARK = "{{figure}}"
 FIGURE_REF = "tg://photo?id=f1"  # figure 1; send() renumbers to the p1, p2 ... the server expects
 FIGURE_MARK_RE = re.compile(r"\{\{figure(?:\s+(\d))?\}\}")
-# the section a reply must open with, by the language of its group; an Uzbek group is answered in the
-# person's own language and script (decision of 2026-11-08), a Russian group always in Russian
+# the section a reply must open with, by the language of its group; an Uzbek group is
+# answered in the person's own language and script (decision of 2026-11-08), a Russian group
+# always in Russian
 STATEMENT = {"uz": ("**Shart", "**Шарт", "**Условие"), "ru": ("**Условие",)}
 
 BLOCK = re.compile(r"\$\$(.+?)\$\$", re.S)
@@ -39,9 +40,9 @@ def visible_len(tex: str) -> int:
     return len(t)
 
 
-def lint(text: str) -> list:
+def lint(text: str) -> list[str]:
     """Return a list of problems; empty means the message fits a phone screen."""
-    problems = []
+    problems: list[str] = []
     text = text.replace("\\$", "")  # an escaped dollar is a character, not a formula
     if text.count("$$") % 2:
         problems.append("unbalanced $$")
@@ -83,9 +84,11 @@ def cell_width(cell: str) -> int:
     return sum(visible_len(p) if i % 2 else len(p) for i, p in enumerate(parts))
 
 
-def lint_tables(text: str) -> list:
+def lint_tables(text: str) -> list[str]:
     """Compact HTML tables: the only table form that stays narrow on a phone."""
-    problems, rows, tables, start = [], None, 0, 0
+    problems: list[str] = []
+    rows: list[list[str]] | None = None
+    tables, start = 0, 0
     for n, line in enumerate(text.splitlines(), 1):
         s = line.strip()
         if rows is None:
@@ -134,9 +137,10 @@ def lint_tables(text: str) -> list:
     return problems
 
 
-def lint_details(text: str) -> list:
+def lint_details(text: str) -> list[str]:
     """Collapsible sections: well formed, few, and never hiding the answer."""
-    problems, depth, opened = [], 0, 0
+    problems: list[str] = []
+    depth, opened = 0, 0
     lines = text.splitlines()
     for n, line in enumerate(lines, 1):
         s = line.strip()
@@ -169,9 +173,10 @@ def lint_details(text: str) -> list:
     return problems
 
 
-def blocks_of(text: str) -> list:
+def blocks_of(text: str) -> list[str]:
     """Blank-line separated blocks, with each <details>...</details> kept whole."""
-    out, inside = [], False
+    out: list[str] = []
+    inside = False
     for block in text.split("\n\n"):
         if inside:
             out[-1] += "\n\n" + block
@@ -188,10 +193,11 @@ def figure_ref(n: int) -> str:
     return f"tg://photo?id=f{n}"
 
 
-def place_figures(text: str, figures: dict) -> str:
+def place_figures(text: str, figures: dict[int, str]) -> str:
     """Turn each {{figure N}} line into the picture N (figures: number -> caption); drop marks of
     pictures that are missing. A picture without a mark goes after the statement."""
-    out, placed = [], set()
+    out: list[str] = []
+    placed: set[int] = set()
     for block in blocks_of(text):
         m = FIGURE_MARK_RE.fullmatch(block.strip())
         if not m:
@@ -206,7 +212,7 @@ def place_figures(text: str, figures: dict) -> str:
     return "\n\n".join(out)
 
 
-def _caption(text):
+def _caption(text: str | None) -> str:
     # only brackets and line breaks could end the ![caption](url) syntax early; parentheses are fine
     return " ".join(re.sub(r"[\[\]]", " ", text or "").split())
 
@@ -224,26 +230,30 @@ SELF_TALK = re.compile(
 )
 
 
-def lint_reply(text: str, language: str = "uz") -> list:
-    """lint() plus what every reply must have: the task stated in full near the top, in the group's language."""
+def lint_reply(text: str, language: str = "uz") -> list[str]:
+    """lint() plus what every reply must have: the task stated in full near the top, in the
+    group's language."""
     problems = lint(text)
     talk = SELF_TALK.search(text)
     if talk:
-        # 2026-12-08 review: "variantlar matni menga berilmagan" went out while the options were in the photo
+        # 2026-12-08 review: "variantlar matni menga berilmagan" went out while the options were
+        # in the photo
         problems.append(
             f'the reply talks about you or your input ("{talk.group(0)[:60]}"): remove it, '
             "read the material again and state only the solution"
         )
     if not any(b.strip().startswith(STATEMENT[language]) for b in blocks_of(text)[:4]):
         problems.append(
-            f"no {STATEMENT[language][0]}.** section near the top: state the complete task, every given value"
+            f"no {STATEMENT[language][0]}.** section near the top: state the complete task, "
+            "every given value"
         )
     return problems
 
 
-def split_message(text: str, limit: int = TELEGRAM_LIMIT) -> list:
+def split_message(text: str, limit: int = TELEGRAM_LIMIT) -> list[str]:
     """Split on blank lines so no part exceeds Telegram's message size."""
-    parts, cur = [], ""
+    parts: list[str] = []
+    cur = ""
     for para in blocks_of(text):
         if cur and len(cur) + len(para) + 2 > limit:
             parts.append(cur)

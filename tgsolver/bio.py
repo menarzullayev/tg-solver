@@ -1,9 +1,9 @@
 """Biology checks a program can do for certain (owner decision of 2026-11-10).
 
-Chargaff's rule for double-stranded DNA: A = T and G = C, so the four shares add up to 100%. A reply
-paragraph about DNK that gives both shares of a pair must give equal ones. Paragraphs about one
-strand (zanjir) or about RNA are left alone: there the rule does not hold. The arithmetic of genetics
-and molecular-biology answers is checked by tgsolver.arith like any other.
+Chargaff's rule for double-stranded DNA: A = T and G = C, so the four shares add up to 100%.
+A reply paragraph about DNK that gives both shares of a pair must give equal ones. Paragraphs
+about one strand (zanjir) or about RNA are left alone: there the rule does not hold. The
+arithmetic of genetics and molecular-biology answers is checked by tgsolver.arith like any other.
 """
 
 import re
@@ -15,17 +15,17 @@ SHARE = re.compile(
 )
 
 
-def shares(paragraph):
+def shares(paragraph: str) -> dict[str, float]:
     """{"A": 20.0, ...} from "A = 20%" style statements; C and S (sitozin) and Ts are one base."""
-    out = {}
+    out: dict[str, float] = {}
     for base, num in SHARE.findall(paragraph):
         base = {"S": "C", "Ts": "C"}.get(base, base)
         out.setdefault(base, float(num.replace("{,}", ".").replace(",", ".")))
     return out
 
 
-def check(message):
-    problems = []
+def check(message: str) -> list[str]:
+    problems: list[str] = []
     for para in re.split(r"\n\s*\n", message):
         if not DNA.search(para) or NOT_DOUBLE.search(para):
             continue
