@@ -20,8 +20,10 @@ import json
 import re
 import sqlite3
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 TASHKENT = dt.timezone(dt.timedelta(hours=5))  # no daylight saving in Uzbekistan
 ALERT_TYPES = ("loop_silent", "infra_burst", "unplanned_restart", "daily_cost", "no_replies_24h")
@@ -66,7 +68,7 @@ class Thresholds:
 # ---------------------------------------------------------------- small readers (all tolerant)
 
 
-def _local_ts(text):
+def _local_ts(text: Any) -> Any:
     """'2026-11-17 12:39:04' in the machine's local time (how logging and lifecycle write it) -> epoch."""
     try:
         return dt.datetime.strptime(text, "%Y-%m-%d %H:%M:%S").timestamp()
@@ -74,7 +76,7 @@ def _local_ts(text):
         return None
 
 
-def parse_log_line(line):
+def parse_log_line(line: Any) -> Any:
     """(epoch, level, message) or None for a continuation / malformed line."""
     m = LOG_LINE.match(line.rstrip("\r\n"))
     if not m:
@@ -83,7 +85,7 @@ def parse_log_line(line):
     return None if ts is None else (ts, m.group(2), m.group(3))
 
 
-def read_tail(path, max_bytes=LOG_TAIL_BYTES):
+def read_tail(path: Any, max_bytes: Any = LOG_TAIL_BYTES) -> Any:
     """Last lines of a text file; [] when it is missing or unreadable."""
     try:
         with open(path, "rb") as f:
@@ -97,16 +99,16 @@ def read_tail(path, max_bytes=LOG_TAIL_BYTES):
     return lines[1:] if size > max_bytes and lines else lines  # the first line may be cut
 
 
-def classify(message):
+def classify(message: Any) -> Any:
     for name, pat in INFRA_CLASSES:
         if pat.search(message):
             return name
     return None
 
 
-def infra_errors(lines, since, until=None):
+def infra_errors(lines: Any, since: Any, until: Any = None) -> Any:
     """Counter of infrastructure error classes among WARNING+ log lines with since <= time < until."""
-    out = collections.Counter()
+    out: collections.Counter[Any] = collections.Counter()
     for line in lines:
         p = parse_log_line(line)
         if (
@@ -122,7 +124,7 @@ def infra_errors(lines, since, until=None):
     return out
 
 
-def read_run(path):
+def read_run(path: Any) -> Any:
     """run.json as a dict with a numeric 'alive', or None (missing, malformed, clean exit)."""
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
@@ -137,7 +139,7 @@ def read_run(path):
     return data
 
 
-def planned_pids(data_dir, log_lines=()):
+def planned_pids(data_dir: Any, log_lines: Any = ()) -> Any:
     """Pids of runs that were stopped on purpose: the live stop.request, the durable planned-stops.jsonl
     that stop.ps1 appends to, and the "previous run pid=N was stopped by" lines a later start logs."""
     pids = set()
@@ -168,7 +170,7 @@ class Restart:
     planned: bool
 
 
-def find_restarts(crash_lines, planned):
+def find_restarts(crash_lines: Any, planned: Any) -> Any:
     """Every run line after the first is a restart of the run before it; planned when that previous
     pid was stopped on purpose. Lines that are not run headers (faulthandler traces) are ignored."""
     runs = []
@@ -183,35 +185,35 @@ def find_restarts(crash_lines, planned):
 # ---------------------------------------------------------------- database signals
 
 
-def connect(db):
+def connect(db: Any) -> Any:
     if isinstance(db, sqlite3.Connection):
         return db, False
     conn = sqlite3.connect(str(db), timeout=5)
     return conn, True
 
 
-def ensure_schema(conn):
+def ensure_schema(conn: Any) -> Any:
     conn.executescript(SCHEMA)
     conn.commit()
 
 
-def tashkent_day(ts):
+def tashkent_day(ts: Any) -> Any:
     return dt.datetime.fromtimestamp(ts, TASHKENT).date()
 
 
-def day_bounds(day):
+def day_bounds(day: Any) -> Any:
     start = dt.datetime(day.year, day.month, day.day, tzinfo=TASHKENT)
     return start.timestamp(), (start + dt.timedelta(days=1)).timestamp()
 
 
-def _one(conn, sql, *args):
+def _one(conn: Any, sql: Any, *args: Any) -> Any:
     try:
         return conn.execute(sql, args).fetchone()[0]
     except sqlite3.Error:
         return None  # a table that does not exist yet is "no data", not a crash
 
 
-def cost_between(conn, start, end):
+def cost_between(conn: Any, start: Any, end: Any) -> Any:
     return round(
         _one(conn, "SELECT coalesce(sum(cost), 0) FROM usage WHERE ts>=? AND ts<?", start, end)
         or 0.0,
@@ -219,7 +221,7 @@ def cost_between(conn, start, end):
     )
 
 
-def replies_between(conn, start, end, drafts_chat="me"):
+def replies_between(conn: Any, start: Any, end: Any, drafts_chat: Any = "me") -> Any:
     """Answers posted in groups (one per first_id, as tgsolver/stats.py counts them)."""
     return (
         _one(
@@ -234,7 +236,7 @@ def replies_between(conn, start, end, drafts_chat="me"):
     )
 
 
-def history_start(conn):
+def history_start(conn: Any) -> Any:
     """When the service first recorded anything: the oldest job or posted message."""
     vals = [
         v
@@ -250,15 +252,22 @@ def history_start(conn):
 @dataclass
 class Signals:
     now: float
-    loop_age: float = None  # seconds since the loop was last alive; None = unknown
+    loop_age: float | None = None  # seconds since the loop was last alive; None = unknown
     loop_planned: bool = False  # the run was stopped on purpose
-    infra: collections.Counter = field(default_factory=collections.Counter)
-    unplanned: list = field(default_factory=list)  # Restart objects inside the restart window
+    infra: collections.Counter[Any] = field(default_factory=collections.Counter)
+    unplanned: list[Any] = field(default_factory=list)  # Restart objects inside the restart window
     cost_today: float = 0.0
-    replies_24h: int = None  # None = not enough history to judge
+    replies_24h: int | None = None  # None = not enough history to judge
 
 
-def collect(now, data_dir, conn, th=Thresholds(), drafts_chat="me", cycle_ts=None):
+def collect(
+    now: Any,
+    data_dir: Any,
+    conn: Any,
+    th: Any = Thresholds(),
+    drafts_chat: Any = "me",
+    cycle_ts: Any = None,
+) -> Any:
     """All five signals. Every source may be missing or damaged; a missing one yields 'unknown'."""
     data_dir = Path(data_dir)
     log_lines = read_tail(data_dir / "service.log")
@@ -290,11 +299,11 @@ def collect(now, data_dir, conn, th=Thresholds(), drafts_chat="me", cycle_ts=Non
 # ---------------------------------------------------------------- alert engine
 
 
-def _mins(seconds):
+def _mins(seconds: Any) -> Any:
     return f"{seconds / 60:.0f} daq"
 
 
-def conditions(sig, th=Thresholds()):
+def conditions(sig: Any, th: Any = Thresholds()) -> Any:
     """{type: (active, detail)} for the five alert types."""
     out = {}
     out["loop_silent"] = (
@@ -328,30 +337,30 @@ def conditions(sig, th=Thresholds()):
 class Pending:
     type: str
     text: str
-    row: tuple  # (first_seen, last_sent, state) to store once it is sent
+    row: tuple[Any, ...]  # (first_seen, last_sent, state) to store once it is sent
 
 
 class AlertEngine:
     """Dedupe (1 alert per type per `realert_s`), recovery messages, state in health_alerts."""
 
-    def __init__(self, conn, th=Thresholds()):
+    def __init__(self, conn: Any, th: Any = Thresholds()) -> None:
         self.conn, self.th = conn, th
         ensure_schema(conn)
 
-    def row(self, typ):
+    def row(self, typ: Any) -> Any:
         r = self.conn.execute(
             "SELECT first_seen, last_sent, state FROM health_alerts WHERE type=?", (typ,)
         ).fetchone()
         return tuple(r) if r else (None, None, "ok")
 
-    def _store(self, typ, row):
+    def _store(self, typ: Any, row: Any) -> Any:
         self.conn.execute(
             "INSERT OR REPLACE INTO health_alerts (type, first_seen, last_sent, state) VALUES (?,?,?,?)",
             (typ, *row),
         )
         self.conn.commit()
 
-    def step(self, sig, now):
+    def step(self, sig: Any, now: Any) -> Any:
         """Messages to send now. State changes that need no message are stored at once; the others only
         when `commit` is called after the message was really sent."""
         pending = []
@@ -387,18 +396,20 @@ class AlertEngine:
                 self._store(typ, (first, last, "ok"))
         return pending
 
-    def commit(self, p):
+    def commit(self, p: Any) -> Any:
         self._store(p.type, p.row)
 
 
 # ---------------------------------------------------------------- daily report
 
 
-def _chat_label(chat):
+def _chat_label(chat: Any) -> Any:
     return "shaxsiy chat" if str(chat).lstrip("-").isdigit() else str(chat)
 
 
-def build_daily_report(db, day, drafts_chat="me", infra=None, restarts=None):
+def build_daily_report(
+    db: Any, day: Any, drafts_chat: Any = "me", infra: Any = None, restarts: Any = None
+) -> Any:
     """Markdown report for one Tashkent day (a datetime.date). Aggregates only: no message text, no
     people. `infra` (Counter of error classes) and `restarts` (list of Restart) come from the log files,
     which this function does not read; None leaves the line out. Counting rules follow tgsolver/stats.py
@@ -408,7 +419,7 @@ def build_daily_report(db, day, drafts_chat="me", infra=None, restarts=None):
     try:
         s, e = day_bounds(day)
 
-        def q(sql, *a):
+        def q(sql: Any, *a: Any) -> Any:
             try:
                 return conn.execute(sql, a).fetchall()
             except sqlite3.OperationalError:
@@ -440,7 +451,9 @@ def build_daily_report(db, day, drafts_chat="me", infra=None, restarts=None):
             e,
         )
         total_cost = sum(c for _, _, c in stages)
-        per_chat = collections.defaultdict(lambda: collections.Counter())
+        per_chat: dict[Any, collections.Counter[Any]] = collections.defaultdict(
+            lambda: collections.Counter()
+        )
         for chat, n in q(
             "SELECT chat, count(*) FROM jobs WHERE created>=? AND created<? AND outcome!='ignored' GROUP BY chat",
             s,
@@ -493,7 +506,9 @@ def build_daily_report(db, day, drafts_chat="me", infra=None, restarts=None):
 
 
 class Monitor:
-    def __init__(self, data_dir, db_path, th=Thresholds(), drafts_chat="me"):
+    def __init__(
+        self, data_dir: Any, db_path: Any, th: Any = Thresholds(), drafts_chat: Any = "me"
+    ) -> None:
         self.data_dir, self.db_path, self.th, self.drafts_chat = (
             Path(data_dir),
             db_path,
@@ -502,7 +517,7 @@ class Monitor:
         )
         self.checked_at = None
 
-    def _report_due(self, conn, now):
+    def _report_due(self, conn: Any, now: Any) -> Any:
         today = tashkent_day(now)
         if dt.datetime.fromtimestamp(now, TASHKENT).hour < self.th.report_hour:
             return None
@@ -512,7 +527,7 @@ class Monitor:
             return None
         return yesterday
 
-    def tick(self, now=None, send=None, cycle_ts=None):
+    def tick(self, now: Any = None, send: Any = None, cycle_ts: Any = None) -> Any:
         """Call once per poll. Returns the messages that were due (and sends each through `send(text)`
         when given). Throttled to one check per `check_every_s`. A message whose `send` raised is not
         recorded as sent, so it comes back on the next check."""
@@ -525,7 +540,9 @@ class Monitor:
         try:
             engine = AlertEngine(conn, self.th)
             sig = collect(now, self.data_dir, conn, self.th, self.drafts_chat, cycle_ts)
-            todo = [(p.text, lambda p=p: engine.commit(p)) for p in engine.step(sig, now)]
+            todo: list[tuple[Any, Callable[..., Any]]] = [
+                (p.text, lambda p=p: engine.commit(p)) for p in engine.step(sig, now)
+            ]
             day = self._report_due(conn, now)
             if day is not None:
                 s, e = day_bounds(day)
@@ -539,7 +556,7 @@ class Monitor:
                 text = build_daily_report(
                     conn, day, self.drafts_chat, infra_errors(lines, s, e), restarts
                 )
-                mark = lambda d=day: (
+                mark: Callable[..., Any] = lambda d=day: (
                     conn.execute(
                         "INSERT OR REPLACE INTO health_alerts (type, first_seen, last_sent, state) "
                         "VALUES (?,?,?,?)",
@@ -562,6 +579,15 @@ class Monitor:
         return out
 
 
-def tick(now, send=None, *, data_dir, db_path, th=Thresholds(), drafts_chat="me", cycle_ts=None):
+def tick(
+    now: Any,
+    send: Any = None,
+    *,
+    data_dir: Any,
+    db_path: Any,
+    th: Any = Thresholds(),
+    drafts_chat: Any = "me",
+    cycle_ts: Any = None,
+) -> Any:
     """One-shot form of Monitor.tick (no throttling between calls)."""
     return Monitor(data_dir, db_path, th, drafts_chat).tick(now, send, cycle_ts)

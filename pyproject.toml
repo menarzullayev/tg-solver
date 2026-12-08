@@ -156,9 +156,9 @@ select = ["E", "F", "W", "I", "N", "UP", "B", "A", "C4", "SIM", "S", "ASYNC", "R
 "tgsolver/plan.py" = ["B905", "C408", "RUF007"]  # shortcut: zip without strict in a fixed-length pair loop and dict() kwargs; reflow later
 "tgsolver/product.py" = ["E501", "T201"]  # data: long prompt strings; T201 print is the CLI output (HANDOFF CLI ruling)
 "tgsolver/reactions.py" = ["E501"]  # data: Uzbek prose docstring
+"tgsolver/health.py" = ["B905", "DTZ007", "E501", "E731", "N806", "RUF007", "S112", "SIM105"]  # shortcut: long lines, a lambda default, a loop with a short name, a bare except-pass and naive local-time checks; reflow later
 "tgsolver/llm.py" = ["E501", "S603", "SIM105"]  # shortcut: long lines and a try/except-pass; S603: argv list to our claude CLI, no shell
 "tgsolver/llm_api.py" = ["C408", "DTZ011", "E501", "E731", "RUF005"]  # shortcut: long lines, dict() kwargs, a local lambda; DTZ011: daily budget keyed on local date, by design
-"tgsolver/health.py" = ["B905", "DTZ007", "E501", "E731", "N806", "RUF007", "S112", "SIM105"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
 "tgsolver/mirror.py" = ["DTZ006", "E501"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
 "tgsolver/service.py" = ["B007", "C416", "DTZ005", "DTZ006", "E501", "E731", "F401", "I001", "N818", "RUF001", "RUF005", "RUF012", "S110", "S608", "SIM102", "SIM105", "SIM115", "SIM905", "T201", "UP031"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
 "tools/day_report.py" = ["B007", "DTZ005", "DTZ007", "E501", "F401", "RUF021", "T201"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
@@ -174,10 +174,6 @@ python_version = "3.14"
 strict = true
 files = ["tgsolver"]
 explicit_package_bases = true
-
-[[tool.mypy.overrides]]
-module = "tgsolver.health"
-disable_error_code = ["assignment", "no-untyped-call", "no-untyped-def", "type-arg", "var-annotated"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
 
 [[tool.mypy.overrides]]
 module = "tgsolver.mirror"
