@@ -89,6 +89,15 @@ class BlocksTest(unittest.TestCase):
             hw.render(md, Path(d) / "p")
         self.assertEqual(hw.FALLBACKS, [])
 
+    def test_a_marker_inside_a_display_formula_is_drawn_as_a_marker(self):
+        # icc_kimyo_guruh 2650751: "$$4x=20\Rightarrow ==x=5==$$" showed "= = x = 5 = =" on the page
+        md = "$$4x=20\\Rightarrow ==x=5==$$"
+        self.assertEqual(blocks(md), [("para", "$4x=20\\Rightarrow$ ==$x=5$==")])
+        hw.FALLBACKS.clear()
+        with tempfile.TemporaryDirectory() as d:
+            hw.render(md, Path(d) / "p")
+        self.assertEqual(hw.FALLBACKS, [])
+
     def test_matrices_are_split_out_of_a_formula(self):
         hw._setup()
         page = hw.Page()
