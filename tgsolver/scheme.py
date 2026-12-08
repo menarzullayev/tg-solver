@@ -471,8 +471,13 @@ def _tree(plt: Any, sc: Any, title: Any) -> Any:
 
     place(root)
     levels = max(depth.values()) + 1
+    # the picture grows with its labels: four-line matrix labels in a fixed 6.4 x 0.62 grid sat on each
+    # other (oliy_matematika_tv 2746584)
+    lines = max(_wrap(n["label"], 14).count("\n") + 1 for n in nodes)
+    row = max(0.62, 0.21 * lines + 0.3)  # inches per leaf: the wrapped label and its padding
     fig, ax = plt.subplots(
-        figsize=(6.4, max(2.2, 0.62 * leaf[0] + (0.5 if title else 0.1))), dpi=200
+        figsize=(max(6.4, 2.3 * levels), max(2.2, row * leaf[0] + (0.5 if title else 0.1))),
+        dpi=200,
     )
     xs: Callable[[Any], float] = lambda i: (
         depth[i] * (100.0 / max(levels - 1, 1)) * (0.82 if levels > 1 else 0)
