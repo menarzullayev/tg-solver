@@ -1,7 +1,9 @@
-"""The state database: a SQLAlchemy 2 async engine behind a sync facade (python-dependencies.md).
+"""The state database. SQLite runs on the synchronous pysqlite engine in the calling thread (a per-call
+event-loop hop cost about 1 ms per read). Other dialects (PostgreSQL, MySQL: policy python-dependencies.md)
+use the SQLAlchemy async engine behind a sync facade on a private loop thread.
 
-The workers are threads, so each call blocks on one private event loop. One lock keeps one
-transaction at a time, as the former single sqlite connection did (DECISION-006 T6).
+Either way one lock keeps one transaction at a time, as the former single sqlite connection did
+(DECISION-006 T6), and every transaction commits or rolls back as a whole.
 """
 
 import asyncio
@@ -11,7 +13,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, TypeVar
 
-from sqlalchemy import MetaData
+from sqlalchemy import Connection, MetaData, create_engine
 from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 
 T = TypeVar("T")
@@ -21,23 +23,24 @@ def database_url(target: Any, read_only: bool = False) -> str:
     """A DATABASE_URL of any dialect, or a plain path, which means the SQLite file at that path.
     `read_only` opens an existing SQLite file without write access (reports and measurements)."""
     s = str(target)
-    if read_only and "://" not in s:
-        return f"sqlite+aiosqlite:///file:{Path(s).as_posix()}?mode=ro&uri=true"
     if "://" not in s:
-        return f"sqlite+aiosqlite:///{Path(s).as_posix()}"
-    if s.startswith("sqlite:") and not s.startswith("sqlite+"):
-        return "sqlite+aiosqlite:" + s[len("sqlite:") :]
+        posix = Path(s).as_posix()
+        return f"sqlite:///file:{posix}?mode=ro&uri=true" if read_only else f"sqlite:///{posix}"
     return s
+
+
+def _is_sqlite(url: str) -> bool:
+    return url.startswith("sqlite")
 
 
 class Tx:
     """One open transaction. Rows are read before `Database.transaction` returns, as plain dicts."""
 
-    def __init__(self, db: Database, conn: AsyncConnection) -> None:
-        self._db, self._conn = db, conn
-
     def run(self, stmt: Any) -> Any:
-        return self._db.call(self._conn.execute(stmt))
+        raise NotImplementedError
+
+    def raw(self, sql: str, params: Any = ()) -> Any:
+        raise NotImplementedError
 
     def rows(self, stmt: Any) -> list[dict[str, Any]]:
         return [dict(r) for r in self.run(stmt).mappings()]
@@ -49,20 +52,86 @@ class Tx:
         return self.run(stmt).scalar()
 
 
+class SyncTx(Tx):
+    def __init__(self, conn: Connection) -> None:
+        self._conn = conn
+
+    def run(self, stmt: Any) -> Any:
+        return self._conn.execute(stmt)
+
+    def raw(self, sql: str, params: Any = ()) -> Any:
+        return self._conn.exec_driver_sql(sql, tuple(params))
+
+
+class AsyncTx(Tx):
+    def __init__(self, db: "AsyncDatabase", conn: AsyncConnection) -> None:
+        self._db, self._conn = db, conn
+
+    def run(self, stmt: Any) -> Any:
+        return self._db.call(self._conn.execute(stmt))
+
+    def raw(self, sql: str, params: Any = ()) -> Any:
+        return self._db.call(self._conn.exec_driver_sql(sql, tuple(params)))
+
+
 class Database:
+    """Facade: `transaction()` yields a Tx; `close()` may be called twice."""
+
     def __init__(
         self, target: Any, metadata: MetaData, *, wal: bool = False, read_only: bool = False
     ) -> None:
         self.url = database_url(target, read_only)
         self._lock = threading.RLock()
         self._closed = False
+        self._sqlite = _is_sqlite(self.url)
+        if self._sqlite:
+            args: dict[str, Any] = {"connect_args": {"timeout": 30, "check_same_thread": False}}
+            if "uri=true" in self.url:
+                args["connect_args"]["uri"] = True
+            self._engine = create_engine(self.url, **args)
+            if not read_only:
+                self._setup_sync(metadata, wal)
+        else:
+            self._async = AsyncDatabase(self.url, metadata, wal=wal, read_only=read_only)
+
+    def _setup_sync(self, metadata: MetaData, wal: bool) -> None:
+        if wal:
+            with self._engine.connect() as conn:
+                conn.exec_driver_sql("PRAGMA journal_mode=WAL")
+                conn.commit()
+        metadata.create_all(self._engine)
+
+    @contextmanager
+    def transaction(self) -> Iterator[Tx]:
+        if not self._sqlite:
+            with self._async.transaction() as tx:
+                yield tx
+            return
+        with self._lock, self._engine.begin() as conn:
+            yield SyncTx(conn)
+
+    def close(self) -> None:
+        if self._closed:  # closing twice is harmless, as with the former sqlite connection
+            return
+        self._closed = True
+        if self._sqlite:
+            self._engine.dispose()
+        else:
+            self._async.close()
+
+
+class AsyncDatabase:
+    """SQLAlchemy async engine on a private event loop; a sync facade for the worker threads."""
+
+    def __init__(
+        self, url: str, metadata: MetaData, *, wal: bool = False, read_only: bool = False
+    ) -> None:
+        self.url = url
+        self._lock = threading.RLock()
         self._loop = asyncio.new_event_loop()
         self._thread = threading.Thread(target=self._loop.run_forever, name="state-db", daemon=True)
         self._thread.start()
-        args: dict[str, Any] = {}
-        if self.url.startswith("sqlite"):
-            args["connect_args"] = {"timeout": 30, "uri": "uri=true" in self.url}
-        self._engine = create_async_engine(self.url, **args)
+        self._engine = create_async_engine(url)
         if not read_only:
             self.call(self._setup(metadata, wal))
 
@@ -70,10 +139,6 @@ class Database:
         return asyncio.run_coroutine_threadsafe(aw, self._loop).result()
 
     async def _setup(self, metadata: MetaData, wal: bool) -> None:
-        async with self._engine.connect() as conn:
-            conn = await conn.execution_options(isolation_level="AUTOCOMMIT")
-            if wal:
-                await conn.exec_driver_sql("PRAGMA journal_mode=WAL")
         async with self._engine.begin() as conn:
             await conn.run_sync(metadata.create_all)
 
@@ -81,11 +146,11 @@ class Database:
         return await self._engine.connect()
 
     @contextmanager
-    def transaction(self) -> Iterator[Tx]:
+    def transaction(self) -> Iterator[AsyncTx]:
         with self._lock:
             conn = self.call(self._open())
             try:
-                yield Tx(self, conn)
+                yield AsyncTx(self, conn)
                 self.call(conn.commit())
             except BaseException:
                 self.call(conn.rollback())
@@ -94,9 +159,6 @@ class Database:
                 self.call(conn.close())
 
     def close(self) -> None:
-        if self._closed:  # closing twice is harmless, as with the former sqlite connection
-            return
-        self._closed = True
         self.call(self._engine.dispose())
         self._loop.call_soon_threadsafe(self._loop.stop)
         self._thread.join()

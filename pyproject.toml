@@ -8,7 +8,6 @@ dependencies = [
     "pillow>=13.0.0",
     "ezdxf>=1.4.5",
     "sqlalchemy[asyncio]==2.1.10",
-    "aiosqlite==0.22.1",
 ]
 
 [project.optional-dependencies]
@@ -206,6 +205,3 @@ forbidden_modules = [
 ]
 # tgsolver.runtime joins this list when the runtime package exists (import-linter rejects missing modules)
 
-[tool.deptry.per_rule_ignores]
-# shortcut: aiosqlite is loaded by name from the URL (sqlite+aiosqlite, 0008.43), never imported
-DEP002 = ["aiosqlite"]

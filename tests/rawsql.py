@@ -29,7 +29,7 @@ class Rows(list):  # type: ignore[type-arg]
 def raw(store: Any, sql: str, params: Any = ()) -> Rows:
     """Run `sql` (qmark parameters) on the store's database and return its rows."""
     with store.db.transaction() as tx:
-        result = tx._db.call(tx._conn.exec_driver_sql(sql, tuple(params)))
+        result = tx.raw(sql, params)
         out = Rows()
         if not result.returns_rows:
             return out
