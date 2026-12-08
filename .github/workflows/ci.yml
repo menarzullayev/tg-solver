@@ -8,13 +8,15 @@ on:
 permissions:
   contents: read
 
-# PR1 (0007): tooling and caller only. Lint and typing debt is listed per file in pyproject.toml
-# with a shortcut reason; PR2 (the L3 move) removes those entries.
+# PR2c-2 (0007): L3 layout under tgsolver/modules; import-linter enforces the layer contracts,
+# deptry checks the dependencies. Lint debt left is listed per file in pyproject.toml with a shortcut reason.
 jobs:
   ci:
-    uses: menarzullayev/.github/.github/workflows/ci-python.yml@v1.4
+    uses: menarzullayev/.github/.github/workflows/ci-python.yml@v1.5
     with:
       coverage-source: tgsolver
       diff-cover-min: 0
       required-files: false
       fluent-check: false
+      import-linter: true
+      deptry: true

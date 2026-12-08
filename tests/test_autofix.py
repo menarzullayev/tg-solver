@@ -13,7 +13,7 @@ from tgsolver.autofix import (
     lift_inline,
     split_formula,
 )
-from tgsolver.lint import lint_reply, visible_len
+from tgsolver.modules.checks.domain.lint import lint_reply, visible_len
 
 HERE = Path(__file__).resolve().parent
 WIDE = r"x_1 = 3 + 4 + 5 + 6 + 7 + 8 + 9 + 10 + 11 + 12 = 75 \approx 74.9 \Rightarrow x = 7.5 \Rightarrow y = 15"

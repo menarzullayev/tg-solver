@@ -2,7 +2,7 @@
 
 import unittest
 
-from tgsolver import chem
+from tgsolver.modules.checks.domain import chem
 
 
 def check(text):

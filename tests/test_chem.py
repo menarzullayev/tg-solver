@@ -2,8 +2,8 @@
 
 import unittest
 
-from tgsolver import chem
-from tgsolver.chem import balance_problem as bp
+from tgsolver.modules.checks.domain import chem
+from tgsolver.modules.checks.domain.chem import balance_problem as bp
 
 
 class BalanceTest(unittest.TestCase):

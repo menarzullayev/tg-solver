@@ -5,7 +5,7 @@ flagged by mistake; every "caught" case is a real equality with one digit change
 
 import unittest
 
-from tgsolver import arith, bio
+from tgsolver.modules.checks.domain import arith, bio
 
 
 def ok(tex):

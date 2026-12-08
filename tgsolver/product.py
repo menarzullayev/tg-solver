@@ -17,8 +17,9 @@ import time
 from pathlib import Path
 from typing import Any, cast
 
-from . import arith, bio, chem, llm
-from .lint import lint_reply
+from . import llm
+from .modules.checks.domain import arith, bio, chem
+from .modules.checks.domain.lint import lint_reply
 from .service import REPAIR_SCHEMA, SOLVE_SCHEMA, VERIFY_SCHEMA
 
 ROOT = Path(__file__).resolve().parent.parent

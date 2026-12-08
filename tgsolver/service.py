@@ -23,11 +23,8 @@ from pathlib import Path
 from typing import Any, cast
 
 from . import (
-    arith,
     autofix,
     backlog,
-    bio,
-    chem,
     control,
     dmcopy,
     dms,
@@ -50,8 +47,15 @@ from . import (
 )
 from .disclosure import NOTES, REACTION_ASK, language_of, with_note, with_warnings
 from .grouprules import GroupRules
-from .lint import FIGURE_MARK_RE, lint_reply, place_figure, place_figures, split_message
 from .mcp_client import McpClient, McpError
+from .modules.checks.domain import arith, bio, chem
+from .modules.checks.domain.lint import (
+    FIGURE_MARK_RE,
+    lint_reply,
+    place_figure,
+    place_figures,
+    split_message,
+)
 from .plaintext import plain
 from .store import Store, parse_sender, sender_of
 

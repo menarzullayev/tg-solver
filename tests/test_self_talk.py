@@ -3,7 +3,7 @@ went out in fizika_masalayechim 108057 while the options were in the photo)."""
 
 import unittest
 
-from tgsolver.lint import lint_reply
+from tgsolver.modules.checks.domain.lint import lint_reply
 
 HEAD = "# 52-masala\n\n**Shart.** 33 g modda va 33 g antimodda.\n\n"
 
