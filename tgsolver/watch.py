@@ -12,6 +12,7 @@ any error, every `full_sweep_seconds` as a safety net, and always when the serve
 
 import logging
 import time
+from typing import Any
 
 log = logging.getLogger("tgsolver")
 
@@ -19,12 +20,12 @@ log = logging.getLogger("tgsolver")
 class Watcher:
     def __init__(
         self,
-        call,
-        wait_seconds=15.0,
-        full_sweep_seconds=300.0,
-        clock=time.monotonic,
-        sleep=time.sleep,
-    ):
+        call: Any,
+        wait_seconds: float = 15.0,
+        full_sweep_seconds: float = 300.0,
+        clock: Any = time.monotonic,
+        sleep: Any = time.sleep,
+    ) -> None:
         self.call, self.wait_seconds, self.full_sweep_seconds, self.clock = (
             call,
             wait_seconds,
@@ -35,14 +36,16 @@ class Watcher:
         self.enabled = True  # turned off for good when the server has no wait_for_events
         self.boot, self.seq = None, 0
         self.last_sweep = None
-        self.ids = {}  # chat name or id as the service writes it -> marked numeric id
+        self.ids: dict[
+            str, Any
+        ] = {}  # chat name or id as the service writes it -> marked numeric id
 
-    def chat_id(self, chat, my_id):
+    def chat_id(self, chat: Any, my_id: Any) -> Any:
         """The marked numeric id events use for a watched chat; None when it cannot be resolved."""
         if chat in self.ids:
             return self.ids[chat]
         if chat == "me":
-            cid = int(my_id)
+            cid: int | None = int(my_id)
         elif str(chat).lstrip("-").isdigit():
             cid = int(chat)
         else:
@@ -58,7 +61,7 @@ class Watcher:
             self.ids[chat] = cid
         return cid
 
-    def due(self, chats, my_id, max_wait=None):
+    def due(self, chats: Any, my_id: Any, max_wait: Any = None) -> Any:
         """The chats to read now. Blocks up to wait_seconds while it waits for an event; `max_wait` (seconds)
         shortens that wait so the loop is awake exactly when a request finishes settling (2026-11-24: a batch
         that became ready between two long polls waited for the next one, up to wait_seconds)."""
@@ -110,13 +113,13 @@ class Watcher:
         active = {int(e["chat_id"]) for e in res.get("events", []) if e.get("chat_id") is not None}
         return [c for c in chats if self.chat_id(c, my_id) in active]
 
-    def _take(self, res):
+    def _take(self, res: Any) -> Any:
         if isinstance(res, dict):
             self.boot = res.get("boot", self.boot)
             if res.get("last_seq") is not None:
                 self.seq = int(res["last_seq"])
 
-    def _advance(self, timeout):
+    def _advance(self, timeout: Any) -> Any:
         """Move the event position to "now" (after_seq=-1 replays nothing): every chat is read right after
         this, so earlier events are covered; events that arrive during the read come in the next wait and
         at worst make one chat be read again, which the store ignores."""

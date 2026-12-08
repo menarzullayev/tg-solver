@@ -6,6 +6,7 @@ Case Kimyo_masala_yech1m 283380 (2026-11-08): a chemistry task typed with a font
 
 import re
 import unicodedata
+from typing import Any
 
 # letters that only ever appear here as decoration: their presence switches on the full fold
 DECOR = {
@@ -29,7 +30,7 @@ MATH_ALNUM = re.compile("[\U0001d400-\U0001d7ff]")
 _DECOR = re.compile("|".join(sorted(map(re.escape, DECOR), key=len, reverse=True)))
 
 
-def plain(text):
+def plain(text: Any) -> Any:
     """The text in plain letters; ordinary Latin, Cyrillic and Greek text comes back unchanged."""
     if not text:
         return text

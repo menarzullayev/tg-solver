@@ -1,7 +1,9 @@
 """Keep watched groups in one Telegram folder and out of the category folders that would also show them."""
 
+from typing import Any
 
-def place(tg, chat, folder_title):
+
+def place(tg: Any, chat: Any, folder_title: Any) -> Any:
     """Add `chat` to the folder titled `folder_title` and exclude it from every other folder that shows
     groups by category (e.g. "Group", "Unread"). Returns a short report; one failing folder does not stop
     the others."""
@@ -11,7 +13,7 @@ def place(tg, chat, folder_title):
         return f"folder: '{folder_title}' topilmadi"
     done, failed = [], []
 
-    def run(title, tool, args, ok):
+    def run(title: Any, tool: Any, args: Any, ok: Any) -> Any:
         try:
             r = str(tg.call(tool, args, timeout=60))
         except Exception as e:

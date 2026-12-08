@@ -9,13 +9,14 @@ import logging
 import shutil
 import time
 from pathlib import Path
+from typing import Any
 
 log = logging.getLogger("tgsolver")
 MARK = "IMAGE_PROCESS_FAILED"
 KEEP = 30  # cases; the oldest are removed
 
 
-def paths_of(args):
+def paths_of(args: Any) -> Any:
     one = args.get("file_path")
     return [
         str(p)
@@ -27,7 +28,7 @@ def paths_of(args):
     ]
 
 
-def describe(path):
+def describe(path: Any) -> Any:
     data = Path(path).read_bytes()
     out = {"file": Path(path).name, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
     try:
@@ -42,7 +43,7 @@ def describe(path):
     return out
 
 
-def keep(data_dir, chat, tool, original, sent, error):
+def keep(data_dir: Any, chat: Any, tool: Any, original: Any, sent: Any, error: Any) -> Any:
     """Copy what was sent and the pictures it was made from; returns the folder, or None. Never raises."""
     try:
         root = Path(data_dir) / "rejected"

@@ -7,6 +7,7 @@ a removed one is logged and reported to the owner, and a second removal in a row
 """
 
 import time
+from typing import Any
 
 SURVIVAL_DELAY = 600  # 10 minutes, as decided
 SURVIVAL_WINDOW = (
@@ -17,7 +18,7 @@ SCHEMA = """CREATE TABLE IF NOT EXISTS survival (
     chat TEXT, msg_id INTEGER, checked REAL, alive INTEGER, PRIMARY KEY (chat, msg_id))"""
 
 
-def due(conn, chats, now=None):
+def due(conn: Any, chats: Any, now: Any = None) -> Any:
     """[(chat, first message id)] of replies in `chats` that are old enough and not checked yet."""
     now = now or time.time()
     if not chats:
@@ -33,7 +34,7 @@ def due(conn, chats, now=None):
     return [(c, m) for c, m in rows if (c, m) not in done]
 
 
-def gone(result, msg_id):
+def gone(result: Any, msg_id: Any) -> Any:
     """True when a get_messages result shows the message as removed (empty, or not returned at all)."""
     data = result.get("data") if isinstance(result, dict) else result
     if isinstance(data, dict):
@@ -44,7 +45,7 @@ def gone(result, msg_id):
     return True
 
 
-def record(conn, chat, msg_id, alive, now=None):
+def record(conn: Any, chat: Any, msg_id: Any, alive: Any, now: Any = None) -> Any:
     """Store the verdict; True when this removal is the second in a row in that chat."""
     conn.execute(SCHEMA)
     last = conn.execute(

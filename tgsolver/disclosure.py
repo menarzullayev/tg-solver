@@ -6,6 +6,7 @@ The wording is the owner's choice; it is added by code, so it never varies and i
 """
 
 import re
+from typing import Any
 
 # DECISION-014 (owner, 2026-11-23): ONE short line everywhere (pages, captions, rich messages): the long closing quote with
 # "mustaqil tekshiruvdan o'tkazildi" is gone. NOTES (the closing quote) and FOOTER_NOTES (the page footer) are the same text.
@@ -23,7 +24,7 @@ REACTION_ASK = {
 UZ_CYRILLIC = set("ЎўҚқҒғҲҳ")
 
 
-def language_of(text):
+def language_of(text: Any) -> Any:
     """'ru', 'uz_cyr' or 'uz' from the reply itself: its statement section, else its letters."""
     if re.search(r"\*\*Условие", text):
         return "ru"
@@ -77,7 +78,7 @@ def split_note(text: str) -> tuple[str, str]:
     return text, lang
 
 
-def plain_math(x):
+def plain_math(x: Any) -> Any:
     """A checker finding as readers see math, without LaTeX: "1\\ \\text{MeV} = 1{,}6\\cdot10^{-13}: 1 ≠ 1.6e-13"
     went out raw in a group warning (fizika_masalayechim 108057, 2026-12-08)."""
     s = str(x)
@@ -96,7 +97,7 @@ def plain_math(x):
     return re.sub(r"\s+", " ", s).strip()
 
 
-def with_warnings(text, kinds, details=None):
+def with_warnings(text: Any, kinds: Any, details: Any = None) -> Any:
     """The reply with one warning quote per gate that let it through ("reading", "chem"), before the AI note.
     `details` ({kind: [what the gate could not confirm]}) names the first two (owner's choice of 2026-11-20)."""
     lang = language_of(text)
@@ -118,7 +119,7 @@ def with_warnings(text, kinds, details=None):
     return text
 
 
-def with_note(text):
+def with_note(text: Any) -> Any:
     """The reply with the note as a closing quote; a reply that already ends with it is left alone."""
     note = NOTES[language_of(text)]
     if note in text:
