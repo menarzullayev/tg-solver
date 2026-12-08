@@ -2816,7 +2816,9 @@ def single_instance(data: Path) -> Any:
     try:
         import msvcrt
 
-        msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        cast(Any, msvcrt).locking(
+            lock.fileno(), cast(Any, msvcrt).LK_NBLCK, 1
+        )  # Windows only; mypy on Linux CI has no msvcrt
     except ImportError:
         import fcntl
 
