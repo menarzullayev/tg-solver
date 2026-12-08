@@ -246,6 +246,15 @@ class StoreTest(unittest.TestCase):
         )
         self.assertTrue(self.s.answered_by_me("g", [1]))
 
+    def test_a_rich_reply_we_sent_is_an_answer_without_stored_text(self):
+        # kimyodan_masalalar_guruh 2645781: the rich answer is stored with no text, so the photo looked open
+        self.s.add("g", self.msg(1, "A [id=5]", 1000, media="photo"), my_id=9)
+        self.s.add("g", self.msg(2, "Me [id=9]", 1005, reply_to=1, text=""), my_id=9)
+        self.assertFalse(self.s.answered_by_me("g", [1]))
+        self.s.record_sent("g", [2], "reply", "g", 1, [1], "# Javob")
+        self.assertTrue(self.s.answered_by_me("g", [1]))
+        self.assertEqual(self.s.answered_ids("g", [1, 2]), {1})
+
     def test_a_picture_from_the_owner_is_an_answer(self):
         self.s.add("g", self.msg(1, "A [id=5]", 1000, text="yechib bering"), my_id=9)
         self.s.add("g", self.msg(2, "Me [id=9]", 1005, reply_to=1, text="", media="photo"), my_id=9)

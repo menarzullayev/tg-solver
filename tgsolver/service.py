@@ -1837,11 +1837,12 @@ class Service:
     def chat_text(self, context, batch, images):
         # our question about a task leaves it open: the person's reply must still be taken up
         questions = self.store.question_ids(context[0]["chat"]) if context else set()
-        answered = {
-            r["reply_to"]
-            for r in context
-            if r["status"] == "me" and r["reply_to"] and r["id"] not in questions
-        }
+        # our answer posted after the batch counts too: a photo answered while "qarab yuboringlar" waited was
+        # solved a second time (kimyodan_masalalar_guruh 2645780, IDC_chat 166506, 2026-12-08)
+        rows = [*context, *batch]
+        answered = (
+            self.store.answered_ids(rows[0]["chat"], [r["id"] for r in rows]) if rows else set()
+        )
         waiting = {r["reply_to"] for r in context if r["id"] in questions}
         img_no = {mid: n for n, (mid, _) in enumerate(images, 1)}
         lines = []
