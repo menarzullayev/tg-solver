@@ -203,4 +203,3 @@ forbidden_modules = [
     "tgsolver.modules.*.presentation",
 ]
 # tgsolver.runtime joins this list when the runtime package exists (import-linter rejects missing modules)
-
