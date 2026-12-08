@@ -6,7 +6,9 @@ a schematic chain or a generic R-COOH says nothing about the answer being wrong.
 
 import re
 from collections import Counter
+from collections.abc import Mapping
 from fractions import Fraction
+from typing import Any
 
 MASS = {
     "H": 1.008,
@@ -90,7 +92,7 @@ class Unparsed(ValueError):
     pass
 
 
-def _clean(tex):
+def _clean(tex: str) -> str:
     t = ARROW.sub("→", tex)  # before the spaces go: \rightarrow H would become one word
     t = re.sub(r"\\(?:left|right)(?=[(\[\]).])", "", t)
     while True:
@@ -104,7 +106,7 @@ def _clean(tex):
     return re.sub(r"\s+", "", t)
 
 
-def _charge(text):
+def _charge(text: str) -> int:
     """'2-' , '+' , '3+' -> a number."""
     m = re.fullmatch(r"(\d*)([+-])|([+-])(\d+)", text)
     if not m:
@@ -113,7 +115,7 @@ def _charge(text):
     return int(num or 1) * (1 if sign == "+" else -1)
 
 
-def _species(text):
+def _species(text: str) -> tuple[Counter[str], Fraction]:
     """Atoms and charge of one formula, coefficient included: returns (Counter, charge)."""
     coef = Fraction(1)
     m = re.match(r"\\d?t?frac\{(\d+)\}\{(\d+)\}", text)
@@ -127,7 +129,8 @@ def _species(text):
         raise Unparsed("empty")
     if re.fullmatch(r"e(?:\^\{?-\}?)?", text):
         return Counter(), -coef
-    atoms, charge = Counter(), Fraction(0)
+    atoms: dict[str, Fraction] = {}
+    charge: Fraction = Fraction(0)
     for part_no, part in enumerate(text.split("·")):
         mult = Fraction(1)
         if part_no:  # the water of a hydrate: CuSO4·5H2O
@@ -136,13 +139,14 @@ def _species(text):
                 mult, part = Fraction(int(m.group(0))), part[m.end() :]
         a, ch = _formula(part)
         for k, v in a.items():
-            atoms[k] += v * mult
+            atoms[k] = atoms.get(k, Fraction(0)) + v * mult
         charge += ch * mult
     return Counter({k: v * coef for k, v in atoms.items()}), charge * coef
 
 
-def _formula(text):
-    stack, i, charge = [Counter()], 0, 0
+def _formula(text: str) -> tuple[Counter[str], Any]:
+    stack: list[Counter[str]] = [Counter()]
+    i, charge = 0, 0
     while i < len(text):
         ch = text[i]
         if ch in "([":
@@ -174,16 +178,17 @@ def _formula(text):
     return stack[0], charge
 
 
-def _count(text, i):
+def _count(text: str, i: int) -> tuple[int, int]:
     m = re.compile(r"_\{(\d+)\}|_(\d)|(\d+)").match(text, i)
     if not m:
         return 1, i
     return int(m.group(1) or m.group(2) or m.group(3)), m.end()
 
 
-def _side(text):
+def _side(text: str) -> list[str]:
     """Split at + signs that are not a charge."""
-    parts, cur, depth, i = [], "", 0, 0
+    parts: list[str] = []
+    cur, depth, i = "", 0, 0
     while i < len(text):
         c = text[i]
         if c == "^":
@@ -212,15 +217,16 @@ def _side(text):
 OX_STATE = re.compile(r"([A-Z][a-z]?)\^\{?[+-]\d*\}?")
 
 
-def balance_problem(tex):
+def balance_problem(tex: str) -> str | None:
     """None when the reaction balances or cannot be read; otherwise what does not balance."""
     pieces = ARROW.split(_clean(tex))
     if len(pieces) != 2:
         return None
     try:
-        sides = []
+        sides: list[tuple[Counter[str], Any]] = []
         for piece in pieces:
-            atoms, charge = Counter(), Fraction(0)
+            atoms: Counter[str] = Counter()
+            charge: Fraction = Fraction(0)
             for sp in _side(piece):
                 a, ch = _species(sp)
                 atoms.update(a)
@@ -231,7 +237,8 @@ def balance_problem(tex):
     # "S^{-2} -> S^{+6}" (sign before the digit) is an oxidation-state change, not a reaction
     # (Kimyo_Sertifikat_Chat 785030); an ion charge "Fe^{3+}" (digit first) is still checked
     states = [OX_STATE.fullmatch(p.strip()) for p in pieces]
-    if all(states) and states[0].group(1) == states[1].group(1):
+    first, second = states[0], states[1]
+    if first and second and first.group(1) == second.group(1):
         return None
     (la, lc), (ra, rc) = sides
     diff = {k: la[k] - ra[k] for k in set(la) | set(ra) if la[k] != ra[k]}
@@ -246,12 +253,12 @@ def balance_problem(tex):
     return None
 
 
-def molar_mass(formula, table=MASS):
+def molar_mass(formula: str, table: Mapping[str, float] = MASS) -> float:
     atoms, _ = _species(_clean(formula))
     return sum(table[k] * float(v) for k, v in atoms.items())
 
 
-def _formulas(text):
+def _formulas(text: str) -> tuple[list[str], list[str]]:
     blocks = re.findall(r"\$\$(.+?)\$\$", text, re.S)
     inline = re.findall(
         r"(?<!\$)\$(?!\$)([^$\n]+?)\$(?!\$)", re.sub(r"\$\$.+?\$\$", "", text, flags=re.S)
@@ -259,9 +266,10 @@ def _formulas(text):
     return blocks, inline
 
 
-def _reactions(blocks):
+def _reactions(blocks: list[str]) -> list[str]:
     """Reactions, joining one that is broken over consecutive display blocks to fit a phone."""
-    out, cur = [], ""
+    out: list[str] = []
+    cur = ""
     for raw in blocks:
         b = raw.strip()
         if cur and re.match(
@@ -275,7 +283,8 @@ def _reactions(blocks):
     if cur:
         out.append(cur)
     # a block ending in an arrow or a plus continues in the next one
-    joined, i = [], 0
+    joined: list[str] = []
+    i = 0
     while i < len(out):
         cur = out[i]
         while re.search(
@@ -288,7 +297,7 @@ def _reactions(blocks):
     return joined
 
 
-def unknowns(message):
+def unknowns(message: str) -> set[str]:
     """Single letters the reply uses as names of unknown substances ("X va Y", "Y ning molyar massasi"),
     which must not be read as the elements Y (yttrium), B (boron) and so on."""
     plain = re.sub(r"\$\$.*?\$\$|\$[^$]*\$", " ", message, flags=re.S)
@@ -308,7 +317,7 @@ BALANCE_ASKED = re.compile(
 )
 
 
-def without_statement(message):
+def without_statement(message: str) -> str:
     """The reply minus its **Shart.** section: that is the person's task as written, and a scheme the task
     asks to balance ("tenglamani tenglashtiring") is unbalanced on purpose (Kimyo_Sertifikat_Chat 785030).
     The section ends at the next bold heading or ## heading; without one, at the end of its paragraph."""
@@ -326,19 +335,21 @@ def without_statement(message):
     return message[: m.start()] + message[stop:]
 
 
-def check(message):
+def check(message: str) -> list[str]:
     """Problems found in a reply; empty when everything readable is right."""
     blocks, inline = _formulas(without_statement(message))
     unknown = unknowns(message)
-    problems = []
+    problems: list[str] = []
     for tex in _reactions(blocks) + inline:
         if "\\mathrm" not in tex or "\\lim" in tex or not ARROW.search(tex):
             continue  # \mathrm marks chemistry; x\to 0 is mathematics
         # a mole ratio written as "1\ \mathrm{CO_2}\rightarrow1\ \mathrm{Ca(HCO_3)_2}" is no equation: a coefficient
         # followed by an escaped space on both sides (kimyodan_masalalar_guruh 2643749, 2026-11-20)
         arrow = ARROW.search(tex)
-        if re.match(r"\s*\d+\\\s", tex[: arrow.start()]) and re.match(
-            r"\s*\d+\\\s", tex[arrow.end() :]
+        if (
+            arrow is not None
+            and re.match(r"\s*\d+\\\s", tex[: arrow.start()])
+            and re.match(r"\s*\d+\\\s", tex[arrow.end() :])
         ):
             continue
         p = balance_problem(tex)

@@ -15,10 +15,11 @@ Group config `languages` (config.json) values: "uz" / "auto" / missing = follow 
 
 import re
 import threading
-from typing import NamedTuple, Optional
+from collections.abc import Iterable
+from typing import NamedTuple
 
 LANGUAGES = ("uz-latn", "uz-cyrl", "ru", "en")
-EXPECTED = LANGUAGES + ("cyrl",)
+EXPECTED = (*LANGUAGES, "cyrl")
 UNKNOWN = "unknown"
 AUTO = ("", "uz", "auto", "person", None)
 
@@ -294,7 +295,7 @@ class ScriptGuess(NamedTuple):
 
 
 class Resolved(NamedTuple):
-    lang: Optional[str]  # one of EXPECTED, or None = no expectation
+    lang: str | None  # one of EXPECTED, or None = no expectation
     source: str  # "override" | "detected" | "default" | "none"
     confidence: float
 
@@ -318,7 +319,7 @@ def _norm(w: str) -> str:
     )
 
 
-def _latin_words(words):
+def _latin_words(words: Iterable[str]) -> list[str]:
     return [w for w in words if len(w) >= 2 and _LAT.match(w) and w not in _MATH_WORDS]
 
 
@@ -364,7 +365,9 @@ def detect_script(text: str) -> ScriptGuess:
     return ScriptGuess(UNKNOWN, 0.0)
 
 
-def resolve_language(chat_language, message_texts=(), default=None) -> Resolved:
+def resolve_language(
+    chat_language: object, message_texts: Iterable[object] = (), default: str | None = None
+) -> Resolved:
     """What language must the reply be in. `chat_language` is config.json `languages[chat]` (None/"uz"/"auto" = follow
     the person). `message_texts` are the asker's messages, oldest first; the newest one with a confident reading wins.
     Cyrillic with no sign of Russian or Uzbek gives "cyrl"; nothing readable gives `default` (None = no expectation)."""
@@ -396,7 +399,9 @@ def resolve_language(chat_language, message_texts=(), default=None) -> Resolved:
     return Resolved(None, "none", 0.0)
 
 
-def expected_language(chat_language, message_texts=(), default=None) -> Optional[str]:
+def expected_language(
+    chat_language: object, message_texts: Iterable[object] = (), default: str | None = None
+) -> str | None:
     """resolve_language(...).lang: one of EXPECTED, or None when there is nothing to enforce."""
     return resolve_language(chat_language, message_texts, default).lang
 
@@ -416,24 +421,24 @@ _DIRECTIVE = {
 }
 
 
-def language_directive(lang) -> str:
+def language_directive(lang: str | None) -> str:
     """One paragraph for the USER turn (never the system prompt: the cached system prefix stays identical for every
     language). Empty string for no/unknown language. Prepend "\\n\\n" when appending to a user message."""
-    return _DIRECTIVE.get(lang, "")
+    return _DIRECTIVE.get(lang or "", "")
 
 
 # ---------------------------------------------------------------- lint
 _HEADER = {"uz-latn": "**Shart", "uz-cyrl": "**Шарт", "ru": "**Условие"}
 
 
-def _counts(p: str):
+def _counts(p: str) -> tuple[int, int]:
     words = _WORD.findall(p)
     cyr = len(_CYR.findall(p))
     lat = sum(len(w) for w in _latin_words(_norm(w) for w in words))
     return cyr, lat
 
 
-def lint_language(reply_markdown: str, expected_lang) -> list:
+def lint_language(reply_markdown: str, expected_lang: str | None) -> list[str]:
     """Deterministic post-check. Returns problems as "code: detail" strings ([] = fine, or nothing to judge).
     Codes: script, header, ru_has_uz_letters, uz_cyrl_vs_ru. Formulas, code, tags, links and numbers are ignored; prose
     shorter than MIN_LINT_LETTERS is not judged (but a wrong section header always is)."""
@@ -441,7 +446,7 @@ def lint_language(reply_markdown: str, expected_lang) -> list:
     if not lang:
         return []
     text = reply_markdown or ""
-    problems = []
+    problems: list[str] = []
     wrong = [k for k, h in _HEADER.items() if h in text and lang in _HEADER and k != lang]
     if wrong and lang in _HEADER and _HEADER[lang] not in text:
         problems.append(f"header: section label is for {wrong[0]}, expected {_HEADER[lang]}.")
@@ -466,7 +471,7 @@ def lint_language(reply_markdown: str, expected_lang) -> list:
     return problems
 
 
-def problem_codes(problems) -> list:
+def problem_codes(problems: Iterable[object]) -> list[str]:
     """The stable code of each problem string (the part before the colon), for counters."""
     return [str(x).split(":", 1)[0] for x in problems]
 
@@ -484,13 +489,13 @@ LANG_FIX_SCHEMA = {
 }
 
 
-def lang_fix_system(lang) -> str:
+def lang_fix_system(lang: str | None) -> str:
     """LANG_FIX_SYSTEM plus the directive of the required language."""
     d = language_directive(lang)
     return LANG_FIX_SYSTEM + ("\n\n" + d if d else "")
 
 
-def lang_fix_user(problems, message: str) -> str:
+def lang_fix_user(problems: Iterable[str], message: str) -> str:
     """User turn of the rewrite call."""
     return "Problems found:\n- " + "\n- ".join(problems) + f"\n\n<message>\n{message}\n</message>"
 
@@ -513,15 +518,15 @@ COUNTER_NAMES = (
 class Counters:
     """Thread-safe in-memory counters for the language gate; the caller decides when to log snapshot()."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._n = {k: 0 for k in COUNTER_NAMES}
+        self._n: dict[str, int] = dict.fromkeys(COUNTER_NAMES, 0)
 
     def bump(self, name: str, by: int = 1) -> None:
         with self._lock:
             self._n[name] = self._n.get(name, 0) + by
 
-    def snapshot(self) -> dict:
+    def snapshot(self) -> dict[str, int]:
         with self._lock:
             return dict(self._n)
 
@@ -534,7 +539,7 @@ class Counters:
         if r.lang:
             self.bump("lang_" + r.lang.replace("-", "_"))
 
-    def note_lint(self, problems) -> None:
+    def note_lint(self, problems: Iterable[object]) -> None:
         self.bump("lint_problem" if problems else "lint_ok")
         for c in problem_codes(problems):
             self.bump("problem_" + c)
