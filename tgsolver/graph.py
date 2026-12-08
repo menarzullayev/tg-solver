@@ -246,15 +246,15 @@ def draw_segment(
             xy=b,
             xytext=a,
             zorder=4,
-            arrowprops=dict(
-                arrowstyle="-|>",
-                color=INK,
-                lw=lw,
-                linestyle=ls,
-                shrinkA=0,
-                shrinkB=seg.get("shrink", 0),
-                mutation_scale=17,
-            ),
+            arrowprops={
+                "arrowstyle": "-|>",
+                "color": INK,
+                "lw": lw,
+                "linestyle": ls,
+                "shrinkA": 0,
+                "shrinkB": seg.get("shrink", 0),
+                "mutation_scale": 17,
+            },
         )
     else:
         ax.plot([a[0], b[0]], [a[1], b[1]], color=INK, lw=lw, ls=ls, solid_capstyle="round")
@@ -265,16 +265,16 @@ def draw_segment(
             normal = -normal
         if labels is not None:
             labels.append(
-                dict(
-                    text=seg["label"],
-                    at=mid,
-                    prefer=normal,
-                    size=11,
-                    color="#C00000",
-                    weight="normal",
-                    box=True,
-                    along=d,
-                )
+                {
+                    "text": seg["label"],
+                    "at": mid,
+                    "prefer": normal,
+                    "size": 11,
+                    "color": "#C00000",
+                    "weight": "normal",
+                    "box": True,
+                    "along": d,
+                }
             )
             return
         ha, va = label_anchor(normal)
@@ -288,7 +288,7 @@ def draw_segment(
             va=va,
             color="#C00000",
             zorder=6,
-            bbox=dict(boxstyle="round,pad=0.12", fc="white", ec="none", alpha=0.75),
+            bbox={"boxstyle": "round,pad=0.12", "fc": "white", "ec": "none", "alpha": 0.75},
         )
 
 
@@ -542,7 +542,7 @@ def render(spec: dict[str, Any], P: Mapping[str, Any], out_path: Any) -> str:
                 xytext=(7, 7),
                 fontsize=10.5,
                 color=INK,
-                bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="none", alpha=0.8),
+                bbox={"boxstyle": "round,pad=0.15", "fc": "white", "ec": "none", "alpha": 0.8},
             )
     for p in spec.get("points") or []:
         if p.get("show", True):

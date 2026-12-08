@@ -96,10 +96,8 @@ def expression(side: str, percent: bool = True) -> str | None:
         return None
     u = UNIT.search(s)
     if u:
-        if "%" in u.group(1):  # "80\text{ \%}"
-            s = s[: u.start()] + "\\%"
-        else:
-            s = s[: u.start()]
+        # "80\text{ \%}" keeps its percent sign
+        s = s[: u.start()] + "\\%" if "%" in u.group(1) else s[: u.start()]
     s = re.sub(r"\\left|\\right|\\[,;:! ]|~|\\displaystyle", " ", s)
     s = s.replace("{,}", ".").replace("−", "-").replace("–", "-")
     if re.search(r"\(\s*-?\d+\s*,\s*-?\d+", s):  # (1,2): coordinates or an index pair

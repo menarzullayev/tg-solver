@@ -98,7 +98,7 @@ def _vl(p: str) -> int:
 
 def _greedy(body: str, cuts: Any) -> Any:
     pieces, start, cur = [], 0, ""
-    bounds = cuts + [len(body)]
+    bounds = [*cuts, len(body)]
     for b in bounds:
         seg = body[start:b]
         if cur and _vl(cur + seg) > MAX_FORMULA_CHARS:

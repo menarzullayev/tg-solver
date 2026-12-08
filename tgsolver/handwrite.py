@@ -71,26 +71,26 @@ SHOW_DATE = (
 FOOTER_NOTE = ""  # one line beside the signature (DECISION-010); set per render
 RESULT, FORMULA, WARNING = "#7fc96e", "#d9731a", "#1f5fa8"  # marker, underline, warning ink
 PALETTES = {
-    "grid": dict(
-        bg="#fdfcf6",
-        ink="#1d3f8f",
-        red="#c62828",
-        mark="#c8f0b4",
-        quote="#5f6b7a",
-        sig="#66707d",
-        grid="#a9c8e8",
-        margin="#e57373",
-    ),
-    "sepia": dict(
-        bg="#f0dfb8",
-        ink="#4a2a10",
-        red="#8b1a1a",
-        mark="#7fc96e",
-        quote="#7a6240",
-        sig="#7a6240",
-        grid="#c9ad78",
-        margin="#e57373",
-    ),
+    "grid": {
+        "bg": "#fdfcf6",
+        "ink": "#1d3f8f",
+        "red": "#c62828",
+        "mark": "#c8f0b4",
+        "quote": "#5f6b7a",
+        "sig": "#66707d",
+        "grid": "#a9c8e8",
+        "margin": "#e57373",
+    },
+    "sepia": {
+        "bg": "#f0dfb8",
+        "ink": "#4a2a10",
+        "red": "#8b1a1a",
+        "mark": "#7fc96e",
+        "quote": "#7a6240",
+        "sig": "#7a6240",
+        "grid": "#c9ad78",
+        "margin": "#e57373",
+    },
 }
 
 
@@ -475,7 +475,7 @@ class Page:
                 va="center",
                 fontfamily="DejaVu Sans",
                 zorder=3,
-                bbox=dict(boxstyle="round,pad=0.2", fc=self.bg, ec="none"),
+                bbox={"boxstyle": "round,pad=0.2", "fc": self.bg, "ec": "none"},
             )
             width = t.get_window_extent(cast(Any, self.fig.canvas).get_renderer()).width * MM
             if width <= room or size == 7:
@@ -539,7 +539,7 @@ def pen_marker(ax: Any, x: Any, y: Any, w: Any, h: Any, colour: Any, rnd: Any) -
     n = max(4, int(w / 2))
     top = [(x + w * i / n, y + rnd.uniform(-0.25, 0.25)) for i in range(n + 1)]
     bot = [(x + w * i / n, y + h + rnd.uniform(-0.25, 0.25)) for i in range(n, -1, -1)]
-    pts = [(x - 0.6, y + h * 0.5)] + top + [(x + w + 0.7, y + h * 0.5)] + bot
+    pts = [(x - 0.6, y + h * 0.5), *top, (x + w + 0.7, y + h * 0.5), *bot]
     ax.add_patch(mpatches.Polygon(pts, closed=True, color=colour, alpha=0.52, zorder=2, lw=0))
     ax.add_patch(
         mpatches.Rectangle(
@@ -705,7 +705,7 @@ class Matrix:
 
     def draw(self, page: Any, x: Any, cy: Any, rnd: Any) -> Any:
         top, bot = cy - self.h / 2, cy + self.h / 2
-        ax, kw = page.ax, dict(color=self.colour, lw=1.0, zorder=3)
+        ax, kw = page.ax, {"color": self.colour, "lw": 1.0, "zorder": 3}
         if self.kind == "vmatrix":
             ax.plot([x + 0.4, x + 0.4], [top, bot], **kw)
             ax.plot([x + self.w - 0.4, x + self.w - 0.4], [top, bot], **kw)

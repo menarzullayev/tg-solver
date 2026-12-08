@@ -5,6 +5,7 @@ green areas, parking, plazas ...) and the proposed roads and paths as centre lin
 width. Both outputs are drawn here from that data, never from model-written code.
 """
 
+import itertools
 import math
 from typing import Any
 
@@ -116,7 +117,7 @@ def validate(plan: dict[str, Any]) -> dict[str, Any]:
             raise PlanError(f"unknown road kind {rd.get('kind')!r}")
         width = _num(rd.get("width"), "road width", 0.5, 40)
         pts = _pts(rd.get("points"), "road", 2)
-        if any(math.dist(a, b) < 1e-6 for a, b in zip(pts, pts[1:])):
+        if any(math.dist(a, b) < 1e-6 for a, b in itertools.pairwise(pts)):
             raise PlanError("road has two equal consecutive points")
         roads.append(
             {
@@ -218,7 +219,7 @@ def render(spec: Any, out_path: Any) -> str:
                 va="center",
                 fontsize=7.5,
                 zorder=5,
-                bbox=dict(fc="white", ec="none", alpha=0.7, pad=1),
+                bbox={"fc": "white", "ec": "none", "alpha": 0.7, "pad": 1},
             )
     # scale bar of a round length about a fifth of the width
     step = 10 ** math.floor(math.log10(w / 5))
