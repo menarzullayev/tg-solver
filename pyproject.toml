@@ -329,3 +329,7 @@ disable_error_code = ["assignment", "no-untyped-call", "no-untyped-def"]  # shor
 [[tool.mypy.overrides]]
 module = ["jsonschema", "jsonschema.*"]
 ignore_missing_imports = true  # untyped third-party: no stubs in the lock (not global)
+
+[tool.pytest.ini_options]
+# tests import helper modules from tests/ (wiring, test_control); needed with --import-mode=importlib (0007 template lesson)
+pythonpath = ["tests"]

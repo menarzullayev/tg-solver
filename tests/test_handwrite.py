@@ -1,5 +1,6 @@
 """Replies as handwritten notebook pages (prototype of 2026-11-04)."""
 
+import sys
 import tempfile
 import unittest
 import unittest.mock
@@ -371,6 +372,10 @@ class SignatureContrastTest(unittest.TestCase):
 class BaselineDotTest(unittest.TestCase):
     """MV Boli draws "." at half the x-height: "= 1." read as "= 1·" (prototype of 2026-11-10)."""
 
+    @unittest.skipUnless(
+        sys.platform == "win32",
+        "needs the Windows MV Boli font at C:/Windows/Fonts (not on Linux CI)",
+    )
     def test_prose_dots_move_to_the_baseline_and_formulas_keep_theirs(self):
         with unittest.mock.patch.object(hw, "FONT", Path(r"C:\Windows\Fonts\mvboli.ttf")):
             out = hw.baseline_dots("Demak, $f(x)=1.5$. 1. Hosilani 10.11.2026")

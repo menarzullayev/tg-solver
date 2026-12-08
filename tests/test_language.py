@@ -1,6 +1,7 @@
 """Groups are answered in their own language (decision of 2026-11-05: Alg_Matan writes in Russian)."""
 
 import json
+import sys
 import tempfile
 import unittest
 from datetime import datetime, timezone
@@ -184,6 +185,9 @@ class ProcessTest(unittest.TestCase):
         self.assertIn("Write the whole message in Russian", self.systems[id(REPAIR_SCHEMA)])
 
 
+@unittest.skipUnless(
+    sys.platform == "win32", "needs the Windows font set: Segoe Print and Segoe UI Symbol"
+)
 class HandwritingTest(unittest.TestCase):
     def test_cyrillic_is_written_by_hand_not_in_a_print_font(self):
         hw._setup()
