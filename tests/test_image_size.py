@@ -1,4 +1,5 @@
 """2026-11-20: an image over 8000 px a side made the API answer 400 and the task was dropped (oliy_matematika_tv 2746458)."""
+
 import io
 import tempfile
 import unittest

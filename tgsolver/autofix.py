@@ -8,13 +8,14 @@ SAFETY PROPERTY (enforced, tested): the pieces concatenated give back the origin
 pure spacing commands ignored). If a block cannot be cut safely it is left unchanged and the model-based repair runs.
 Never touched: code fences, headings, Markdown/HTML table rows, matrices, text with an unbalanced `$$`.
 """
+
 import re
 
 from .lint import INLINE, MATRIX, MAX_FORMULA_CHARS, visible_len
 
 REL = (r"\Longrightarrow", r"\Rightarrow", r"\approx", r"\equiv", r"\Leftrightarrow", r"\iff", r"=")
 OPEN, CLOSE = "{([", "})]"
-_ESC_DOLLAR = "\x00"   # an escaped dollar is a character, not a formula (same rule as lint.lint)
+_ESC_DOLLAR = "\x00"  # an escaped dollar is a character, not a formula (same rule as lint.lint)
 
 
 def _depth_walk(body: str):
@@ -66,7 +67,12 @@ def _cuts(body: str, level: int):
                     cuts.append(i)
                     break
         elif level == 2:
-            if body[i] in "+-" and body[:i].strip() and body[:i].rstrip()[-1] not in "=(+-*/^_,{" and not body[:i].rstrip().endswith("\\"):
+            if (
+                body[i] in "+-"
+                and body[:i].strip()
+                and body[:i].rstrip()[-1] not in "=(+-*/^_,{"
+                and not body[:i].rstrip().endswith("\\")
+            ):
                 cuts.append(i)
         else:  # level 3: after a top-level comma (lists): the next piece starts after the comma and the following spacing
             if body[i] == ",":
@@ -112,8 +118,14 @@ def _norm(t: str) -> str:
 def split_formula(body: str):
     """Return a list of pieces (each <= MAX_FORMULA_CHARS) whose concatenation equals `body`, or None if impossible."""
     body = body.strip()
-    if visible_len(body) <= MAX_FORMULA_CHARS or MATRIX.search(body) or "\\begin" in body or "\\\\" in body \
-            or "$" in body or "\n" in body:
+    if (
+        visible_len(body) <= MAX_FORMULA_CHARS
+        or MATRIX.search(body)
+        or "\\begin" in body
+        or "\\\\" in body
+        or "$" in body
+        or "\n" in body
+    ):
         return None
     pieces = [body]
     for level in (1, 2, 3):
@@ -140,13 +152,17 @@ def split_formula(body: str):
     # the safety property: nothing lost, nothing added (whitespace and pure spacing commands ignored)
     if _norm("".join(out)) != _norm(body):
         return None
-    if any((len(x) - len(x.rstrip("\\"))) % 2 for x in out):  # a dangling backslash would escape the closing $$
+    if any(
+        (len(x) - len(x.rstrip("\\"))) % 2 for x in out
+    ):  # a dangling backslash would escape the closing $$
         return None
     return out
 
 
 _PUNCT_AFTER = re.compile(r"^[\s.,;:]*")
-_WORDY = re.compile(r"(?<![\\A-Za-z])[A-Za-z]{4,}")   # a prose word between two stray `$` signs is not a formula
+_WORDY = re.compile(
+    r"(?<![\\A-Za-z])[A-Za-z]{4,}"
+)  # a prose word between two stray `$` signs is not a formula
 
 
 def _skip_line(stripped: str) -> bool:
@@ -171,7 +187,7 @@ def lift_inline(text: str) -> tuple:
             pieces = split_formula(body)
             if not pieces:
                 continue
-            before = line[pos:m.start()].strip()
+            before = line[pos : m.start()].strip()
             if before:
                 parts.append(before)
             parts.append("\n\n".join(f"$${x}$$" for x in pieces))
@@ -193,11 +209,13 @@ _MULTI = re.compile(r"^[ \t]*\$\$[ \t]*\n(.+?)\n[ \t]*\$\$[ \t]*$", re.S | re.M)
 
 def join_multiline_blocks(text: str) -> str:
     """`$$` alone on a line ... `$$` alone on a line  ->  one-line `$$...$$` (the rule: a block opens and closes on one line)."""
+
     def fix(m):
         if "$$" in m.group(1):
             return m.group(0)
         inner = " ".join(x.strip() for x in m.group(1).strip().splitlines() if x.strip())
         return f"$${inner}$$"
+
     return _MULTI.sub(fix, text)
 
 
@@ -253,7 +271,7 @@ def autofix(text: str) -> tuple:
     if not text or "$" not in text:
         return text, []
     masked = text.replace("\\$", _ESC_DOLLAR)
-    if masked.count("$$") % 2:      # unbalanced: pairing is unknowable, touch nothing
+    if masked.count("$$") % 2:  # unbalanced: pairing is unknowable, touch nothing
         return text, []
     changes: list = []
     parts = [(run if prot else _fix_run(run, changes)) for prot, run in _segments(masked)]

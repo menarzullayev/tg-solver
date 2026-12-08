@@ -12,6 +12,7 @@ Stages come from the `usage` rows (one per model call, timestamped when the call
 With the look ahead (DECISION-017) the triage call ends while the sender is still settling, so pre-triage no
 longer includes it: compare periods with --since/--until (the baseline before 2026-11-24 06:00 is in the decision file).
 """
+
 import argparse
 import collections
 import datetime
@@ -27,13 +28,18 @@ def pct(v, p):
 
 def load(db, since, until):
     c = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
-    mts = {(r[0], r[1]): (r[2], r[3]) for r in c.execute("SELECT chat, id, ts, media FROM messages")}
+    mts = {
+        (r[0], r[1]): (r[2], r[3]) for r in c.execute("SELECT chat, id, ts, media FROM messages")
+    }
     usage = collections.defaultdict(list)
-    for ts, chat, mid, stage, model in c.execute("SELECT ts, chat, msg_id, stage, model FROM usage ORDER BY ts"):
+    for ts, chat, mid, stage, model in c.execute(
+        "SELECT ts, chat, msg_id, stage, model FROM usage ORDER BY ts"
+    ):
         usage[(chat, mid)].append((ts, stage, model))
     rows = []
     for chat, origin, batch, target, created in c.execute(
-            "SELECT chat, origin_chat, batch_ids, target_id, created FROM sent WHERE kind='reply'"):
+        "SELECT chat, origin_chat, batch_ids, target_id, created FROM sent WHERE kind='reply'"
+    ):
         if created < since or created > until:
             continue
         ch = origin or chat
@@ -46,8 +52,14 @@ def load(db, since, until):
         t_msg = max((mts[(ch, i)][0] for i in ids if (ch, i) in mts), default=0)
         if not t_msg:
             continue
-        rows.append({"t_msg": t_msg, "sent": created, "u": usage[(ch, ids[-1])],
-                     "media": any(mts.get((ch, i), (0, None))[1] for i in ids)})
+        rows.append(
+            {
+                "t_msg": t_msg,
+                "sent": created,
+                "u": usage[(ch, ids[-1])],
+                "media": any(mts.get((ch, i), (0, None))[1] for i in ids),
+            }
+        )
     return rows
 
 
@@ -77,9 +89,13 @@ def report(rows, label):
     if not tot:
         print(f"== {label}: no answers with a usage trace in this period")
         return
-    print(f"\n== {label}  n={len(tot)}  END-TO-END median {st.median(tot):.0f}s  p75 {pct(tot, .75):.0f}s  p90 {pct(tot, .9):.0f}s")
+    print(
+        f"\n== {label}  n={len(tot)}  END-TO-END median {st.median(tot):.0f}s  p75 {pct(tot, 0.75):.0f}s  p90 {pct(tot, 0.9):.0f}s"
+    )
     for k, v in seg.items():
-        print(f"   {k:<42} median {st.median(v):5.1f}s  p75 {pct(v, .75):5.1f}s  p90 {pct(v, .9):6.1f}s  (n={len(v)})")
+        print(
+            f"   {k:<42} median {st.median(v):5.1f}s  p75 {pct(v, 0.75):5.1f}s  p90 {pct(v, 0.9):6.1f}s  (n={len(v)})"
+        )
     for th in (45, 60, 90, 120, 180):
         print(f"   answered within {th:3d}s: {100 * sum(t <= th for t in tot) / len(tot):4.0f}%")
 

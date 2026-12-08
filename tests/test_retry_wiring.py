@@ -1,4 +1,5 @@
 """DECISION-006 R1 wired into the service: infra failures wait in a persistent queue instead of an in-memory counter."""
+
 import time as real_time
 import unittest
 from unittest import mock
@@ -45,12 +46,12 @@ class InfraRetryTest(RetryBase):
         self.llm.error = INFRA
         self.svc.cycle()
         self.assertEqual(self.state(), "pending")
-        self.assertEqual(self.outcomes(), [])                                 # not finished, not failed
-        self.assertEqual(len(self.svc.store.ready_batches(0)), 1)             # still 'new'
+        self.assertEqual(self.outcomes(), [])  # not finished, not failed
+        self.assertEqual(len(self.svc.store.ready_batches(0)), 1)  # still 'new'
         calls = len(self.llm.calls)
-        self.svc.cycle()                                                      # a poll later: not due, nothing runs
+        self.svc.cycle()  # a poll later: not due, nothing runs
         self.assertEqual(len(self.llm.calls), calls)
-        self.clock.now += retry.INFRA_DELAYS[0] + 1                           # the first retry delay (60 s) is over
+        self.clock.now += retry.INFRA_DELAYS[0] + 1  # the first retry delay (60 s) is over
         self.svc.cycle()
         self.assertGreater(len(self.llm.calls), calls)
         self.assertEqual(self.outcomes(), ["replied"])
@@ -76,7 +77,7 @@ class InfraRetryTest(RetryBase):
         self.svc.cfg["reactions"] = False
         self.add(11)
         self.add(12, sender=8)
-        self.llm.error_always = INFRA                         # the service never recovers
+        self.llm.error_always = INFRA  # the service never recovers
         for _ in range(60):
             self.svc.cycle()
             self.clock.now += 600
@@ -84,12 +85,12 @@ class InfraRetryTest(RetryBase):
                 break
         self.assertEqual(self.outcomes(), ["stale", "stale"])
         self.assertEqual(self.state(), "stale")
-        self.svc.cycle()                                      # the next poll tells the owner
+        self.svc.cycle()  # the next poll tells the owner
         summaries = [t for t in self.tg.texts("me") if "Infratuzilma xatosi" in t]
-        self.assertEqual(len(summaries), 1)                   # ONE message for both requests
+        self.assertEqual(len(summaries), 1)  # ONE message for both requests
         self.assertIn("2 ta so'rov", summaries[0])
         self.assertIn("(1 ta chat)", summaries[0])
-        self.assertNotIn("2+2", summaries[0])                 # counts only, no message text
+        self.assertNotIn("2+2", summaries[0])  # counts only, no message text
         self.clock.now += 7200
         self.svc.cycle()
         self.assertEqual(len([t for t in self.tg.texts("me") if "Infratuzilma xatosi" in t]), 1)
@@ -98,7 +99,7 @@ class InfraRetryTest(RetryBase):
         self.add(11)
         with self.svc.retry_db() as db:
             retry.record_failure(db, ("grp", 11), INFRA, self.clock.now - 7300)
-        self.svc.cycle()                                      # first failure was over 2 h ago: stale, summary
+        self.svc.cycle()  # first failure was over 2 h ago: stale, summary
         self.assertEqual(len([t for t in self.tg.texts("me") if "Infratuzilma xatosi" in t]), 1)
         self.add(21)
         with self.svc.retry_db() as db:
@@ -116,10 +117,10 @@ class InfraRetryTest(RetryBase):
         self.llm.error = INFRA
         self.svc.cycle()
         self.assertEqual(self.state(), "pending")
-        self.clock.now += 61 + 120                            # now older than max_age_minutes
-        self.llm.kind = "none"                                # triage ignores it: proof that process() really ran
+        self.clock.now += 61 + 120  # now older than max_age_minutes
+        self.llm.kind = "none"  # triage ignores it: proof that process() really ran
         self.svc.cycle()
-        self.assertEqual(self.outcomes(), ["ignored"])        # not "stale"
+        self.assertEqual(self.outcomes(), ["ignored"])  # not "stale"
 
     def test_a_fresh_old_request_is_still_stale_by_age(self):
         self.add(11, age_seconds=181 * 60)
@@ -169,16 +170,18 @@ class ContentAndPermanentTest(RetryBase):
         self.add(11)
         self.llm.error = llm.LLMError("opus: timeout after 300s")
         self.svc.cycle()
-        self.assertEqual(self.state(), "pending")                  # first failure: waits for the retry
+        self.assertEqual(self.state(), "pending")  # first failure: waits for the retry
         self.assertEqual(self.outcomes(), [])
-        self.svc.cycle()                                           # not due yet: skipped
+        self.svc.cycle()  # not due yet: skipped
         self.assertEqual(self.svc.retry_attempts("grp", 11), 1)
         self.clock.sleep(retry.LLM_TIMEOUT_DELAY + 1)
-        self.llm.error = llm.LLMError("opus: timeout after 300s")   # the fake's error is one-shot: the retry times out too
-        self.svc.cycle()                                           # the one retry fails again
+        self.llm.error = llm.LLMError(
+            "opus: timeout after 300s"
+        )  # the fake's error is one-shot: the retry times out too
+        self.svc.cycle()  # the one retry fails again
         self.assertEqual(self.state(), "dropped")
         self.assertEqual(self.outcomes(), ["failed"])
-        for _ in range(3):                                         # nothing runs it again
+        for _ in range(3):  # nothing runs it again
             self.clock.sleep(4000)
             self.svc.cycle()
         self.assertEqual(self.outcomes(), ["failed"])
@@ -187,12 +190,14 @@ class ContentAndPermanentTest(RetryBase):
     def test_a_budget_stop_is_dropped_at_once_reported_once_and_never_retried(self):
         """The cap exists so a task cannot burn money; retrying it would burn the same cap again (M1: $1.15, then $1.43)."""
         self.add(11)
-        self.llm.error = llm.LLMError("opus: budget exceeded (error_max_budget_usd): Reached maximum budget ($1)")
+        self.llm.error = llm.LLMError(
+            "opus: budget exceeded (error_max_budget_usd): Reached maximum budget ($1)"
+        )
         self.svc.cycle()
         self.assertEqual(self.state(), "dropped")
         self.assertEqual(self.outcomes(), ["failed"])
         calls_after_first = self.llm.calls if hasattr(self.llm, "calls") else None
-        for _ in range(4):                       # later cycles must not run the task again
+        for _ in range(4):  # later cycles must not run the task again
             self.clock.sleep(4000)
             self.svc.cycle()
         self.assertEqual(self.outcomes(), ["failed"])

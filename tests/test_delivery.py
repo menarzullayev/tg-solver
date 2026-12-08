@@ -16,7 +16,7 @@ class PlaceFigureTest(unittest.TestCase):
         blocks = out.split("\n\n")
         self.assertEqual(blocks[2], f"![ABC uchburchak]({FIGURE_REF})")
         self.assertNotIn(FIGURE_MARK, out)
-        self.assertEqual(lint(out), [])                      # the picture line is phone-safe
+        self.assertEqual(lint(out), [])  # the picture line is phone-safe
 
     def test_mark_is_removed_when_there_is_no_picture(self):
         out = place_figure(TEXT, False)
@@ -31,7 +31,7 @@ class PlaceFigureTest(unittest.TestCase):
     def test_only_one_picture_and_caption_cannot_break_the_link(self):
         out = place_figure(TEXT + "\n\n{{figure}}", True, "a](http://evil) [b")
         self.assertEqual(out.count(FIGURE_REF), 1)
-        self.assertEqual(out.count("]("), 1)                # the caption did not smuggle in a second link
+        self.assertEqual(out.count("]("), 1)  # the caption did not smuggle in a second link
 
 
 class FakeTg:
@@ -57,14 +57,18 @@ class SendTest(unittest.TestCase):
         svc.send("grp", place_figure(TEXT, True, "t"), reply_to=7, photo=Path("f.png"))
         self.assertEqual(len(svc.tg.calls), 1)
         tool, args = svc.tg.calls[0]
-        self.assertEqual((tool, args["reply_to"], args["photos"]), ("send_rich_message", 7, ["f.png"]))
+        self.assertEqual(
+            (tool, args["reply_to"], args["photos"]), ("send_rich_message", 7, ["f.png"])
+        )
 
     def test_picture_is_attached_only_to_the_part_that_shows_it(self):
         svc = self.service({"sent": True, "photos": 1})
         long_text = place_figure(TEXT, True, "t") + "\n\n" + "\n\n".join(["p" * 900] * 40)
         svc.send("grp", long_text, photo=Path("f.png"))
         self.assertGreater(len(svc.tg.calls), 1)
-        self.assertEqual([bool(a["photos"]) for _, a in svc.tg.calls], [True] + [False] * (len(svc.tg.calls) - 1))
+        self.assertEqual(
+            [bool(a["photos"]) for _, a in svc.tg.calls], [True] + [False] * (len(svc.tg.calls) - 1)
+        )
 
     def test_no_picture_means_no_upload(self):
         svc = self.service({"sent": True})
@@ -72,8 +76,13 @@ class SendTest(unittest.TestCase):
         self.assertEqual(svc.tg.calls[0][1]["photos"], [])
 
     def test_server_error_text_is_a_failure_not_a_success(self):
-        for bad in ("An error occurred (code: GEN-ERR-066).", {"sent": False, "reason": "telegram_premium_required"},
-                    {}, None, "File sent"):
+        for bad in (
+            "An error occurred (code: GEN-ERR-066).",
+            {"sent": False, "reason": "telegram_premium_required"},
+            {},
+            None,
+            "File sent",
+        ):
             svc = self.service(bad)
             with self.subTest(bad=bad), self.assertRaises(McpError):
                 svc.send("grp", "matn")
@@ -88,14 +97,23 @@ class SendTest(unittest.TestCase):
 
 
 class FailureTest(SendTest):
-    CFG = {"settle_seconds": 0, "max_attempts": 3, "max_age_minutes": 180, "my_user_id": 9, "chats": []}
+    CFG = {
+        "settle_seconds": 0,
+        "max_attempts": 3,
+        "max_age_minutes": 180,
+        "my_user_id": 9,
+        "chats": [],
+    }
 
     def failing_service(self, error):
         from datetime import datetime, timezone
+
         svc = self.service({"sent": True})
         svc.cfg.update(self.CFG)
         now = datetime.now(timezone.utc).isoformat()
-        svc.store.add("grp", {"id": 1, "sender": "A [id=5]", "date": now, "text": "masala"}, my_id=9)
+        svc.store.add(
+            "grp", {"id": 1, "sender": "A [id=5]", "date": now, "text": "masala"}, my_id=9
+        )
         svc.process = lambda batch: (_ for _ in ()).throw(error)
         return svc
 
@@ -103,18 +121,19 @@ class FailureTest(SendTest):
         svc = self.failing_service(PermissionError("denied"))
         for _ in range(6):
             svc.cycle()
-        self.assertEqual(svc.retry_attempts("grp", 1), 3)              # not 6: it stopped retrying
+        self.assertEqual(svc.retry_attempts("grp", 1), 3)  # not 6: it stopped retrying
         self.assertEqual(svc.retry_status("grp", 1), "dropped")
         self.assertEqual(svc.store.ready_batches(0), [])
         job = svc.store.db.execute("SELECT outcome, detail FROM jobs").fetchall()
         self.assertEqual([tuple(r) for r in job], [("failed", "denied")])
         notices = [a for t, a in svc.tg.calls if t == "send_rich_message"]
-        self.assertEqual(len(notices), 1)                              # one notice to the owner
+        self.assertEqual(len(notices), 1)  # one notice to the owner
         self.assertIn("t.me/grp/1", notices[0]["text"])
 
     def test_unreadable_download_is_removed_and_reported_as_an_error(self):
         import builtins
         from unittest import mock
+
         svc = self.service({"sent": True})
         path = svc.data / "media" / "grp_7.jpg"
         path.write_bytes(b"x")
@@ -127,9 +146,9 @@ class FailureTest(SendTest):
 
         with mock.patch("builtins.open", deny), self.assertRaises(McpError):
             svc.download("grp", 7)
-        self.assertFalse(path.exists())                                 # dropped, so it is fetched again
+        self.assertFalse(path.exists())  # dropped, so it is fetched again
         path.write_bytes(b"x")
-        self.assertEqual(svc.download("grp", 7), path)                  # a readable file passes
+        self.assertEqual(svc.download("grp", 7), path)  # a readable file passes
 
 
 if __name__ == "__main__":

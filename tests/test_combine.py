@@ -1,5 +1,6 @@
 """Page-only answers tile their pages, 4 to a picture in a 2x2 grid (owner decision of 2026-11-09: a
 flood guard deleted pages 3 and 5 of a six-photo album in Milliy_Sertifikat_BMBA)."""
+
 import tempfile
 import unittest
 from pathlib import Path
@@ -24,7 +25,7 @@ class CombineTest(unittest.TestCase):
             out = hw.combine(pages(6, d))
             self.assertEqual(len(out), 2)
             big, small = (Image.open(p).size for p in out)
-            self.assertEqual(big, (2 * 124 + 12, 2 * 175 + 12))     # a 2x2 grid, not a tall strip
+            self.assertEqual(big, (2 * 124 + 12, 2 * 175 + 12))  # a 2x2 grid, not a tall strip
             self.assertEqual(small, (2 * 124 + 12, 175))
 
     def test_two_pages_stay_as_they_are(self):
@@ -36,8 +37,12 @@ class CombineTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             ps = pages(5, d)
             first = Image.open(hw.combine(ps)[0]).convert("RGB")
-            self.assertEqual(first.getpixel((5, 5)), Image.open(ps[0]).getpixel((5, 5)))           # page 1 top left
-            self.assertEqual(first.getpixel((124 + 12 + 5, 5)), Image.open(ps[1]).getpixel((5, 5)))  # page 2 beside it
+            self.assertEqual(
+                first.getpixel((5, 5)), Image.open(ps[0]).getpixel((5, 5))
+            )  # page 1 top left
+            self.assertEqual(
+                first.getpixel((124 + 12 + 5, 5)), Image.open(ps[1]).getpixel((5, 5))
+            )  # page 2 beside it
 
     def test_a_real_a4_set_survives_telegram_shrinking(self):
         # Telegram keeps at most 2560 px on the longer side: each page must stay about 900 px wide

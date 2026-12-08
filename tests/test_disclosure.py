@@ -1,5 +1,6 @@
 """Owner decision of 2026-11-08: every posted answer ends with the same note saying it was prepared
 with AI and checked, in the reply's own language, in groups and private chats alike."""
+
 import tempfile
 import unittest
 from pathlib import Path
@@ -51,7 +52,9 @@ class PostedAnswerTest(GuardTest):
     def test_the_reaction_ask_still_works_when_switched_on(self):
         self.svc.cfg["reaction_ask"] = True
         self.assertEqual(self.run_request(), [GROUP])
-        self.assertTrue(self.posted()[-1].rstrip().endswith(NOTES["uz"] + "\n\n" + REACTION_ASK["uz"]))
+        self.assertTrue(
+            self.posted()[-1].rstrip().endswith(NOTES["uz"] + "\n\n" + REACTION_ASK["uz"])
+        )
 
     def test_a_posted_answer_ends_with_the_note(self):
         self.assertEqual(self.run_request(), [GROUP])
@@ -82,25 +85,36 @@ class WarningTest(unittest.TestCase):
 
     def test_the_warning_comes_before_the_note(self):
         from tgsolver.disclosure import WARNINGS, with_note, with_warnings
+
         # the reading warning is the solver's own specific sentence (DECISION-013); chem/calc keep their fixed texts
         note = "Rasmda 7 yoki 1 ko'rinadi: 7 olindi."
-        text = with_note(with_warnings("**Shart.** 2+2.\n\n## Javob\n\n4", ["reading"], {"reading_note": note}))
+        text = with_note(
+            with_warnings("**Shart.** 2+2.\n\n## Javob\n\n4", ["reading"], {"reading_note": note})
+        )
         self.assertLess(text.index(note), text.index(NOTES["uz"]))
         self.assertTrue(text.rstrip().endswith(NOTES["uz"]))
         self.assertNotIn(WARNINGS["reading"]["uz"], text)
 
     def test_a_reading_warning_without_a_note_adds_nothing(self):
         from tgsolver.disclosure import with_warnings
+
         self.assertEqual(with_warnings("**Shart.** 2+2.", ["reading"]), "**Shart.** 2+2.")
-        self.assertEqual(with_warnings("**Shart.** 2+2.", ["reading"], {"reading_note": "  "}), "**Shart.** 2+2.")
+        self.assertEqual(
+            with_warnings("**Shart.** 2+2.", ["reading"], {"reading_note": "  "}), "**Shart.** 2+2."
+        )
 
     def test_each_language_gets_its_own_warning_once(self):
         from tgsolver.disclosure import WARNINGS, with_warnings
-        for lang, reply in (("uz_cyr", "**Шарт.** 2+2.\n\n## Жавоб\n\n4"), ("ru", "**Условие.** 2+2.\n\n## Ответ\n\n4")):
+
+        for lang, reply in (
+            ("uz_cyr", "**Шарт.** 2+2.\n\n## Жавоб\n\n4"),
+            ("ru", "**Условие.** 2+2.\n\n## Ответ\n\n4"),
+        ):
             out = with_warnings(with_warnings(reply, ["chem"]), ["chem"])
             self.assertEqual(out.count(WARNINGS["chem"][lang]), 1, lang)
             self.assertNotIn(WARNINGS["chem"]["uz"], out)
 
     def test_no_kinds_no_warning(self):
         from tgsolver.disclosure import with_warnings
+
         self.assertEqual(with_warnings("x", []), "x")

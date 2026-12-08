@@ -4,6 +4,7 @@ About one answer in seven drew "which app is this? is it AI? ChatGPT?" replies. 
 it plainly at the end of each solution, in groups and in private chats, instead of answering each time.
 The wording is the owner's choice; it is added by code, so it never varies and is never left out.
 """
+
 import re
 
 # DECISION-014 (owner, 2026-11-23): ONE short line everywhere (pages, captions, rich messages): the long closing quote with
@@ -14,7 +15,11 @@ NOTES = {
     "ru": "Подготовлено ИИ (Claude) · нашли ошибку — напишите под ответом",
 }
 FOOTER_NOTES = NOTES
-REACTION_ASK = {"uz": "Foydali bo'lsa, 👍 bosing", "uz_cyr": "Фойдали бўлса, 👍 босинг", "ru": "Если было полезно, поставьте 👍"}
+REACTION_ASK = {
+    "uz": "Foydali bo'lsa, 👍 bosing",
+    "uz_cyr": "Фойдали бўлса, 👍 босинг",
+    "ru": "Если было полезно, поставьте 👍",
+}
 UZ_CYRILLIC = set("ЎўҚқҒғҲҳ")
 
 
@@ -36,27 +41,27 @@ def language_of(text):
 WARNINGS = {
     "reading": {
         "uz": "⚠️ Rasmdagi shartni to'liq aniq o'qib bo'lmadi. Yechim yuqoridagi shartda yozilgandek o'qib "
-              "bajarildi. Shart boshqacha bo'lsa, javob ostida yozing — qayta yechiladi.",
+        "bajarildi. Shart boshqacha bo'lsa, javob ostida yozing — qayta yechiladi.",
         "uz_cyr": "⚠️ Расмдаги шартни тўлиқ аниқ ўқиб бўлмади. Ечим юқоридаги шартда ёзилгандек ўқиб "
-                  "бажарилди. Шарт бошқача бўлса, жавоб остида ёзинг — қайта ечилади.",
+        "бажарилди. Шарт бошқача бўлса, жавоб остида ёзинг — қайта ечилади.",
         "ru": "⚠️ Условие на фото прочитано не полностью уверенно. Решение выполнено так, как условие "
-              "записано выше. Если условие другое, напишите под ответом — решим заново.",
+        "записано выше. Если условие другое, напишите под ответом — решим заново.",
     },
     "calc": {
         "uz": "⚠️ Avtomatik hisob tekshiruvi bu yechimdagi tengliklardan birini tasdiqlay olmadi. "
-              "Xato topsangiz, javob ostida yozing — qayta tekshiriladi.",
+        "Xato topsangiz, javob ostida yozing — qayta tekshiriladi.",
         "uz_cyr": "⚠️ Автоматик ҳисоб текшируви бу ечимдаги тенгликлардан бирини тасдиқлай олмади. "
-                  "Хато топсангиз, жавоб остида ёзинг — қайта текширилади.",
+        "Хато топсангиз, жавоб остида ёзинг — қайта текширилади.",
         "ru": "⚠️ Автоматическая проверка вычислений не смогла подтвердить одно из равенств в этом решении. "
-              "Если найдёте ошибку, напишите под ответом — оно будет проверено заново.",
+        "Если найдёте ошибку, напишите под ответом — оно будет проверено заново.",
     },
     "chem": {
         "uz": "⚠️ Avtomatik kimyo tekshiruvi bu yechimdagi hisoblardan birini tasdiqlay olmadi. "
-              "Xato topsangiz, javob ostida yozing — qayta tekshiriladi.",
+        "Xato topsangiz, javob ostida yozing — qayta tekshiriladi.",
         "uz_cyr": "⚠️ Автоматик кимё текшируви бу ечимдаги ҳисоблардан бирини тасдиқлай олмади. "
-                  "Хато топсангиз, жавоб остида ёзинг — қайта текширилади.",
+        "Хато топсангиз, жавоб остида ёзинг — қайта текширилади.",
         "ru": "⚠️ Автоматическая химическая проверка не смогла подтвердить один из расчётов в этом решении. "
-              "Если найдёте ошибку, напишите под ответом — оно будет проверено заново.",
+        "Если найдёте ошибку, напишите под ответом — оно будет проверено заново.",
     },
 }
 
@@ -68,7 +73,7 @@ def split_note(text):
     tail = "> " + NOTES[lang]
     body = text.rstrip()
     if body.endswith(tail):
-        return body[:-len(tail)].rstrip() + chr(10), lang
+        return body[: -len(tail)].rstrip() + chr(10), lang
     return text, lang
 
 
@@ -82,7 +87,11 @@ def plain_math(x):
     s = re.sub(r"\\sqrt", "√", s)
     s = re.sub(r"\\[ ,;:!]|~", " ", s)
     s = re.sub(r"\\[A-Za-z]+", "", s)
-    s = re.sub(r"(\d(?:\.\d+)?)e([-+]?)0*(\d+)", lambda m: f"{m.group(1)}·10^{m.group(2).replace('+', '')}{m.group(3)}", s)
+    s = re.sub(
+        r"(\d(?:\.\d+)?)e([-+]?)0*(\d+)",
+        lambda m: f"{m.group(1)}·10^{m.group(2).replace('+', '')}{m.group(3)}",
+        s,
+    )
     s = re.sub(r"[_{}\\]", "", s)
     return re.sub(r"\s+", " ", s).strip()
 

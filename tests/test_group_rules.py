@@ -1,4 +1,5 @@
 """DECISION-021: slow mode and reaction permission are read from the group itself."""
+
 import unittest
 
 from tgsolver import grouprules, reactions as rx, service
@@ -10,10 +11,19 @@ def answers(slow=60, banned=True, ok=True):
         call.calls.append(args["method"])
         if not ok:
             return {"ok": False, "error": {"code": "FLOOD"}}
-        chat = {"id": 5, "access_hash": "123", "default_banned_rights": {"send_reactions": True} if banned else {}}
+        chat = {
+            "id": 5,
+            "access_hash": "123",
+            "default_banned_rights": {"send_reactions": True} if banned else {},
+        }
         full = {"slowmode_seconds": slow} if slow else {}
-        result = {"chats": [chat]} if args["method"] == "contacts.ResolveUsername" else {"chats": [chat], "full_chat": full}
+        result = (
+            {"chats": [chat]}
+            if args["method"] == "contacts.ResolveUsername"
+            else {"chats": [chat], "full_chat": full}
+        )
         return {"ok": True, "data": {"result": result}}
+
     call.calls = []
     return call
 

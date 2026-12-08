@@ -39,7 +39,9 @@ class PlaceTest(unittest.TestCase):
         tg = FolderTg()
         report = folders.place(tg, "newgrp", "Ilm-fan")
         self.assertEqual(tg.done("add_chat_to_folder"), [6])
-        self.assertEqual(tg.done("exclude_chat_from_folder"), [133, 220])   # not Personal, Channel, shared
+        self.assertEqual(
+            tg.done("exclude_chat_from_folder"), [133, 220]
+        )  # not Personal, Channel, shared
         self.assertEqual(report, "Folder: Ilm-fan, -Group, -Unread")
 
     def test_missing_target_folder_changes_nothing(self):

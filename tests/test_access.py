@@ -1,5 +1,6 @@
 """A watched group the account was removed from stops being watched, and the owner is told; a passing
 error leaves it watched (owner decision of 2026-11-09, Kimyo_Sertifikat_Chat)."""
+
 import tempfile
 import unittest
 from datetime import datetime, timezone
@@ -18,8 +19,16 @@ class FakeTg:
         if tool == "list_messages":
             if args["chat_id"] == "gone":
                 return "An error occurred (code: GEN-ERR-531)."
-            return {"results": [{"id": 1, "sender": "X [id=7]", "text": "salom",
-                                 "date": datetime.now(timezone.utc).isoformat()}]}
+            return {
+                "results": [
+                    {
+                        "id": 1,
+                        "sender": "X [id=7]",
+                        "text": "salom",
+                        "date": datetime.now(timezone.utc).isoformat(),
+                    }
+                ]
+            }
         if tool == "get_chat":
             return {"id": 1, "title": "Gone", "type": self.kind}
         return {"sent": True, "message_id": 900}
@@ -28,16 +37,28 @@ class FakeTg:
         pass
 
     def sent_to_me(self):
-        return [a["text"] for t, a in self.calls if t == "send_rich_message" and a["chat_id"] == "me"]
+        return [
+            a["text"] for t, a in self.calls if t == "send_rich_message" and a["chat_id"] == "me"
+        ]
 
 
 class AccessTest(unittest.TestCase):
     def service(self, kind):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        cfg = {"data_dir": tmp.name, "mcp_server": "x", "drafts_chat": "me", "my_user_id": ME, "owner_ids": [],
-               "chats": ["gone", "ok"], "live": True, "min_confidence": 0.5, "settle_seconds": 0,
-               "max_attempts": 3, "max_age_minutes": 180}
+        cfg = {
+            "data_dir": tmp.name,
+            "mcp_server": "x",
+            "drafts_chat": "me",
+            "my_user_id": ME,
+            "owner_ids": [],
+            "chats": ["gone", "ok"],
+            "live": True,
+            "min_confidence": 0.5,
+            "settle_seconds": 0,
+            "max_attempts": 3,
+            "max_age_minutes": 180,
+        }
         svc = Service(cfg)
         self.addCleanup(svc.store.db.close)
         svc.tg = FakeTg(kind)
@@ -53,7 +74,7 @@ class AccessTest(unittest.TestCase):
         self.assertIn(".add gone", notice)
 
     def test_a_passing_error_keeps_the_group(self):
-        svc = self.service("Supergroup")                  # the group is fine; the read just failed
+        svc = self.service("Supergroup")  # the group is fine; the read just failed
         svc.poll()
         self.assertIn("gone", svc.rt.chats)
         self.assertEqual(svc.tg.sent_to_me(), [])

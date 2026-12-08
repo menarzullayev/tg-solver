@@ -1,5 +1,6 @@
 """Private chats (owner decision of 2026-11-09): only people outside the owner's contacts are read and
 answered; contacts, bots and Telegram's service accounts never; the owner's own conversation is left alone."""
+
 import tempfile
 import time
 import unittest
@@ -24,13 +25,16 @@ class FakeTg:
         if tool == "get_contact_ids":
             return self.contacts
         if tool == "list_chats":
-            return {"results": [
-                {"chat_id": STUDENT, "type": "User", "username": "talaba"},
-                {"chat_id": FRIEND, "type": "User", "username": "dost"},
-                {"chat_id": BOT, "type": "User", "username": "tulporgobot"},
-                {"chat_id": 777000, "type": "User", "username": None},
-                {"chat_id": ME, "type": "User", "username": None},
-                {"chat_id": -100, "type": "Supergroup", "username": "grp"}]}
+            return {
+                "results": [
+                    {"chat_id": STUDENT, "type": "User", "username": "talaba"},
+                    {"chat_id": FRIEND, "type": "User", "username": "dost"},
+                    {"chat_id": BOT, "type": "User", "username": "tulporgobot"},
+                    {"chat_id": 777000, "type": "User", "username": None},
+                    {"chat_id": ME, "type": "User", "username": None},
+                    {"chat_id": -100, "type": "Supergroup", "username": "grp"},
+                ]
+            }
         if tool == "list_messages":
             return {"results": list(reversed(self.inbox.get(str(args["chat_id"]), [])))}
         return {"sent": True, "message_id": 900}
@@ -46,9 +50,21 @@ class DMTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        cfg = {"data_dir": tmp.name, "mcp_server": "x", "drafts_chat": "me", "my_user_id": ME, "owner_ids": [],
-               "chats": [], "live": True, "min_confidence": 0.5, "settle_seconds": 0, "max_attempts": 3,
-               "max_age_minutes": 180, "watch_dms": True, "dm_scan_seconds": 0}
+        cfg = {
+            "data_dir": tmp.name,
+            "mcp_server": "x",
+            "drafts_chat": "me",
+            "my_user_id": ME,
+            "owner_ids": [],
+            "chats": [],
+            "live": True,
+            "min_confidence": 0.5,
+            "settle_seconds": 0,
+            "max_attempts": 3,
+            "max_age_minutes": 180,
+            "watch_dms": True,
+            "dm_scan_seconds": 0,
+        }
         self.svc = Service(cfg)
         self.addCleanup(self.svc.store.db.close)
         self.svc.tg = FakeTg()
@@ -57,7 +73,8 @@ class DMTest(unittest.TestCase):
     def say(self, chat, sender, text, offset=0):
         self.n += 1
         self.svc.tg.inbox.setdefault(str(chat), []).append(
-            {"id": self.n, "sender": f"U [id={sender}]", "date": now(offset), "text": text})
+            {"id": self.n, "sender": f"U [id={sender}]", "date": now(offset), "text": text}
+        )
 
     def batches(self):
         return [[r["id"] for r in b] for b in self.svc.store.ready_batches(0, now=time.time() + 60)]
@@ -67,7 +84,7 @@ class DMTest(unittest.TestCase):
         read = set(self.svc.tg.read())
         self.assertIn(str(STUDENT), read)
         for other in (FRIEND, BOT, 777000, ME):
-            self.assertNotIn(str(other), read)              # a contact's chat is not even fetched
+            self.assertNotIn(str(other), read)  # a contact's chat is not even fetched
 
     def test_a_student_message_is_answered(self):
         self.say(STUDENT, STUDENT, "shu masalani yechib bering")
@@ -89,7 +106,7 @@ class DMTest(unittest.TestCase):
 
     def test_the_services_own_answer_does_not_count_as_the_owner_talking(self):
         self.svc.poll()
-        self.say(STUDENT, ME, "javob")                       # posted by the service
+        self.say(STUDENT, ME, "javob")  # posted by the service
         self.svc.store.record_sent(str(STUDENT), [self.n], "reply", str(STUDENT), 1, [1], "javob")
         self.svc.poll()
         self.say(STUDENT, STUDENT, "yana bitta masala")
@@ -111,8 +128,10 @@ class DMTest(unittest.TestCase):
         self.say(STUDENT, STUDENT, "Salom aka, qalaysiz? Ertaga uchrashamizmi")
         self.say(STUDENT, ME, "Ha, soat 5 da")
         self.svc.poll()
-        rows = self.svc.store.db.execute("SELECT text FROM messages WHERE chat=?", (str(STUDENT),)).fetchall()
-        self.assertEqual([r[0] for r in rows], [""])               # only the owner's message, without its text
+        rows = self.svc.store.db.execute(
+            "SELECT text FROM messages WHERE chat=?", (str(STUDENT),)
+        ).fetchall()
+        self.assertEqual([r[0] for r in rows], [""])  # only the owner's message, without its text
         self.assertEqual(self.batches(), [])
 
     def test_a_problem_still_gets_through(self):
@@ -122,11 +141,23 @@ class DMTest(unittest.TestCase):
         self.assertEqual(self.batches(), [[self.n]])
 
     def test_what_counts_as_a_task(self):
-        for text in ("shu masalani ishlab bering", "x^2 - 4 = 0", "3 + 5 * 2 = ?", "найдите производную",
-                     "sin x = 1/2", "15-variant javoblari"):
+        for text in (
+            "shu masalani ishlab bering",
+            "x^2 - 4 = 0",
+            "3 + 5 * 2 = ?",
+            "найдите производную",
+            "sin x = 1/2",
+            "15-variant javoblari",
+        ):
             self.assertTrue(dms.looks_like_a_task(text, None), text)
         self.assertTrue(dms.looks_like_a_task("", "photo"))
-        for text in ("Salom aka", "Ertaga soat 5 da", "Rahmat 😊", "qalaysiz, ishlar yaxshimi", "ok"):
+        for text in (
+            "Salom aka",
+            "Ertaga soat 5 da",
+            "Rahmat 😊",
+            "qalaysiz, ishlar yaxshimi",
+            "ok",
+        ):
             self.assertFalse(dms.looks_like_a_task(text, None), text)
 
     def test_parse_ids(self):

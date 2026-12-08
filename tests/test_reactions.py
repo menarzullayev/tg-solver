@@ -1,4 +1,5 @@
 """Owner decision of 2026-11-09: a reaction while a task is solved, "done" when it is posted."""
+
 import json
 import unittest
 from unittest import mock
@@ -7,8 +8,8 @@ from tgsolver import reactions as rx, service
 from tests.test_guards import GROUP, GuardTest
 
 ALL = json.dumps({"mode": "all", "emoji": []})
-ONLY_THUMB = json.dumps({"mode": "some", "emoji": ["👍"]})          # Milliy_Sertifikat_BMBA
-NO_EYES = json.dumps({"mode": "some", "emoji": ["🔥", "✍", "👍"]})   # oliy_matematika_tv-like
+ONLY_THUMB = json.dumps({"mode": "some", "emoji": ["👍"]})  # Milliy_Sertifikat_BMBA
+NO_EYES = json.dumps({"mode": "some", "emoji": ["🔥", "✍", "👍"]})  # oliy_matematika_tv-like
 
 
 class PickTest(unittest.TestCase):
@@ -17,7 +18,9 @@ class PickTest(unittest.TestCase):
         self.assertEqual(rx.pick({"mode": "default"}, rx.ACCEPTED), "👀")
         self.assertEqual(rx.pick(json.loads(NO_EYES), rx.ACCEPTED), "✍")
         self.assertEqual(rx.pick(json.loads(ONLY_THUMB), rx.ACCEPTED), "👍")
-        self.assertEqual(rx.pick({"mode": "some", "emoji": ["💯", "🔥"]}, rx.DONE), "💯")   # icc_kimyo_guruh
+        self.assertEqual(
+            rx.pick({"mode": "some", "emoji": ["💯", "🔥"]}, rx.DONE), "💯"
+        )  # icc_kimyo_guruh
 
     def test_nothing_when_nothing_on_the_ladder_is_allowed(self):
         self.assertIsNone(rx.pick({"mode": "none"}, rx.ACCEPTED))
@@ -25,7 +28,7 @@ class PickTest(unittest.TestCase):
         self.assertIsNone(rx.pick(None, rx.ACCEPTED))
 
     def test_no_check_mark_on_the_ladder(self):
-        self.assertNotIn("✅", rx.ACCEPTED + rx.DONE)        # not a Telegram reaction
+        self.assertNotIn("✅", rx.ACCEPTED + rx.DONE)  # not a Telegram reaction
 
     def test_parse_reads_text_dict_and_wrapped_results(self):
         self.assertEqual(rx.parse(ALL)["mode"], "all")
@@ -38,7 +41,8 @@ class SettingCacheTest(unittest.TestCase):
     def test_read_once_a_day(self):
         calls, now = [], [1000.0]
         r = rx.Reactions(lambda t, a: calls.append(t) or ALL, clock=lambda: now[0])
-        r.setting("g"); r.setting("g")
+        r.setting("g")
+        r.setting("g")
         now[0] += rx.REFRESH + 1
         r.setting("g")
         self.assertEqual(calls, ["get_available_reactions"] * 2)
@@ -46,6 +50,7 @@ class SettingCacheTest(unittest.TestCase):
 
 class OffTest(unittest.TestCase):
     """2026-11-26: Milliy_Sertifikat_BMBA lists a reaction but its members may not react (98 refusals in two weeks)."""
+
     def test_a_chat_that_is_off_is_never_asked_and_gets_no_reaction(self):
         calls = []
         r = rx.Reactions(lambda t, a: calls.append(t) or ALL, off=["Milliy_Sertifikat_BMBA"])
@@ -54,7 +59,10 @@ class OffTest(unittest.TestCase):
         self.assertEqual(calls, [])
 
     def test_other_chats_react_as_before(self):
-        r = rx.Reactions(lambda t, a: ALL if t == "get_available_reactions" else "Reaction sent", off=["Milliy_Sertifikat_BMBA"])
+        r = rx.Reactions(
+            lambda t, a: ALL if t == "get_available_reactions" else "Reaction sent",
+            off=["Milliy_Sertifikat_BMBA"],
+        )
         self.assertEqual(r.accept("grp", 1), "👀")
 
 
@@ -76,10 +84,15 @@ class ServiceReactionTest(GuardTest):
             if tool == "remove_reaction":
                 return "Reaction removed."
             return {"sent": True, "message_id": 900 + len(fake.calls), "blocks": []}
+
         fake.call = call
 
     def trail(self):
-        return [(t, a.get("emoji")) for t, a in self.svc.tg.calls if t in ("send_reaction", "remove_reaction")]
+        return [
+            (t, a.get("emoji"))
+            for t, a in self.svc.tg.calls
+            if t in ("send_reaction", "remove_reaction")
+        ]
 
     def test_a_posted_answer_goes_from_eyes_to_thumbs_up(self):
         self.assertEqual(self.run_request(), [GROUP])
@@ -110,7 +123,7 @@ class ServiceReactionTest(GuardTest):
     def test_a_refused_reaction_never_blocks_the_answer(self):
         self.broken = True
         self.assertEqual(self.run_request(), [GROUP])
-        self.assertEqual(self.trail(), [("send_reaction", "👀")])     # tried once, nothing to finish
+        self.assertEqual(self.trail(), [("send_reaction", "👀")])  # tried once, nothing to finish
 
     def test_chatter_gets_no_reaction(self):
         self.kind = "none"

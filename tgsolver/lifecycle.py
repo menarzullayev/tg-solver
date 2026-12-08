@@ -11,6 +11,7 @@ end a process without letting it run any code, so the trace is left by the *next
 - A fatal error of the interpreter itself goes to `crash.log` (faulthandler); an exception that escapes
   main, a signal and a normal exit are logged with their reason.
 """
+
 import atexit
 import faulthandler
 import json
@@ -38,6 +39,7 @@ def boot_time():
     try:
         if os.name == "nt":
             import ctypes
+
             k32 = ctypes.WinDLL("kernel32")
             k32.GetTickCount64.restype = ctypes.c_ulonglong
             return time.time() - k32.GetTickCount64() / 1000.0
@@ -75,26 +77,32 @@ class Lifecycle:
     def report_previous(self):
         try:
             prev = json.loads(self.run_file.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return None                                   # the last run stopped cleanly, or there was none
+        except OSError, ValueError:
+            return None  # the last run stopped cleanly, or there was none
         if not isinstance(prev, dict) or prev.get("pid") == self.pid:
             return None
         stop = self._stop_request()
         if stop and stop.get("pid") == prev.get("pid"):
-            line = (f"previous run pid={prev.get('pid')} was stopped by {stop.get('by', 'stop.ps1')} "
-                    f"at {_when(stop.get('at'))}")
+            line = (
+                f"previous run pid={prev.get('pid')} was stopped by {stop.get('by', 'stop.ps1')} "
+                f"at {_when(stop.get('at'))}"
+            )
             log.info(line)
             return line
         boot = self.booted()
         if boot and prev.get("started") and boot > float(prev["started"]):
-            line = (f"previous run pid={prev.get('pid')} (last alive {_when(prev.get('alive'))}) ended with the "
-                    f"computer: it started again at {_when(boot)}")
+            line = (
+                f"previous run pid={prev.get('pid')} (last alive {_when(prev.get('alive'))}) ended with the "
+                f"computer: it started again at {_when(boot)}"
+            )
             log.warning(line)
             return line
         crash = self._crash_tail(since=prev.get("started"))
-        line = (f"previous run pid={prev.get('pid')} (started {_when(prev.get('started'))}, last alive "
-                f"{_when(prev.get('alive'))}) ended without stopping: killed from outside or crashed"
-                + (f"; crash.log: {crash}" if crash else ""))
+        line = (
+            f"previous run pid={prev.get('pid')} (started {_when(prev.get('started'))}, last alive "
+            f"{_when(prev.get('alive'))}) ended without stopping: killed from outside or crashed"
+            + (f"; crash.log: {crash}" if crash else "")
+        )
         log.warning(line)
         return line
 
@@ -102,7 +110,7 @@ class Lifecycle:
         try:
             data = json.loads(self.stop_file.read_text(encoding="utf-8-sig"))
             return data if isinstance(data, dict) else None
-        except (OSError, ValueError):
+        except OSError, ValueError:
             return None
 
     def _crash_tail(self, since):
@@ -110,8 +118,11 @@ class Lifecycle:
         try:
             if since and self.crash_file.stat().st_mtime < float(since):
                 return ""
-            lines = [l.strip() for l in self.crash_file.read_text(encoding="utf-8", errors="replace").splitlines()
-                     if l.strip() and not l.startswith(RUN_MARK)]          # each run's own header is no crash
+            lines = [
+                l.strip()
+                for l in self.crash_file.read_text(encoding="utf-8", errors="replace").splitlines()
+                if l.strip() and not l.startswith(RUN_MARK)
+            ]  # each run's own header is no crash
             return lines[-1][:200] if lines else ""
         except OSError:
             return ""
@@ -127,7 +138,10 @@ class Lifecycle:
     def _write(self, alive):
         try:
             tmp = self.run_file.with_suffix(".tmp")
-            tmp.write_text(json.dumps({"pid": self.pid, "started": self.started, "alive": alive}), encoding="utf-8")
+            tmp.write_text(
+                json.dumps({"pid": self.pid, "started": self.started, "alive": alive}),
+                encoding="utf-8",
+            )
             os.replace(tmp, self.run_file)
         except OSError as e:
             log.warning("run.json not written: %s", e)
@@ -156,7 +170,12 @@ class Lifecycle:
         previous_hook = sys.excepthook
 
         def on_uncaught(kind, value, tb):
-            log.critical("uncaught %s: %s\n%s", kind.__name__, value, "".join(traceback.format_tb(tb))[-2000:])
+            log.critical(
+                "uncaught %s: %s\n%s",
+                kind.__name__,
+                value,
+                "".join(traceback.format_tb(tb))[-2000:],
+            )
             self.end(f"uncaught {kind.__name__}")
             previous_hook(kind, value, tb)
 
@@ -166,7 +185,7 @@ class Lifecycle:
             if sig is not None:
                 try:
                     signal.signal(sig, self._on_signal)
-                except (OSError, ValueError):
+                except OSError, ValueError:
                     pass
         atexit.register(lambda: self.end("exit"))
 

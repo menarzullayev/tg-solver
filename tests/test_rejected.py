@@ -1,4 +1,5 @@
 """DECISION-020: a picture Telegram refuses is kept for analysis; the send itself behaves as before."""
+
 import json
 import tempfile
 import unittest
@@ -21,7 +22,9 @@ class KeepTest(Base):
         Image.new("RGBA", (40, 80), (200, 180, 140, 255)).save(self.png)
 
     def post(self, result):
-        self.svc.tg.call = mock.Mock(side_effect=result if isinstance(result, Exception) else None, return_value=result)
+        self.svc.tg.call = mock.Mock(
+            side_effect=result if isinstance(result, Exception) else None, return_value=result
+        )
         return self.svc.post(GROUP, "send_file", {"file_path": str(self.png)})
 
     def cases(self):
@@ -31,9 +34,13 @@ class KeepTest(Base):
     def test_an_error_text_is_kept_and_returned_unchanged(self):
         self.assertEqual(self.post(REFUSED), REFUSED)
         (folder,) = self.cases()
-        self.assertEqual(sorted(p.name for p in folder.iterdir()), ["case.json", "page.jpg", "page.png"])
+        self.assertEqual(
+            sorted(p.name for p in folder.iterdir()), ["case.json", "page.jpg", "page.png"]
+        )
         case = json.loads((folder / "case.json").read_text(encoding="utf-8"))
-        self.assertEqual((case["chat"], case["tool"], case["sent"]), (GROUP, "send_file", ["page.jpg"]))
+        self.assertEqual(
+            (case["chat"], case["tool"], case["sent"]), (GROUP, "send_file", ["page.jpg"])
+        )
         self.assertEqual({f["format"] for f in case["files"]}, {"JPEG", "PNG"})
 
     def test_an_exception_is_kept_and_raised_unchanged(self):
@@ -42,7 +49,7 @@ class KeepTest(Base):
             self.post(err)
         self.assertIs(got.exception, err)
         self.assertEqual(len(self.cases()), 1)
-        self.assertEqual(self.svc.tg.call.call_count, 1)        # observation only: no second send
+        self.assertEqual(self.svc.tg.call.call_count, 1)  # observation only: no second send
 
     def test_other_errors_and_successes_keep_nothing(self):
         self.post("File sent to chat grp.")
@@ -57,7 +64,9 @@ class KeepTest(Base):
 
     def test_only_the_newest_cases_stay(self):
         with mock.patch.object(rejected, "KEEP", 2):
-            made = [rejected.keep(self.svc.data, GROUP, "send_file", {}, {}, MARKED) for MARKED in "abc"]
+            made = [
+                rejected.keep(self.svc.data, GROUP, "send_file", {}, {}, MARKED) for MARKED in "abc"
+            ]
         self.assertTrue(all(made))
         self.assertEqual(len(self.cases()), 2)
 

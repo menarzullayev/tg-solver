@@ -6,21 +6,23 @@ other, on points and on lines ("12" on a right-angle mark and "60°" against "10
 label tries a ring of positions around its anchor and takes the cheapest: overlapping another label
 costs most, then covering a point, then crossing a line, then the distance from where it belongs.
 """
+
 import math
 
 import numpy as np
 
-PAPER = "white"             # "none": a transparent picture, for the hand-drawn figures of the notebook pages
+PAPER = "white"  # "none": a transparent picture, for the hand-drawn figures of the notebook pages
 
 
 def save_kwargs():
     """savefig arguments of every renderer: a white picture, or a transparent one for the notebook paper."""
     return {"facecolor": PAPER, "transparent": PAPER == "none"}
 
+
 from .graph import label_anchor
 
 DIRECTIONS = 16
-SAMPLES = 40                    # points per drawn segment used to test crossings
+SAMPLES = 40  # points per drawn segment used to test crossings
 
 
 def _obstacles(ax):
@@ -69,7 +71,7 @@ def place(fig, ax, requests):
     """Draw the labels where they collide least. Points' names first, then angles, then segments."""
     if not requests:
         return
-    fig.canvas.draw()                                  # the final limits and aspect
+    fig.canvas.draw()  # the final limits and aspect
     renderer = fig.canvas.get_renderer()
     points, samples, owner = _obstacles(ax)
     to_px = ax.transData.transform
@@ -83,22 +85,40 @@ def place(fig, ax, requests):
                 ha, va = "center", "center"
             else:
                 ha, va = label_anchor(direction)
-            t = ax.annotate(req["text"], req["at"], textcoords="offset points", xytext=direction * dist,
-                            fontsize=req["size"], fontweight=req.get("weight", "normal"), ha=ha, va=va,
-                            color=req["color"], zorder=6,
-                            bbox=dict(boxstyle="round,pad=0.12", fc="white", ec="none", alpha=0.75)
-                            if req.get("box") else None)
+            t = ax.annotate(
+                req["text"],
+                req["at"],
+                textcoords="offset points",
+                xytext=direction * dist,
+                fontsize=req["size"],
+                fontweight=req.get("weight", "normal"),
+                ha=ha,
+                va=va,
+                color=req["color"],
+                zorder=6,
+                bbox=dict(boxstyle="round,pad=0.12", fc="white", ec="none", alpha=0.75)
+                if req.get("box")
+                else None,
+            )
             box = t.get_window_extent(renderer)
             t.remove()
             area = max(box.width * box.height, 1.0)
             cost = sum(_overlap(box, p) for p in placed) / area * 1000
             inner = box.shrunk(0.85, 0.75)
             for p in points:
-                if np.linalg.norm(p - anchor) > 1.5 and inner.x0 <= p[0] <= inner.x1 and inner.y0 <= p[1] <= inner.y1:
+                if (
+                    np.linalg.norm(p - anchor) > 1.5
+                    and inner.x0 <= p[0] <= inner.x1
+                    and inner.y0 <= p[1] <= inner.y1
+                ):
                     cost += 400
             if len(samples):
-                inside = ((samples[:, 0] >= inner.x0) & (samples[:, 0] <= inner.x1)
-                          & (samples[:, 1] >= inner.y0) & (samples[:, 1] <= inner.y1))
+                inside = (
+                    (samples[:, 0] >= inner.x0)
+                    & (samples[:, 0] <= inner.x1)
+                    & (samples[:, 1] >= inner.y0)
+                    & (samples[:, 1] <= inner.y1)
+                )
                 cost += 60 * len({tuple(o) for o in owner[inside]})
             cost += 0.8 * dist + 4 * step
             if best is None or cost < best[0]:
@@ -106,9 +126,19 @@ def place(fig, ax, requests):
             if cost < 1e-9:
                 break
         _, dist, direction, ha, va = best
-        t = ax.annotate(req["text"], req["at"], textcoords="offset points", xytext=direction * dist,
-                        fontsize=req["size"], fontweight=req.get("weight", "normal"), ha=ha, va=va,
-                        color=req["color"], zorder=6,
-                        bbox=dict(boxstyle="round,pad=0.12", fc="white", ec="none", alpha=0.75)
-                        if req.get("box") else None)
+        t = ax.annotate(
+            req["text"],
+            req["at"],
+            textcoords="offset points",
+            xytext=direction * dist,
+            fontsize=req["size"],
+            fontweight=req.get("weight", "normal"),
+            ha=ha,
+            va=va,
+            color=req["color"],
+            zorder=6,
+            bbox=dict(boxstyle="round,pad=0.12", fc="white", ec="none", alpha=0.75)
+            if req.get("box")
+            else None,
+        )
         placed.append(t.get_window_extent(renderer))

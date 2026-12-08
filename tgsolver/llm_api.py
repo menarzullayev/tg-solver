@@ -8,6 +8,7 @@ the schema out; `llm.record_usage` gets what the call spent. What differs:
 - the per-call guard `max_budget_usd` becomes a `max_tokens` cap (thinking tokens count against it);
 - every failure is worded so that `retry.classify_error` puts it in the right class.
 """
+
 import base64
 import copy
 import datetime
@@ -23,13 +24,37 @@ from .llm import LLMError
 
 log = logging.getLogger("tgsolver")
 
-MODELS = {"haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-5", "opus": "claude-opus-5-5", "fable": "claude-fable-5-2"}
+MODELS = {
+    "haiku": "claude-haiku-5-5",
+    "sonnet": "claude-sonnet-5-5",
+    "opus": "claude-opus-5-5",
+    "fable": "claude-fable-5-2",
+}
 # USD per million tokens: input, output, cache read, cache write (5 min). Source: the claude-api skill, cached 2026-11-03.
-PRICES = {"claude-haiku-5-5": (0.10, 0.50, 0.01, 0.125), "claude-sonnet-5-5": (2.0, 10.0, 0.10, 2.5),
-          "claude-opus-5-5": (4.0, 20.0, 0.20, 5.0), "claude-fable-5-2": (8.0, 40.0, 0.20, 10.0)}
+PRICES = {
+    "claude-haiku-5-5": (0.10, 0.50, 0.01, 0.125),
+    "claude-sonnet-5-5": (2.0, 10.0, 0.10, 2.5),
+    "claude-opus-5-5": (4.0, 20.0, 0.20, 5.0),
+    "claude-fable-5-2": (8.0, 40.0, 0.20, 10.0),
+}
 # Structured outputs reject these keywords (the SDKs strip them and validate client-side).
-UNSUPPORTED = {"minLength", "maxLength", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf",
-               "minItems", "maxItems", "uniqueItems", "pattern", "default", "examples", "format", "title"}
+UNSUPPORTED = {
+    "minLength",
+    "maxLength",
+    "minimum",
+    "maximum",
+    "exclusiveMinimum",
+    "exclusiveMaximum",
+    "multipleOf",
+    "minItems",
+    "maxItems",
+    "uniqueItems",
+    "pattern",
+    "default",
+    "examples",
+    "format",
+    "title",
+}
 MIN_TOKENS, MAX_TOKENS, DEFAULT_TOKENS = 4096, 32000, 16000
 DEFAULT_DAILY_BUDGET = 15.0
 
@@ -39,18 +64,30 @@ _state = {"data_dir": None, "key_file": None, "daily_budget": DEFAULT_DAILY_BUDG
 
 def configure(data_dir, key_file=None, daily_budget=None):
     import logging
-    for name in ("httpx", "httpx2", "httpcore", "anthropic"):     # one INFO line per request would drown service.log
+
+    for name in (
+        "httpx",
+        "httpx2",
+        "httpcore",
+        "anthropic",
+    ):  # one INFO line per request would drown service.log
         logging.getLogger(name).setLevel(logging.WARNING)
     with _lock:
-        _state.update(data_dir=Path(data_dir), key_file=Path(key_file) if key_file else None,
-                      daily_budget=DEFAULT_DAILY_BUDGET if daily_budget is None else float(daily_budget), client=None)
+        _state.update(
+            data_dir=Path(data_dir),
+            key_file=Path(key_file) if key_file else None,
+            daily_budget=DEFAULT_DAILY_BUDGET if daily_budget is None else float(daily_budget),
+            client=None,
+        )
 
 
 def api_key():
     key = (os.environ.get("TG_SOLVER_ANTHROPIC_API_KEY") or "").strip()
     if key:
         return key
-    path = _state["key_file"] or (Path(_state["data_dir"]) / "anthropic_api_key" if _state["data_dir"] else None)
+    path = _state["key_file"] or (
+        Path(_state["data_dir"]) / "anthropic_api_key" if _state["data_dir"] else None
+    )
     if path and Path(path).exists():
         return Path(path).read_text(encoding="ascii", errors="ignore").strip()
     return ""
@@ -61,9 +98,14 @@ def client():
         if _state["client"] is None:
             key = api_key()
             if not key:
-                raise LLMError("api key rejected: no key (set TG_SOLVER_ANTHROPIC_API_KEY or put it in anthropic_api_key)")
+                raise LLMError(
+                    "api key rejected: no key (set TG_SOLVER_ANTHROPIC_API_KEY or put it in anthropic_api_key)"
+                )
             import anthropic
-            _state["client"] = anthropic.Anthropic(api_key=key, max_retries=0)    # tg-solver's own retry queue decides
+
+            _state["client"] = anthropic.Anthropic(
+                api_key=key, max_retries=0
+            )  # tg-solver's own retry queue decides
         return _state["client"]
 
 
@@ -71,6 +113,7 @@ def client():
 def strict_schema(schema):
     """A copy of `schema` that structured outputs accept: every object closed (`additionalProperties: false`), the
     unsupported keywords removed. Property NAMES are never touched, only schema nodes."""
+
     def walk(node):
         if isinstance(node, list):
             return [walk(n) for n in node]
@@ -89,6 +132,7 @@ def strict_schema(schema):
         if out.get("type") == "object" or "properties" in out:
             out["additionalProperties"] = False
         return out
+
     return walk(copy.deepcopy(schema))
 
 
@@ -108,17 +152,31 @@ def pack_schema(schema):
             if not isinstance(sub, dict):
                 continue
             items = sub.get("items") if sub.get("type") == "array" else None
-            if isinstance(items, dict) and len(json.dumps(items, separators=(",", ":"))) > PACK_MIN_CHARS:
-                sub["items"] = {"type": "string", "description": "A JSON value, encoded as a string, that matches this JSON "
-                                "Schema: " + json.dumps(items, separators=(",", ":"))}
+            if (
+                isinstance(items, dict)
+                and len(json.dumps(items, separators=(",", ":"))) > PACK_MIN_CHARS
+            ):
+                sub["items"] = {
+                    "type": "string",
+                    "description": "A JSON value, encoded as a string, that matches this JSON "
+                    "Schema: " + json.dumps(items, separators=(",", ":")),
+                }
                 paths.append((path + [name], items))
             elif sub.get("type") == "object":
                 walk(sub, path + [name])
+
     walk(schema, [])
     return schema, paths
 
 
-_EMPTY = {"array": list, "string": str, "integer": int, "number": float, "boolean": bool, "object": dict}
+_EMPTY = {
+    "array": list,
+    "string": str,
+    "integer": int,
+    "number": float,
+    "boolean": bool,
+    "object": dict,
+}
 
 
 def fill_missing(value, schema):
@@ -161,7 +219,9 @@ def unpack(out, paths, model):
             try:
                 decoded.append(json.loads(item) if isinstance(item, str) else item)
             except ValueError:
-                raise LLMError(f"{model}: invalid json inside {'.'.join(path)}: {str(item)[:120]!r}") from None
+                raise LLMError(
+                    f"{model}: invalid json inside {'.'.join(path)}: {str(item)[:120]!r}"
+                ) from None
         for item in decoded:
             fill_missing(item, items_schema)
         if jsonschema:
@@ -169,7 +229,9 @@ def unpack(out, paths, model):
                 try:
                     jsonschema.validate(item, items_schema)
                 except jsonschema.ValidationError as e:
-                    raise LLMError(f"{model}: schema mismatch inside {'.'.join(path)}: {e.message[:140]}") from None
+                    raise LLMError(
+                        f"{model}: schema mismatch inside {'.'.join(path)}: {e.message[:140]}"
+                    ) from None
         node[path[-1]] = decoded
     return out
 
@@ -189,7 +251,7 @@ def spent_today():
         return 0.0
     try:
         return float(json.loads(path.read_text(encoding="utf-8")).get(_today(), 0.0))
-    except (ValueError, OSError):
+    except ValueError, OSError:
         return 0.0
 
 
@@ -200,9 +262,13 @@ def book(cost):
     with _lock:
         try:
             data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-        except (ValueError, OSError):
+        except ValueError, OSError:
             data = {}
-        data = {d: v for d, v in data.items() if d >= (datetime.date.today() - datetime.timedelta(days=30)).isoformat()}
+        data = {
+            d: v
+            for d, v in data.items()
+            if d >= (datetime.date.today() - datetime.timedelta(days=30)).isoformat()
+        }
         data[_today()] = round(float(data.get(_today(), 0.0)) + cost, 6)
         tmp = path.with_suffix(".tmp")
         text = json.dumps(data)
@@ -211,7 +277,9 @@ def book(cost):
                 tmp.write_text(text, encoding="utf-8")
                 os.replace(tmp, path)
                 return
-            except OSError as e:               # 2026-11-21: WinError 5 (another process holds the file) failed a whole job
+            except (
+                OSError
+            ) as e:  # 2026-11-21: WinError 5 (another process holds the file) failed a whole job
                 if attempt == 5:
                     log.warning("api_spend not saved (%s); the next call books it again", e)
                     return
@@ -221,15 +289,21 @@ def book(cost):
 def check_budget(model):
     limit = _state["daily_budget"]
     if limit and spent_today() >= limit:
-        raise LLMError(f"{model}: budget exceeded (daily API budget ${limit:g} reached, spent ${spent_today():.2f})")
+        raise LLMError(
+            f"{model}: budget exceeded (daily API budget ${limit:g} reached, spent ${spent_today():.2f})"
+        )
 
 
 # ---------- cost ----------
 def cost_of(model_id, usage):
     p_in, p_out, p_read, p_write = PRICES.get(model_id, PRICES["claude-opus-5-5"])
     g = lambda name: getattr(usage, name, 0) or 0
-    return (g("input_tokens") * p_in + g("output_tokens") * p_out + g("cache_read_input_tokens") * p_read
-            + g("cache_creation_input_tokens") * p_write) / 1e6
+    return (
+        g("input_tokens") * p_in
+        + g("output_tokens") * p_out
+        + g("cache_read_input_tokens") * p_read
+        + g("cache_creation_input_tokens") * p_write
+    ) / 1e6
 
 
 def max_tokens_for(model_id, max_budget_usd):
@@ -243,6 +317,7 @@ def max_tokens_for(model_id, max_budget_usd):
 def translate(model, exc, timeout):
     """LLMError worded for retry.classify_error: infra (retry), timeout, budget/permanent (never), content."""
     import anthropic
+
     if isinstance(exc, anthropic.APITimeoutError):
         return LLMError(f"{model}: timeout after {timeout}s")
     if isinstance(exc, anthropic.APIConnectionError):
@@ -254,7 +329,9 @@ def translate(model, exc, timeout):
     if isinstance(exc, anthropic.APIStatusError):
         text = str(exc)[:240]
         if exc.status_code == 529 or exc.status_code >= 500:
-            return LLMError(f"{model}: service unavailable / overloaded ({exc.status_code}): {text}")
+            return LLMError(
+                f"{model}: service unavailable / overloaded ({exc.status_code}): {text}"
+            )
         if "credit balance" in text.lower():
             return LLMError(f"{model}: credit balance is too low: {text}")
         return LLMError(f"{model}: api error {exc.status_code}: {text}")
@@ -271,16 +348,28 @@ def run(model, system, text, schema, images=(), timeout=600, effort=None, max_bu
     for path in images:
         path = Path(path)
         data = llm.image_bytes(path)
-        content.append({"type": "image", "source": {"type": "base64", "media_type": llm.media_type(data, path.suffix),
-                                                    "data": base64.b64encode(data).decode()}})
+        content.append(
+            {
+                "type": "image",
+                "source": {
+                    "type": "base64",
+                    "media_type": llm.media_type(data, path.suffix),
+                    "data": base64.b64encode(data).decode(),
+                },
+            }
+        )
     content.append({"type": "text", "text": text})
     packed, paths = pack_schema(schema)
     output_config = {"format": {"type": "json_schema", "schema": strict_schema(packed)}}
     if effort:
         output_config["effort"] = effort
-    kwargs = dict(model=model_id, max_tokens=max_tokens_for(model_id, max_budget_usd),
-                  system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
-                  messages=[{"role": "user", "content": content}], output_config=output_config)
+    kwargs = dict(
+        model=model_id,
+        max_tokens=max_tokens_for(model_id, max_budget_usd),
+        system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
+        messages=[{"role": "user", "content": content}],
+        output_config=output_config,
+    )
     deadline = time.monotonic() + timeout
     message = None
     try:
@@ -291,19 +380,29 @@ def run(model, system, text, schema, images=(), timeout=600, effort=None, max_bu
             message = stream.get_final_message()
     except LLMError:
         raise
-    except Exception as e:                      # the SDK's typed errors; anything else is reported as it is
+    except Exception as e:  # the SDK's typed errors; anything else is reported as it is
         raise translate(model, e, timeout) from None
     cost = cost_of(model_id, message.usage)
     u = message.usage
-    llm.record_usage({"input": getattr(u, "input_tokens", 0) or 0, "cache_create": getattr(u, "cache_creation_input_tokens", 0) or 0,
-                      "cache_read": getattr(u, "cache_read_input_tokens", 0) or 0, "output": getattr(u, "output_tokens", 0) or 0,
-                      "cost": cost})
+    llm.record_usage(
+        {
+            "input": getattr(u, "input_tokens", 0) or 0,
+            "cache_create": getattr(u, "cache_creation_input_tokens", 0) or 0,
+            "cache_read": getattr(u, "cache_read_input_tokens", 0) or 0,
+            "output": getattr(u, "output_tokens", 0) or 0,
+            "cost": cost,
+        }
+    )
     book(cost)
     if message.stop_reason == "refusal":
         category = getattr(getattr(message, "stop_details", None), "category", None)
-        raise LLMError(f"{model}: refusal ({category}); cannot_solve: the model declined the request")
+        raise LLMError(
+            f"{model}: refusal ({category}); cannot_solve: the model declined the request"
+        )
     if message.stop_reason == "max_tokens":
-        raise LLMError(f"{model}: output cut at max_tokens={kwargs['max_tokens']} (invalid json, raise the budget)")
+        raise LLMError(
+            f"{model}: output cut at max_tokens={kwargs['max_tokens']} (invalid json, raise the budget)"
+        )
     body = "".join(b.text for b in message.content if getattr(b, "type", "") == "text").strip()
     try:
         out = json.loads(body)

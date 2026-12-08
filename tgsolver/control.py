@@ -4,6 +4,7 @@ Management commands are written in Saved Messages (nobody else sees them); comma
 message (.solve, .fix, .undo) are written in the group as a reply to that message. Only the
 owner's account can give any of them, and an unknown `.word` is not a command at all.
 """
+
 import json
 import re
 import time
@@ -13,8 +14,24 @@ from pathlib import Path
 from . import folders
 
 GROUP_COMMANDS = {"solve", "fix", "undo", "stat", "stats"}
-ME_COMMANDS = {"pause", "resume", "status", "live", "add", "list", "del", "conf", "stat", "stats", "help",
-               "block", "unblock", "send", "solve", "mirror"}
+ME_COMMANDS = {
+    "pause",
+    "resume",
+    "status",
+    "live",
+    "add",
+    "list",
+    "del",
+    "conf",
+    "stat",
+    "stats",
+    "help",
+    "block",
+    "unblock",
+    "send",
+    "solve",
+    "mirror",
+}
 MAX_ARG_CHARS = 500
 _COMMAND = re.compile(r"\.([a-z]+)(?:\s+(.*))?\Z", re.S | re.I)
 
@@ -56,7 +73,9 @@ def parse_command(text):
     return name, (m.group(2) or "").strip()[:MAX_ARG_CHARS]
 
 
-_LINK = re.compile(r"^(?:https?://)?(?:t\.me/)?@?([A-Za-z][A-Za-z0-9_]{2,31})[/\s]+(\d+)\S*\s*(.*)\Z", re.S | re.I)
+_LINK = re.compile(
+    r"^(?:https?://)?(?:t\.me/)?@?([A-Za-z][A-Za-z0-9_]{2,31})[/\s]+(\d+)\S*\s*(.*)\Z", re.S | re.I
+)
 
 
 def parse_message_link(arg):
@@ -70,7 +89,11 @@ def parse_message_link(arg):
 
 def chat_name(raw):
     """'@Group', 't.me/Group', 'https://t.me/Group/12' -> 'Group'; None for anything else."""
-    name = re.sub(r"^(https?://)?t\.me/", "", (raw or "").strip(), flags=re.I).lstrip("@").split("/")[0]
+    name = (
+        re.sub(r"^(https?://)?t\.me/", "", (raw or "").strip(), flags=re.I)
+        .lstrip("@")
+        .split("/")[0]
+    )
     return name if re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{3,31}", name) else None
 
 
@@ -82,16 +105,35 @@ class Runtime:
         if path.exists():
             data = json.loads(path.read_text(encoding="utf-8"))
         else:
-            data = {"paused": False, "live": bool(cfg.get("live", True)),
-                    "min_confidence": cfg.get("min_confidence", 0.5),
-                    "chats": {c: {"live": True} for c in cfg.get("chats", [])}, "blocked": {}}
+            data = {
+                "paused": False,
+                "live": bool(cfg.get("live", True)),
+                "min_confidence": cfg.get("min_confidence", 0.5),
+                "chats": {c: {"live": True} for c in cfg.get("chats", [])},
+                "blocked": {},
+            }
         self.paused, self.live = data["paused"], data["live"]
-        self.min_confidence, self.chats, self.blocked = data["min_confidence"], data["chats"], data["blocked"]
+        self.min_confidence, self.chats, self.blocked = (
+            data["min_confidence"],
+            data["chats"],
+            data["blocked"],
+        )
 
     def save(self):
-        self.path.write_text(json.dumps(
-            {"paused": self.paused, "live": self.live, "min_confidence": self.min_confidence,
-             "chats": self.chats, "blocked": self.blocked}, ensure_ascii=False, indent=1), encoding="utf-8")
+        self.path.write_text(
+            json.dumps(
+                {
+                    "paused": self.paused,
+                    "live": self.live,
+                    "min_confidence": self.min_confidence,
+                    "chats": self.chats,
+                    "blocked": self.blocked,
+                },
+                ensure_ascii=False,
+                indent=1,
+            ),
+            encoding="utf-8",
+        )
 
     def is_live(self, chat):
         return self.live and self.chats.get(chat, {}).get("live", True)
@@ -114,7 +156,15 @@ def summary(svc, days=1, chat=None):
     out = {"replied": 0, "draft": 0, "ignored": 0, "failed": 0, "other": 0}
     for r in rows:
         o = r["outcome"]
-        key = "draft" if o.startswith("draft") else "replied" if o == "replied_assumed" else o if o in out else "other"
+        key = (
+            "draft"
+            if o.startswith("draft")
+            else "replied"
+            if o == "replied_assumed"
+            else o
+            if o in out
+            else "other"
+        )
         out[key] += 1
     out["total"] = len(rows)
     return out, rows
@@ -159,10 +209,16 @@ def handle_me(svc, cmd, name, arg):
                 return f"Bunday guruh kuzatuvda yo'q: {parts[1]}"
             rt.chats[chat]["live"] = on
             rt.save()
-            return f"{chat}: {_mode(svc, chat)}" + ("" if rt.live or not on else " (umumiy rejim o'chiq: `.live on`)")
+            return f"{chat}: {_mode(svc, chat)}" + (
+                "" if rt.live or not on else " (umumiy rejim o'chiq: `.live on`)"
+            )
         rt.live = on
         rt.save()
-        return "Jonli rejim: javoblar guruhga ketadi." if on else "Qoralama rejimi: javoblar faqat sizga keladi."
+        return (
+            "Jonli rejim: javoblar guruhga ketadi."
+            if on
+            else "Qoralama rejimi: javoblar faqat sizga keladi."
+        )
     if name == "list":
         if not rt.chats:
             return "Kuzatuvda guruh yo'q. Qo'shish: `.add guruh`"
@@ -171,23 +227,30 @@ def handle_me(svc, cmd, name, arg):
             counts, _ = summary(svc, 1, chat)
             last = svc.store.last_activity(chat)
             when = datetime.fromtimestamp(last).strftime("%d.%m %H:%M") if last else "yo'q"
-            lines.append(f"`{chat}` — {_mode(svc, chat)}, bugun {counts['replied']} javob, oxirgi xabar {when}")
+            lines.append(
+                f"`{chat}` — {_mode(svc, chat)}, bugun {counts['replied']} javob, oxirgi xabar {when}"
+            )
         return "**Guruhlar**\n\n" + "\n\n".join(lines)
     if name == "add":
         chat = chat_name(arg)
         if not chat:
-            return "Yozilishi: `.add guruh` (username yoki t.me havolasi; taklif havolasi ishlamaydi)"
+            return (
+                "Yozilishi: `.add guruh` (username yoki t.me havolasi; taklif havolasi ishlamaydi)"
+            )
         if rt.find_chat(chat):
             return f"{rt.find_chat(chat)} allaqachon kuzatuvda."
         if not svc.fetch(chat, 1):
             return f"{chat} topilmadi yoki o'qib bo'lmadi."
-        rt.chats[chat] = {"live": True, "added": time.time()}   # older messages are context, not requests
+        rt.chats[chat] = {
+            "live": True,
+            "added": time.time(),
+        }  # older messages are context, not requests
         rt.save()
-        text =f"{chat} qo'shildi ({_mode(svc, chat)}). Javob faqat shu paytdan keyingi xabarlarga beriladi."
+        text = f"{chat} qo'shildi ({_mode(svc, chat)}). Javob faqat shu paytdan keyingi xabarlarga beriladi."
         if svc.cfg.get("watch_folder"):
             try:
                 text += "\n\n" + folders.place(svc.tg, chat, svc.cfg["watch_folder"])
-            except Exception as e:          # the group is watched either way; only the folder step failed
+            except Exception as e:  # the group is watched either way; only the folder step failed
                 text += f"\n\nFolder: bajarilmadi ({str(e)[:80]})"
         return text
     if name == "del":
@@ -212,19 +275,23 @@ def handle_me(svc, cmd, name, arg):
         else:
             rt.blocked.pop(str(sid), None)
         rt.save()
-        return f"{label}: " + ("endi avtomatik javob berilmaydi." if name == "block" else "blokdan chiqarildi.")
+        return f"{label}: " + (
+            "endi avtomatik javob berilmaydi." if name == "block" else "blokdan chiqarildi."
+        )
     if name == "status":
         counts, _ = summary(svc, 1)
         last = svc.store.last_job()
         when = datetime.fromtimestamp(last).strftime("%d.%m %H:%M") if last else "yo'q"
         groups = ", ".join(f"{c} ({_mode(svc, c)})" for c in rt.chats) or "yo'q"
-        return ("**tg-solver holati**\n\n"
-                f"Holat: {'pauzada' if rt.paused else 'ishlayapti'}\n\n"
-                f"Rejim: {'jonli' if rt.live else 'qoralama'}\n\n"
-                f"Guruhlar: {groups}\n\n"
-                f"Bugun: {counts['replied']} javob, {counts['draft']} qoralama, {counts['ignored']} e'tiborsiz, "
-                f"{counts['failed']} xato\n\n"
-                f"Oxirgi so'rov: {when}\n\n"
-                f"Ishonch chegarasi: {rt.min_confidence}\n\n"
-                f"Navbatda: {svc.store.pending_count()} ta xabar")
+        return (
+            "**tg-solver holati**\n\n"
+            f"Holat: {'pauzada' if rt.paused else 'ishlayapti'}\n\n"
+            f"Rejim: {'jonli' if rt.live else 'qoralama'}\n\n"
+            f"Guruhlar: {groups}\n\n"
+            f"Bugun: {counts['replied']} javob, {counts['draft']} qoralama, {counts['ignored']} e'tiborsiz, "
+            f"{counts['failed']} xato\n\n"
+            f"Oxirgi so'rov: {when}\n\n"
+            f"Ishonch chegarasi: {rt.min_confidence}\n\n"
+            f"Navbatda: {svc.store.pending_count()} ta xabar"
+        )
     return None

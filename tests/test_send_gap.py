@@ -1,4 +1,5 @@
 """Some groups limit how often a member may post (decision of 2026-11-05: kimyodan_masalalar_guruh, 1 message per 5 s)."""
+
 import json
 import tempfile
 import unittest

@@ -1,4 +1,5 @@
 """`.solve https://t.me/group/123 [note]` written in Saved Messages: solve a group message without writing in the group."""
+
 import unittest
 from unittest import mock
 
@@ -12,19 +13,35 @@ class LinkParseTest(unittest.TestCase):
             "https://t.me/Kimyo_masala_yech1m/283652": ("Kimyo_masala_yech1m", 283652, ""),
             "t.me/grp_1/55 faqat 41-masala": ("grp_1", 55, "faqat 41-masala"),
             "@grp_1 12 hammasini yech": ("grp_1", 12, "hammasini yech"),
-            "https://t.me/grp_1/55?single  izoh\nikkinchi qator": ("grp_1", 55, "izoh\nikkinchi qator"),
+            "https://t.me/grp_1/55?single  izoh\nikkinchi qator": (
+                "grp_1",
+                55,
+                "izoh\nikkinchi qator",
+            ),
         }
         for text, want in cases.items():
             self.assertEqual(control.parse_message_link(text), want, text)
 
     def test_everything_else_is_refused(self):
-        for text in ("", None, "hello", "t.me/c/123/45", "https://t.me/+AbCdEf123", "grp_1", "grp_1 abc", "ab 12", "t.me/grp_1/"):
+        for text in (
+            "",
+            None,
+            "hello",
+            "t.me/c/123/45",
+            "https://t.me/+AbCdEf123",
+            "grp_1",
+            "grp_1 abc",
+            "ab 12",
+            "t.me/grp_1/",
+        ):
             self.assertIsNone(control.parse_message_link(text), text)
 
     def test_solve_is_a_saved_messages_command_too(self):
         self.assertIn("solve", control.ME_COMMANDS)
         self.assertIn("solve", control.GROUP_COMMANDS)
-        self.assertEqual(control.parse_command(".solve t.me/grp_1/5 izoh"), ("solve", "t.me/grp_1/5 izoh"))
+        self.assertEqual(
+            control.parse_command(".solve t.me/grp_1/5 izoh"), ("solve", "t.me/grp_1/5 izoh")
+        )
 
 
 class SolveLinkTest(ControlTest):
@@ -35,16 +52,16 @@ class SolveLinkTest(ControlTest):
 
     def test_a_link_solves_that_message_and_writes_nothing_in_the_group(self):
         answer, _ = self.say(".solve https://t.me/grp/55 faqat 41-masalani yeching")
-        (cmd, note), = self.solved
+        ((cmd, note),) = self.solved
         self.assertEqual(cmd, {"chat": "grp", "id": 0, "reply_to": 55})
         self.assertEqual(note, "faqat 41-masalani yeching")
         self.assertIn("Yechish bajarildi", answer)
-        self.assertEqual(self.tg.sent("grp"), [])                       # nothing was posted in the group by this command
-        self.assertEqual(self.tg.deleted(), [])                         # and nothing needed deleting
+        self.assertEqual(self.tg.sent("grp"), [])  # nothing was posted in the group by this command
+        self.assertEqual(self.tg.deleted(), [])  # and nothing needed deleting
 
     def test_the_group_name_may_be_written_in_any_case(self):
         self.say(".solve t.me/GRP/9")
-        self.assertEqual(self.solved[0][0]["chat"], "grp")              # the watched group's own spelling
+        self.assertEqual(self.solved[0][0]["chat"], "grp")  # the watched group's own spelling
 
     def test_a_group_that_is_not_watched_is_refused(self):
         answer, _ = self.say(".solve t.me/otherchat/55")

@@ -1,4 +1,5 @@
 """DECISION-009: figures of the notebook pages are sketched in pencil on a transparent picture."""
+
 import tempfile
 import unittest
 import unittest.mock
@@ -12,15 +13,44 @@ from tgsolver import figure, labels
 from tgsolver.service import Service
 
 TRIANGLE = dict(
-    title="", circles=[], faces=[["A", "B", "C"]], surfaces=[],
-    points=[dict(name="A", x=0, y=8, z=0, show=True), dict(name="B", x=-6, y=0, z=0, show=True),
-            dict(name="C", x=6, y=0, z=0, show=True), dict(name="H", x=0, y=0, z=0, show=True)],
-    segments=[dict(a="A", b="B", dashed=False, arrow=False, label="10"), dict(a="A", b="C", dashed=False, arrow=False, label="10"),
-              dict(a="B", b="C", dashed=False, arrow=False, label="12"), dict(a="A", b="H", dashed=True, arrow=False, label="8")],
-    angles=[dict(at="H", **{"from": "A"}, to="B", label="", right=True)])
-PARABOLA = dict(points=[], segments=[], circles=[], faces=[], surfaces=[], angles=[], title="",
-                graph=dict(x_min=-3, x_max=3, y_min=-1, y_max=10, functions=[dict(expr="x**2", label="y = x²", x_min=0, x_max=0)],
-                           curves=[], lines=[], marks=[], fills=[]))
+    title="",
+    circles=[],
+    faces=[["A", "B", "C"]],
+    surfaces=[],
+    points=[
+        dict(name="A", x=0, y=8, z=0, show=True),
+        dict(name="B", x=-6, y=0, z=0, show=True),
+        dict(name="C", x=6, y=0, z=0, show=True),
+        dict(name="H", x=0, y=0, z=0, show=True),
+    ],
+    segments=[
+        dict(a="A", b="B", dashed=False, arrow=False, label="10"),
+        dict(a="A", b="C", dashed=False, arrow=False, label="10"),
+        dict(a="B", b="C", dashed=False, arrow=False, label="12"),
+        dict(a="A", b="H", dashed=True, arrow=False, label="8"),
+    ],
+    angles=[dict(at="H", **{"from": "A"}, to="B", label="", right=True)],
+)
+PARABOLA = dict(
+    points=[],
+    segments=[],
+    circles=[],
+    faces=[],
+    surfaces=[],
+    angles=[],
+    title="",
+    graph=dict(
+        x_min=-3,
+        x_max=3,
+        y_min=-1,
+        y_max=10,
+        functions=[dict(expr="x**2", label="y = x²", x_min=0, x_max=0)],
+        curves=[],
+        lines=[],
+        marks=[],
+        fills=[],
+    ),
+)
 
 
 def pixels(path):
@@ -33,12 +63,14 @@ class HandFigureTest(unittest.TestCase):
             path = Path(tmp) / "h.png"
             figure.render_hand(TRIANGLE, path)
             a = pixels(path)
-            self.assertEqual(a[2, 2, 3], 0)                                   # the corner is paper, not white
+            self.assertEqual(a[2, 2, 3], 0)  # the corner is paper, not white
             solid = a[a[..., 3] > 200][:, :3].astype(int)
-            ink = np.array([int(figure.HAND_INK["ink"][i:i + 2], 16) for i in (1, 3, 5)])
-            clean_ink = np.array([int(figure.INK[i:i + 2], 16) for i in (1, 3, 5)])
-            self.assertGreater((np.abs(solid - ink).sum(1) < 40).sum(), 200)       # lines in graphite
-            self.assertEqual((np.abs(solid - clean_ink).sum(1) < 40).sum(), 0)     # none of the clean navy left
+            ink = np.array([int(figure.HAND_INK["ink"][i : i + 2], 16) for i in (1, 3, 5)])
+            clean_ink = np.array([int(figure.INK[i : i + 2], 16) for i in (1, 3, 5)])
+            self.assertGreater((np.abs(solid - ink).sum(1) < 40).sum(), 200)  # lines in graphite
+            self.assertEqual(
+                (np.abs(solid - clean_ink).sum(1) < 40).sum(), 0
+            )  # none of the clean navy left
 
     def test_clean_figure_is_still_white_and_opaque(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -54,15 +86,22 @@ class HandFigureTest(unittest.TestCase):
         def spy(spec, out, size=None):
             seen.append((plt.rcParams["path.sketch"], labels.PAPER))
             return real(spec, out, size)
+
         before = plt.rcParams["path.sketch"]
-        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(figure, "render", spy):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            unittest.mock.patch.object(figure, "render", spy),
+        ):
             figure.render_hand(TRIANGLE, Path(tmp) / "s.png")
         self.assertEqual(seen, [(figure.HAND_SKETCH, "none")])
         self.assertEqual(plt.rcParams["path.sketch"], before)
         self.assertEqual(labels.PAPER, "white")
 
     def test_paper_is_restored_after_an_error(self):
-        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(figure, "render", side_effect=RuntimeError("boom")):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            unittest.mock.patch.object(figure, "render", side_effect=RuntimeError("boom")),
+        ):
             with self.assertRaises(RuntimeError):
                 figure.render_hand(TRIANGLE, Path(tmp) / "e.png")
         self.assertEqual(labels.PAPER, "white")
@@ -70,11 +109,18 @@ class HandFigureTest(unittest.TestCase):
 
     def test_a_site_plan_is_not_sketched(self):
         calls = []
-        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(figure.plan, "is_plan", return_value=True), \
-                unittest.mock.patch.object(figure, "render", lambda *a, **k: calls.append(plt.rcParams["path.sketch"]) or "plan"):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            unittest.mock.patch.object(figure.plan, "is_plan", return_value=True),
+            unittest.mock.patch.object(
+                figure,
+                "render",
+                lambda *a, **k: calls.append(plt.rcParams["path.sketch"]) or "plan",
+            ),
+        ):
             how = figure.render_hand({"plan": {}}, Path(tmp) / "p.png")
         self.assertEqual(how, "plan")
-        self.assertEqual(calls, [None])                                        # drawn without the sketch setting
+        self.assertEqual(calls, [None])  # drawn without the sketch setting
 
     def test_a_graph_is_drawn_by_hand_too(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -91,7 +137,7 @@ class HandFigureTest(unittest.TestCase):
             (Path(tmp) / "a_1_hand.png").write_bytes(b"y")
             got = Service.page_figures({1: clean, 2: other})
             self.assertEqual(got[1].name, "a_1_hand.png")
-            self.assertEqual(got[2], other)                                    # no pencil version: the clean one
+            self.assertEqual(got[2], other)  # no pencil version: the clean one
         self.assertEqual(Service.page_figures(None), {})
 
 

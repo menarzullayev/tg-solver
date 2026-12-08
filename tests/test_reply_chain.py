@@ -1,5 +1,6 @@
 """DECISION-019 (2026-11-26): a reply chain is followed up to five messages to a photo or to our answer; a debate with no
 condition anywhere is stopped at triage."""
+
 import unittest
 from unittest import mock
 
@@ -38,13 +39,13 @@ class UpstreamTest(Base):
         self.add(1, media="photo")
         for i in range(2, 7):
             self.add(i, reply_to=i - 1)
-        self.assertEqual(self.up(5), [1])       # 5 4 3 2 1
-        self.assertEqual(self.up(6), [])        # the photo is the sixth
+        self.assertEqual(self.up(5), [1])  # 5 4 3 2 1
+        self.assertEqual(self.up(6), [])  # the photo is the sixth
 
     def test_unknown_messages_loops_and_documents_end_quietly(self):
         self.add(1, reply_to=2)
         self.add(2, reply_to=1)
-        self.add(3, media="document: test.pdf")     # owner decision 4: PDFs are not read
+        self.add(3, media="document: test.pdf")  # owner decision 4: PDFs are not read
         self.add(4, reply_to=3)
         self.assertEqual(self.up(1, 4, 99, None), [])
 
@@ -69,9 +70,12 @@ class ProcessTest(Base):
             if schema is service.FIRST_LOOK_SCHEMA:
                 return first
             return self.fake_run(model, system, user, schema, images, timeout, **kw)
-        with mock.patch.object(service.llm, "run", run), \
-                mock.patch.object(self.svc, "download", lambda chat, i: f"photo{i}.jpg"), \
-                mock.patch.object(self.svc, "group_task_context", lambda *a, **k: ("", [])):
+
+        with (
+            mock.patch.object(service.llm, "run", run),
+            mock.patch.object(self.svc, "download", lambda chat, i: f"photo{i}.jpg"),
+            mock.patch.object(self.svc, "group_task_context", lambda *a, **k: ("", [])),
+        ):
             self.svc.process(self.svc.store.rows(GROUP, [11]))
 
     def outcome(self):

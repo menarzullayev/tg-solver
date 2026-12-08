@@ -1,5 +1,6 @@
 """Some guard bots remove rich answers at once (decision of 2026-11-05: matematika_chat5, icc_kimyo_guruh).
 There the answer goes out as an album of handwritten pages, with no rich message at all."""
+
 import json
 import tempfile
 import unittest
@@ -21,16 +22,26 @@ class FakeTg:
     def call(self, tool, args, timeout=120):
         self.calls.append((tool, args))
         if tool == "list_messages":
-            return {"results": [{"id": i, "sender": f"Me [id={ME}]"} for i in self.posted] + [{"id": 5, "sender": "Zebo [id=7]"}]}
+            return {
+                "results": [{"id": i, "sender": f"Me [id={ME}]"} for i in self.posted]
+                + [{"id": 5, "sender": "Zebo [id=7]"}]
+            }
         count = len(args.get("file_paths", [1]))
         ids = list(range(self.next_id, self.next_id + count))
         self.next_id += count
         if tool == "send_rich_message":
             self.posted += ids
-            return {"sent": True, "message_id": ids[0], "photos": len(args.get("photos", [])), "blocks": []}
+            return {
+                "sent": True,
+                "message_id": ids[0],
+                "photos": len(args.get("photos", [])),
+                "blocks": [],
+            }
         if self.album_reply.startswith(("Album sent", "File sent")):
             self.posted += ids
-        return self.album_reply if tool == "send_album" else self.album_reply.replace("Album", "File")
+        return (
+            self.album_reply if tool == "send_album" else self.album_reply.replace("Album", "File")
+        )
 
     def close(self):
         pass
@@ -44,9 +55,16 @@ class PagesOnlyTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         cfg = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
-        cfg.update(data_dir=tmp.name, mirror=[], handwrite=True, my_user_id=ME, pages_only=[GUARDED], send_gap_seconds={},
-                   combine_pages=False,               # the fake pages are not pictures; tiling is tested apart
-                   reaction_ask=True)                 # DECISION-014: off by default, the mechanism stays tested
+        cfg.update(
+            data_dir=tmp.name,
+            mirror=[],
+            handwrite=True,
+            my_user_id=ME,
+            pages_only=[GUARDED],
+            send_gap_seconds={},
+            combine_pages=False,  # the fake pages are not pictures; tiling is tested apart
+            reaction_ask=True,
+        )  # DECISION-014: off by default, the mechanism stays tested
         self.svc = Service(cfg)
         self.addCleanup(self.svc.store.db.close)
         self.svc.tg = FakeTg()
@@ -68,7 +86,9 @@ class PagesOnlyTest(unittest.TestCase):
     def test_the_ai_note_is_the_caption_of_the_album(self):
         # owner decision of 2026-11-08: readable in the chat without opening the pages
         self.answer(GUARDED, 2)
-        self.assertEqual(self.svc.tg.calls[1][1]["caption"], NOTES["uz"] + "\n\n" + REACTION_ASK["uz"])
+        self.assertEqual(
+            self.svc.tg.calls[1][1]["caption"], NOTES["uz"] + "\n\n" + REACTION_ASK["uz"]
+        )
 
     def test_the_reaction_ask_can_be_switched_off(self):
         self.svc.cfg["reaction_ask"] = False
@@ -77,8 +97,12 @@ class PagesOnlyTest(unittest.TestCase):
 
     def test_the_note_follows_the_language_of_the_answer(self):
         with mock.patch.object(self.svc, "handwritten_pages", return_value=self.page(2)):
-            self.svc.send_answer(GUARDED, "# Задача\n\n**Условие.** $2+2$\n\n## Ответ\n\n$4$", reply_to=11, key=11)
-        self.assertEqual(self.svc.tg.calls[1][1]["caption"], NOTES["ru"] + "\n\n" + REACTION_ASK["ru"])
+            self.svc.send_answer(
+                GUARDED, "# Задача\n\n**Условие.** $2+2$\n\n## Ответ\n\n$4$", reply_to=11, key=11
+            )
+        self.assertEqual(
+            self.svc.tg.calls[1][1]["caption"], NOTES["ru"] + "\n\n" + REACTION_ASK["ru"]
+        )
 
     def test_no_caption_when_the_note_is_switched_off(self):
         self.svc.cfg["ai_note"] = False
@@ -88,14 +112,19 @@ class PagesOnlyTest(unittest.TestCase):
     def test_one_page_is_a_file(self):
         self.answer(GUARDED, 1)
         self.assertEqual(self.svc.tg.sends(), ["send_file"])
-        self.assertEqual(self.svc.tg.calls[1][1]["caption"], NOTES["uz"] + "\n\n" + REACTION_ASK["uz"])
+        self.assertEqual(
+            self.svc.tg.calls[1][1]["caption"], NOTES["uz"] + "\n\n" + REACTION_ASK["uz"]
+        )
 
     def test_many_pages_are_split_in_albums_of_ten(self):
         sent = self.answer(GUARDED, 23)
         self.assertEqual(self.svc.tg.sends(), ["send_album", "send_album", "send_album"])
         self.assertEqual(len(sent), 23)
         albums = [a for t, a in self.svc.tg.calls if t == "send_album"]
-        self.assertEqual([a.get("caption") for a in albums], [NOTES["uz"] + "\n\n" + REACTION_ASK["uz"], None, None])   # once, not per album
+        self.assertEqual(
+            [a.get("caption") for a in albums],
+            [NOTES["uz"] + "\n\n" + REACTION_ASK["uz"], None, None],
+        )  # once, not per album
 
     def test_no_pages_means_nothing_is_sent_rich(self):
         with self.assertRaises(McpError):
@@ -114,6 +143,7 @@ class PagesOnlyTest(unittest.TestCase):
         def render(*a, **k):
             self.svc.last_fallbacks = [r"\weird{x}"]
             return self.page(2)
+
         with mock.patch.object(self.svc, "handwritten_pages", side_effect=render):
             with self.assertRaises(UnrenderedPages):
                 self.svc.send_answer(GUARDED, "# Javob", reply_to=11, key=11)
@@ -123,6 +153,7 @@ class PagesOnlyTest(unittest.TestCase):
         def render(*a, **k):
             self.svc.last_fallbacks = [r"\weird{x}"]
             return self.page(2)
+
         with mock.patch.object(self.svc, "handwritten_pages", side_effect=render):
             self.svc.send_answer(OTHER, "# Javob", reply_to=11, key=11)
         self.assertEqual(self.svc.tg.sends(), ["send_rich_message"])

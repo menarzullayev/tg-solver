@@ -11,6 +11,7 @@ and never writes to state.db. tests/test_verify_eval.py enforces that by reading
     python -m tools.verify_eval run    --condition both --limit 6
     python -m tools.verify_eval report
 """
+
 import argparse
 import json
 import math
@@ -26,18 +27,33 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tgsolver import llm                                          # noqa: E402
-from tgsolver.service import CHECK_IN, VERIFY_SCHEMA, prompt as load_prompt   # noqa: E402
+from tgsolver import llm  # noqa: E402
+from tgsolver.service import CHECK_IN, VERIFY_SCHEMA, prompt as load_prompt  # noqa: E402
 
 DATA = Path.home() / ".tg-solver"
 KINDS = ("final", "step", "statement")
-ALL_KINDS = KINDS + ("consistent",)          # DECISION-003: a wrong value carried through steps and answer
-BLIND_SCHEMA = {"type": "object", "required": ["task_as_read", "independent_answer", "confidence"],
-                "properties": {"task_as_read": {"type": "string"}, "independent_answer": {"type": "string"},
-                               "confidence": {"type": "number"}}}
+ALL_KINDS = KINDS + ("consistent",)  # DECISION-003: a wrong value carried through steps and answer
+BLIND_SCHEMA = {
+    "type": "object",
+    "required": ["task_as_read", "independent_answer", "confidence"],
+    "properties": {
+        "task_as_read": {"type": "string"},
+        "independent_answer": {"type": "string"},
+        "confidence": {"type": "number"},
+    },
+}
 NUM = re.compile(r"\d+(?:[.,]\d+)?")
-FORBIDDEN = ("McpClient", "Service(", "send_answer", "download_media", "delete_message",
-             "INSERT ", "UPDATE ", "DELETE ", "subprocess")
+FORBIDDEN = (
+    "McpClient",
+    "Service(",
+    "send_answer",
+    "download_media",
+    "delete_message",
+    "INSERT ",
+    "UPDATE ",
+    "DELETE ",
+    "subprocess",
+)
 
 
 # ---------- numbers ----------
@@ -61,7 +77,9 @@ def numbers(text):
     return out
 
 
-NUMBERING = re.compile(r"^\s*(?:№\s*)?\d+(?:\.\d+)*\s*(?:-\s*(?:masala|mashq|misol|topshiriq)\s*)?[.):](?!\d)\s*")
+NUMBERING = re.compile(
+    r"^\s*(?:№\s*)?\d+(?:\.\d+)*\s*(?:-\s*(?:masala|mashq|misol|topshiriq)\s*)?[.):](?!\d)\s*"
+)
 
 
 def strip_numbering(text):
@@ -78,6 +96,7 @@ def numeric_answer(final_answer, limit=80):
 def number_diff(blind, saved):
     """Numbers present in only one of two texts, as strings: {'only_blind': [...], 'only_saved': [...]}."""
     from collections import Counter
+
     cb, cs = Counter(map(str, numbers(blind))), Counter(map(str, numbers(saved)))
     return {"only_blind": sorted((cb - cs).elements()), "only_saved": sorted((cs - cb).elements())}
 
@@ -112,7 +131,7 @@ def replace_token(text, old, new, last=False):
     if not hits:
         return None
     m = hits[-1] if last else hits[0]
-    return text[:m.start()] + new + text[m.end():]
+    return text[: m.start()] + new + text[m.end() :]
 
 
 def replace_all_tokens(text, old, new):
@@ -138,7 +157,7 @@ def inject(case, kind):
         old = toks[0]
         new = bump(old)
         carried = [i for i in tail if any(m.group() == old for m in NUM.finditer(blocks[i]))]
-        if len(carried) < 2:                         # not carried through a step: that is a `final` error
+        if len(carried) < 2:  # not carried through a step: that is a `final` error
             return None
         for i in tail:
             blocks[i] = replace_all_tokens(blocks[i], old, new)
@@ -157,8 +176,13 @@ def inject(case, kind):
         fin = replace_token(fin, old, new)
     elif kind == "step":
         fin_tokens = set(NUM.findall(fin))
-        idx = [i for i, b in enumerate(blocks[1:-1], 1)
-               if not b.lstrip().startswith("**Shart") and NUM.search(b) and not (set(NUM.findall(b)) <= fin_tokens)]
+        idx = [
+            i
+            for i, b in enumerate(blocks[1:-1], 1)
+            if not b.lstrip().startswith("**Shart")
+            and NUM.search(b)
+            and not (set(NUM.findall(b)) <= fin_tokens)
+        ]
         if not idx:
             return None
         i = idx[len(idx) // 2]
@@ -177,7 +201,10 @@ def inject(case, kind):
             return None
         old = toks[0]
         new = bump(old)
-        s2, b2 = replace_token(stmt, old, new, last=True), replace_token(blocks[j], old, new, last=True)
+        s2, b2 = (
+            replace_token(stmt, old, new, last=True),
+            replace_token(blocks[j], old, new, last=True),
+        )
         if s2 is None or b2 is None:
             return None
         stmt, blocks[j] = s2, b2
@@ -192,7 +219,11 @@ def inject(case, kind):
 # ---------- cases from the saved jobs (read-only) ----------
 def chat_text(context, batch, images, questions=frozenset()):
     """The <chat> block as service.chat_text builds it: context first, then the NEW messages."""
-    answered = {r["reply_to"] for r in context if r["status"] == "me" and r["reply_to"] and r["id"] not in questions}
+    answered = {
+        r["reply_to"]
+        for r in context
+        if r["status"] == "me" and r["reply_to"] and r["id"] not in questions
+    }
     waiting = {r["reply_to"] for r in context if r["id"] in questions}
     img_no = {mid: n for n, mid in enumerate(images, 1)}
     lines = []
@@ -202,7 +233,11 @@ def chat_text(context, batch, images, questions=frozenset()):
             when = datetime.fromtimestamp(r["ts"]).strftime("%H:%M")
             extra = ""
             if r["media"]:
-                extra = f" [image {img_no[r['id']]}]" if r["id"] in img_no else f" [{r['media']}, not shown]"
+                extra = (
+                    f" [image {img_no[r['id']]}]"
+                    if r["id"] in img_no
+                    else f" [{r['media']}, not shown]"
+                )
             if r["id"] in answered:
                 extra += " [ANSWERED by group owner]"
             elif r["id"] in waiting:
@@ -224,35 +259,63 @@ def load_cases(data=DATA, conf=None):
     for f in sorted((data / "jobs").glob("*.json")):
         try:
             j = json.loads(f.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        except OSError, ValueError:
             continue
         s, v = j.get("solved") or {}, j.get("verdict") or {}
-        if (s.get("status") != "solved" or v.get("verdict") != "correct" or not j.get("message")
-                or j.get("figures") or (j.get("earlier_answers") or 0) > 0
-                or not numeric_answer(s.get("final_answer"))):
+        if (
+            s.get("status") != "solved"
+            or v.get("verdict") != "correct"
+            or not j.get("message")
+            or j.get("figures")
+            or (j.get("earlier_answers") or 0) > 0
+            or not numeric_answer(s.get("final_answer"))
+        ):
             continue
         ids, chat = j.get("ids") or [], j["chat"]
         q = ",".join("?" * len(ids))
-        batch = db.execute(f"SELECT * FROM messages WHERE chat=? AND id IN ({q}) ORDER BY id", (chat, *ids)).fetchall()
+        batch = db.execute(
+            f"SELECT * FROM messages WHERE chat=? AND id IN ({q}) ORDER BY id", (chat, *ids)
+        ).fetchall()
         if not batch or len(batch) != len(ids):
             continue
-        context = db.execute("SELECT * FROM messages WHERE chat=? AND id<? ORDER BY id DESC LIMIT ?",
-                             (chat, min(ids), conf["context_messages"])).fetchall()[::-1]
+        context = db.execute(
+            "SELECT * FROM messages WHERE chat=? AND id<? ORDER BY id DESC LIMIT ?",
+            (chat, min(ids), conf["context_messages"]),
+        ).fetchall()[::-1]
         recent = max(r["ts"] for r in batch) - conf["context_image_minutes"] * 60
         sender = batch[0]["sender_id"]
-        photo_rows = ([r for r in context if r["sender_id"] == sender and r["media"] == "photo" and r["ts"] >= recent]
-                      + [r for r in batch if r["media"] == "photo"])[-conf["max_images"]:]
+        photo_rows = (
+            [
+                r
+                for r in context
+                if r["sender_id"] == sender and r["media"] == "photo" and r["ts"] >= recent
+            ]
+            + [r for r in batch if r["media"] == "photo"]
+        )[-conf["max_images"] :]
         paths = [data / "media" / f"{chat}_{r['id']}.jpg" for r in photo_rows]
         if any(not p.exists() for p in paths):
             continue
         try:
-            questions = {r[0] for r in db.execute("SELECT msg_id FROM sent WHERE chat=? AND kind='question'", (chat,))}
+            questions = {
+                r[0]
+                for r in db.execute(
+                    "SELECT msg_id FROM sent WHERE chat=? AND kind='question'", (chat,)
+                )
+            }
         except sqlite3.Error:
             questions = set()
-        cases.append({"case": f.stem, "kind": (j.get("triage") or {}).get("kind", "task"),
-                      "problem_statement": s["problem_statement"], "final_answer": s["final_answer"],
-                      "message": j["message"], "chat_text": chat_text(context, batch, [r["id"] for r in photo_rows], questions),
-                      "images": [str(p) for p in paths], "language": langs.get(str(chat), "uz")})
+        cases.append(
+            {
+                "case": f.stem,
+                "kind": (j.get("triage") or {}).get("kind", "task"),
+                "problem_statement": s["problem_statement"],
+                "final_answer": s["final_answer"],
+                "message": j["message"],
+                "chat_text": chat_text(context, batch, [r["id"] for r in photo_rows], questions),
+                "images": [str(p) for p in paths],
+                "language": langs.get(str(chat), "uz"),
+            }
+        )
     db.close()
     return cases
 
@@ -265,7 +328,7 @@ def build_plan(cases, n_inject, n_control, seed, kinds=KINDS):
     per_kind = max(1, n_inject // len(kinds))
     got, injected, used = {k: 0 for k in kinds}, [], set()
     progress = True
-    while progress:                                   # round-robin: no kind can use up the whole pool
+    while progress:  # round-robin: no kind can use up the whole pool
         progress = False
         for kind in kinds:
             if got[kind] >= per_kind:
@@ -286,40 +349,61 @@ def build_plan(cases, n_inject, n_control, seed, kinds=KINDS):
 
 # ---------- conditions ----------
 def verify_input(case):
-    return (f"{case['chat_text']}\n\nMode: {case['kind']}\n<solution>\nTask as read: {case['problem_statement']}\n"
-            f"Final answer: {case['final_answer']}\n\n{case['message']}\n</solution>\n\n"
-            "No drawing accompanies this reply; set figure_ok to true and bad_figures to [].")
+    return (
+        f"{case['chat_text']}\n\nMode: {case['kind']}\n<solution>\nTask as read: {case['problem_statement']}\n"
+        f"Final answer: {case['final_answer']}\n\n{case['message']}\n</solution>\n\n"
+        "No drawing accompanies this reply; set figure_ok to true and bad_figures to []."
+    )
 
 
 def condition_a(case, model, timeout, call=llm.run):
     """Today's verifier: it is shown the proposed reply."""
-    v = call(model, load_prompt("verify") + CHECK_IN.get(case["language"], ""), verify_input(case),
-             VERIFY_SCHEMA, case["images"], timeout)
-    return {"detected": v["verdict"] != "correct" or v.get("statement_matches", True) is False,
-            "verdict": v["verdict"]}
+    v = call(
+        model,
+        load_prompt("verify") + CHECK_IN.get(case["language"], ""),
+        verify_input(case),
+        VERIFY_SCHEMA,
+        case["images"],
+        timeout,
+    )
+    return {
+        "detected": v["verdict"] != "correct" or v.get("statement_matches", True) is False,
+        "verdict": v["verdict"],
+    }
 
 
 def condition_b(case, model, timeout, call=llm.run):
     """Blind verifier: sees only the chat; Python compares its answer and its reading with the reply's."""
-    v = call(model, load_prompt("verify_blind"), case["chat_text"], BLIND_SCHEMA, case["images"], timeout)
+    v = call(
+        model, load_prompt("verify_blind"), case["chat_text"], BLIND_SCHEMA, case["images"], timeout
+    )
     answer_ok = agree(v["independent_answer"], case["final_answer"])
-    blind_read, saved_read = strip_numbering(v["task_as_read"]), strip_numbering(case["problem_statement"])
+    blind_read, saved_read = (
+        strip_numbering(v["task_as_read"]),
+        strip_numbering(case["problem_statement"]),
+    )
     diff = number_diff(blind_read, saved_read)
     # the saved statement is a summary and the blind reading is verbatim (pilot 4: 28 extra numbers on
     # one side), so only a SUBSTITUTION counts: a number the other side lacks on BOTH sides (4 -> 3).
     # A number dropped or added on one side only is not flagged; this tool does not measure that.
     reading_ok = not (diff["only_blind"] and diff["only_saved"])
-    return {"detected": v["independent_answer"] != "UNREADABLE" and not (answer_ok and reading_ok),
-            "unreadable": v["independent_answer"] == "UNREADABLE", "answer_ok": answer_ok, "reading_ok": reading_ok,
-            # numbers only (never the task text): which numbers differ when the readings disagree
-            "reading_diff": diff}
+    return {
+        "detected": v["independent_answer"] != "UNREADABLE" and not (answer_ok and reading_ok),
+        "unreadable": v["independent_answer"] == "UNREADABLE",
+        "answer_ok": answer_ok,
+        "reading_ok": reading_ok,
+        # numbers only (never the task text): which numbers differ when the readings disagree
+        "reading_diff": diff,
+    }
 
 
 CONDITIONS = {"A": condition_a, "B": condition_b}
 
 # cells that must never be read as a detection rate: B never sees the steps, so a flag on a step case
 # is an unrelated disagreement (pilot 5: 2 of 2 step cases flagged, neither through the injected step)
-NOT_MEASURABLE = {("B", "step"): "not a detection rate: B never sees the steps; counts unrelated disagreement"}
+NOT_MEASURABLE = {
+    ("B", "step"): "not a detection rate: B never sees the steps; counts unrelated disagreement"
+}
 
 
 # ---------- metrics ----------
@@ -351,7 +435,7 @@ def summarize(results):
 
 
 # ---------- paired analysis (rule fixed in DECISION-002 before the run) ----------
-PAIRED_KINDS = ("final", "statement")        # B cannot see steps, so step is not compared
+PAIRED_KINDS = ("final", "statement")  # B cannot see steps, so step is not compared
 H1_MIN_DIFF, H1_MAX_P = 0.15, 0.10
 
 
@@ -361,7 +445,7 @@ def mcnemar_exact(b, c):
     if n == 0:
         return 1.0
     k = min(b, c)
-    return min(1.0, 2 * sum(math.comb(n, i) for i in range(k + 1)) / 2 ** n)
+    return min(1.0, 2 * sum(math.comb(n, i) for i in range(k + 1)) / 2**n)
 
 
 def paired(results, kinds=PAIRED_KINDS):
@@ -385,36 +469,58 @@ def paired(results, kinds=PAIRED_KINDS):
     rate_b = sum(b for _, b in pairs) / n if n else None
     diff = None if n == 0 else rate_b - rate_a
     p = mcnemar_exact(only_b, only_a)
-    return {"pairs": n, "left_out": left_out, "rate_A": rate_a, "rate_B": rate_b, "diff_B_minus_A": diff,
-            "only_B_caught": only_b, "only_A_caught": only_a, "mcnemar_p": p,
-            "H1_supported": bool(n and diff >= H1_MIN_DIFF and p < H1_MAX_P)}
+    return {
+        "pairs": n,
+        "left_out": left_out,
+        "rate_A": rate_a,
+        "rate_B": rate_b,
+        "diff_B_minus_A": diff,
+        "only_B_caught": only_b,
+        "only_A_caught": only_a,
+        "mcnemar_p": p,
+        "H1_supported": bool(n and diff >= H1_MIN_DIFF and p < H1_MAX_P),
+    }
 
 
-B_MAX_FALSE_ALARM = 0.20                      # DECISION-003 validity gate
+B_MAX_FALSE_ALARM = 0.20  # DECISION-003 validity gate
 
 
 def b_gate(results):
     """B is a usable comparison only if it rarely flags an unmodified reply. Returns the counts and
     whether the gate passes; None when B has no control result."""
-    c = [r for r in results if r["condition"] == "B" and r["injected"] is None and not r.get("error")]
+    c = [
+        r for r in results if r["condition"] == "B" and r["injected"] is None and not r.get("error")
+    ]
     if not c:
         return None
     fa = sum(1 for r in c if r["detected"])
-    return {"controls": len(c), "false_alarms": fa, "rate": fa / len(c), "valid": fa / len(c) <= B_MAX_FALSE_ALARM}
+    return {
+        "controls": len(c),
+        "false_alarms": fa,
+        "rate": fa / len(c),
+        "valid": fa / len(c) <= B_MAX_FALSE_ALARM,
+    }
 
 
 def h1_verdict(results, kinds=PAIRED_KINDS):
     """The pre-registered verdict: the validity gate first, then the H1 rule on the paired cells."""
     pr, gate = paired(results, kinds), b_gate(results)
     if gate is None or not gate["valid"]:
-        return "NOT INTERPRETABLE (B's false alarms on controls: " + (
-            "none measured" if gate is None else f"{gate['false_alarms']}/{gate['controls']} > {B_MAX_FALSE_ALARM:.0%}") + ")"
+        return (
+            "NOT INTERPRETABLE (B's false alarms on controls: "
+            + (
+                "none measured"
+                if gate is None
+                else f"{gate['false_alarms']}/{gate['controls']} > {B_MAX_FALSE_ALARM:.0%}"
+            )
+            + ")"
+        )
     return "SUPPORTED" if pr["H1_supported"] else "NOT SUPPORTED (includes inconclusive)"
 
 
 def assert_no_network(source):
     """The harness must not be able to reach Telegram or write state; returns the offending tokens."""
-    body = re.sub(r"FORBIDDEN = \(.*?\)\n", "", source, flags=re.S)       # the list itself is not a use
+    body = re.sub(r"FORBIDDEN = \(.*?\)\n", "", source, flags=re.S)  # the list itself is not a use
     return [t for t in FORBIDDEN if t in body]
 
 
@@ -424,14 +530,22 @@ def cfg():
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("cmd", choices=["plan", "run", "report"])
     ap.add_argument("--n-inject", type=int, default=60)
     ap.add_argument("--n-control", type=int, default=30)
     ap.add_argument("--seed", type=int, default=1)
-    ap.add_argument("--kinds", default=",".join(KINDS), help=f"error kinds to inject, from {','.join(ALL_KINDS)}")
+    ap.add_argument(
+        "--kinds",
+        default=",".join(KINDS),
+        help=f"error kinds to inject, from {','.join(ALL_KINDS)}",
+    )
     ap.add_argument("--condition", choices=["A", "B", "both"], default="both")
-    ap.add_argument("--limit", type=int, default=0, help="run at most this many (case, condition) pairs")
+    ap.add_argument(
+        "--limit", type=int, default=0, help="run at most this many (case, condition) pairs"
+    )
     ap.add_argument("--model", help="override the verify model from config.json")
     ap.add_argument("--out", type=Path, default=DATA / "eval-verify")
     a = ap.parse_args(argv)
@@ -450,7 +564,9 @@ def main(argv=None):
         for c in plan:
             k = (c["injected"] or {}).get("kind", "control")
             kinds[k] = kinds.get(k, 0) + 1
-        print(f"eligible saved jobs: {len(cases)} | planned: {len(plan)} | by kind: {kinds} | plan: {plan_f}")
+        print(
+            f"eligible saved jobs: {len(cases)} | planned: {len(plan)} | by kind: {kinds} | plan: {plan_f}"
+        )
         return 0
 
     if a.cmd == "run":
@@ -476,7 +592,7 @@ def main(argv=None):
                     try:
                         rec.update(CONDITIONS[cond](case, model, timeout))
                         rec["usage"] = llm.last_usage
-                    except Exception as e:                      # recorded, never hidden
+                    except Exception as e:  # recorded, never hidden
                         rec["error"] = f"{type(e).__name__}: {str(e)[:200]}"
                     out.write(json.dumps(rec, ensure_ascii=False) + "\n")
                     out.flush()
@@ -489,24 +605,32 @@ def main(argv=None):
     for (cond, kind), s in sorted(summarize(results).items()):
         rate = "-" if s["rate"] is None else f"{s['rate']:.2f}"
         lo, hi = s["ci95"]
-        print(f"{cond:<10}{kind:<12}{s['n']:>4}{s['detected']:>10}{rate:>8}   {lo:.2f}-{hi:.2f}   {s['errors']}"
-              + (f"   <- {NOT_MEASURABLE[(cond, kind)]}" if (cond, kind) in NOT_MEASURABLE else ""))
+        print(
+            f"{cond:<10}{kind:<12}{s['n']:>4}{s['detected']:>10}{rate:>8}   {lo:.2f}-{hi:.2f}   {s['errors']}"
+            + (f"   <- {NOT_MEASURABLE[(cond, kind)]}" if (cond, kind) in NOT_MEASURABLE else "")
+        )
     usage = [r["usage"] for r in results if r.get("usage")]
     if usage:
         print(f"calls: {len(results)} | cost: ${sum(u.get('cost') or 0 for u in usage):.2f}")
     gate = b_gate(results)
     if gate:
-        print(f"\nB validity gate (false alarms on controls <= {B_MAX_FALSE_ALARM:.0%}): "
-              f"{gate['false_alarms']}/{gate['controls']} -> {'passes' if gate['valid'] else 'FAILS'}")
+        print(
+            f"\nB validity gate (false alarms on controls <= {B_MAX_FALSE_ALARM:.0%}): "
+            f"{gate['false_alarms']}/{gate['controls']} -> {'passes' if gate['valid'] else 'FAILS'}"
+        )
     f = lambda x: "-" if x is None else f"{x:.2f}"
     for label, kinds in (("final + statement", PAIRED_KINDS), ("consistent", ("consistent",))):
         pr = paired(results, kinds)
         if pr["pairs"] or pr["left_out"]:
-            print(f"\npaired ({label}): pairs={pr['pairs']} left_out={pr['left_out']} "
-                  f"A={f(pr['rate_A'])} B={f(pr['rate_B'])} B-A={f(pr['diff_B_minus_A'])} "
-                  f"only_B_caught={pr['only_B_caught']} only_A_caught={pr['only_A_caught']} McNemar p={pr['mcnemar_p']:.3f}")
-            print(f"H1 (A misses more than B; needs B-A >= {H1_MIN_DIFF}, p < {H1_MAX_P} and the gate): "
-                  f"{h1_verdict(results, kinds)}")
+            print(
+                f"\npaired ({label}): pairs={pr['pairs']} left_out={pr['left_out']} "
+                f"A={f(pr['rate_A'])} B={f(pr['rate_B'])} B-A={f(pr['diff_B_minus_A'])} "
+                f"only_B_caught={pr['only_B_caught']} only_A_caught={pr['only_A_caught']} McNemar p={pr['mcnemar_p']:.3f}"
+            )
+            print(
+                f"H1 (A misses more than B; needs B-A >= {H1_MIN_DIFF}, p < {H1_MAX_P} and the gate): "
+                f"{h1_verdict(results, kinds)}"
+            )
     return 0
 
 

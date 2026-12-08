@@ -1,5 +1,6 @@
 """DECISION-018: the group answer also goes to the private chat of the person who posted the task, as a cross-chat reply.
 Nothing here talks to Telegram or a model (tests/wiring.py fakes)."""
+
 import json
 import unittest
 from unittest import mock
@@ -36,13 +37,15 @@ class Copy(Base):
 
     def run_task(self, i=11, **kw):
         self.process(i, **kw)
-        self.svc.dm_copy.shutdown()                     # waits for the DM worker
+        self.svc.dm_copy.shutdown()  # waits for the DM worker
 
     def dms(self):
         return [a for t, a in self.tg.calls if t == "send_rich_message" and a.get("chat_id") == HER]
 
     def group_sends(self):
-        return [a for t, a in self.tg.calls if t == "send_rich_message" and a.get("chat_id") == GROUP]
+        return [
+            a for t, a in self.tg.calls if t == "send_rich_message" and a.get("chat_id") == GROUP
+        ]
 
     def status(self):
         return [r[0] for r in self.svc.store.db.execute("SELECT status FROM dm_out ORDER BY id")]
@@ -55,7 +58,9 @@ class Copy(Base):
         self.assertEqual(dm[0]["reply_to"], 11)
         self.assertEqual(dm[0]["reply_chat_id"], GROUP)
         # the same rich message, no intro; the group's hashtag means nothing in a private chat
-        self.assertEqual(dm[0]["text"], self.group_sends()[0]["text"].replace(chr(10) * 2 + "\\#yechimlar", ""))
+        self.assertEqual(
+            dm[0]["text"], self.group_sends()[0]["text"].replace(chr(10) * 2 + "\\#yechimlar", "")
+        )
         self.assertEqual(self.status(), ["sent"])
         self.assertTrue(self.svc.store.dm_delivered(GROUP, 11, HER))
 
@@ -77,7 +82,7 @@ class Copy(Base):
         self.svc.store.dm_optout_add(HER, "asked", "stop")
         self.run_task()
         self.assertEqual(self.dms(), [])
-        self.assertEqual(len(self.group_sends()), 1)    # the group answer is unaffected
+        self.assertEqual(len(self.group_sends()), 1)  # the group answer is unaffected
 
     def test_the_owner_is_not_copied(self):
         self.svc.owners.add(HER)
@@ -93,7 +98,11 @@ class Copy(Base):
         self.svc.store.db.commit()
         self.svc.process(self.svc.store.rows(GROUP, [11]))
         self.svc.dm_copy.shutdown()
-        others = [a["chat_id"] for t, a in self.tg.calls if t == "send_rich_message" and a.get("chat_id") != GROUP]
+        others = [
+            a["chat_id"]
+            for t, a in self.tg.calls
+            if t == "send_rich_message" and a.get("chat_id") != GROUP
+        ]
         self.assertEqual(others, [HER])
 
     def test_the_same_task_is_not_copied_twice(self):
@@ -112,13 +121,15 @@ class Copy(Base):
         self.svc.tg = self.tg = FailingTg("USER_PRIVACY_RESTRICTED")
         self.run_task(11)
         self.run_task(12)
-        self.assertEqual(len(self.dms()), 1)             # the second task never tried again
+        self.assertEqual(len(self.dms()), 1)  # the second task never tried again
         self.assertTrue(self.svc.store.dm_optout_has(HER))
 
     def test_a_person_who_blocked_us_is_never_tried_again(self):
         self.svc.tg = self.tg = FailingTg("USER_IS_BLOCKED")
         self.run_task()
-        row = self.svc.store.db.execute("SELECT reason FROM dm_optout WHERE user_id=?", (HER,)).fetchone()
+        row = self.svc.store.db.execute(
+            "SELECT reason FROM dm_optout WHERE user_id=?", (HER,)
+        ).fetchone()
         self.assertEqual(row[0], "blocked_us")
 
     def test_flood_pauses_the_copies_and_alerts_the_owner(self):
@@ -126,20 +137,26 @@ class Copy(Base):
         self.run_task(11)
         self.assertEqual(self.status(), ["flood"])
         self.assertGreater(self.svc.dm_copy.pause_until(), 0)
-        alerts = [a for t, a in self.tg.calls if t == "send_rich_message" and a.get("chat_id") == self.svc.me]
+        alerts = [
+            a
+            for t, a in self.tg.calls
+            if t == "send_rich_message" and a.get("chat_id") == self.svc.me
+        ]
         self.assertTrue(any("to'xtatildi" in a["text"] for a in alerts))
         self.svc.tg.error = "never"
         self.tg.calls.clear()
-        self.run_task(12)                                # paused: no DM attempt, the group still gets its answer
+        self.run_task(12)  # paused: no DM attempt, the group still gets its answer
         self.assertEqual(self.dms(), [])
         self.assertEqual(len(self.group_sends()), 1)
 
     def test_a_timeout_is_not_retried(self):
         self.svc.tg = self.tg = FailingTg("timed out after 120 s")
         self.run_task()
-        self.assertEqual(len(self.dms()), 1)             # one attempt only: it may have been delivered
+        self.assertEqual(len(self.dms()), 1)  # one attempt only: it may have been delivered
         self.assertEqual(self.status(), ["error"])
-        self.assertFalse(self.svc.store.dm_optout_has(HER))   # a timeout says nothing about the person
+        self.assertFalse(
+            self.svc.store.dm_optout_has(HER)
+        )  # a timeout says nothing about the person
 
     def test_many_refusals_pause(self):
         store = self.svc.store
@@ -169,8 +186,10 @@ class OptOutInDms(DMTest):
         self.say(STUDENT, STUDENT, "stop")
         self.svc.poll()
         self.assertTrue(self.svc.store.dm_optout_has(STUDENT))
-        rows = self.svc.store.db.execute("SELECT text FROM messages WHERE chat=?", (str(STUDENT),)).fetchall()
-        self.assertEqual(rows, [])                           # the message itself is not stored or answered
+        rows = self.svc.store.db.execute(
+            "SELECT text FROM messages WHERE chat=?", (str(STUDENT),)
+        ).fetchall()
+        self.assertEqual(rows, [])  # the message itself is not stored or answered
         self.assertEqual(self.batches(), [])
 
     def test_stop_from_someone_we_never_wrote_to_is_not_an_opt_out(self):
@@ -194,14 +213,33 @@ class OptOutInDms(DMTest):
 
 class Words(unittest.TestCase):
     def test_opt_out_phrases(self):
-        for text in ("stop", "Stop!", "To'xtating", "toxtat iltimos", "yozmang menga", "menga yozmang", "bezovta qilmang",
-                     "Хватит", "не пиши мне", "стоп", "kerak emas", "unsubscribe"):
+        for text in (
+            "stop",
+            "Stop!",
+            "To'xtating",
+            "toxtat iltimos",
+            "yozmang menga",
+            "menga yozmang",
+            "bezovta qilmang",
+            "Хватит",
+            "не пиши мне",
+            "стоп",
+            "kerak emas",
+            "unsubscribe",
+        ):
             self.assertTrue(dmcopy.is_opt_out(text), text)
 
     def test_ordinary_replies_are_not(self):
-        for text in ("rahmat", "Rahmat katta!", "yozma ish qanday bo'ladi", "bu qadam qanday chiqdi?", "👍", "",
-                     "a" * 80 + " stop " + "b" * 20,           # long: a question, not an opt-out
-                     "2x+3=11 ni yechib bering"):
+        for text in (
+            "rahmat",
+            "Rahmat katta!",
+            "yozma ish qanday bo'ladi",
+            "bu qadam qanday chiqdi?",
+            "👍",
+            "",
+            "a" * 80 + " stop " + "b" * 20,  # long: a question, not an opt-out
+            "2x+3=11 ni yechib bering",
+        ):
             self.assertFalse(dmcopy.is_opt_out(text), text)
 
     def test_error_classes(self):

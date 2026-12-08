@@ -1,4 +1,5 @@
 """DECISION-021 items 14 and 17: skipped tasks nobody answered are solved late, one at a time."""
+
 import time
 
 from tgsolver import backlog, llm
@@ -50,7 +51,10 @@ class RunTest(BacklogBase):
         self.svc.cycle()
         sent = [a for t, a in self.tg.calls if t == "send_rich_message" and a["chat_id"] == GROUP]
         self.assertEqual(sent[0]["reply_to"], 11)
-        self.assertEqual(self.svc.backlog.load(), {"items": [], "done": [{"chat": GROUP, "ids": [11], "outcome": "replied"}]})
+        self.assertEqual(
+            self.svc.backlog.load(),
+            {"items": [], "done": [{"chat": GROUP, "ids": [11], "outcome": "replied"}]},
+        )
 
     def test_one_item_per_cycle(self):
         self.stale(11)

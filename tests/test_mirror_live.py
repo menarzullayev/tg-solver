@@ -1,4 +1,5 @@
 """2026-11-20: the mirror list can change without a restart (mirror_users.json, `.mirror` command, tools/mirror.py)."""
+
 import tempfile
 import unittest
 from pathlib import Path
@@ -31,8 +32,11 @@ class LiveListTest(unittest.TestCase):
                 self.tg.calls.append((tool, args))
                 return self.tg.resolve
             return orig(tool, args, timeout)
+
         self.tg.call = call
-        self.m = mirror.Mirror([], tmp.name, Path(tmp.name) / "s.db", client=lambda s: self.tg, default_server="srv")
+        self.m = mirror.Mirror(
+            [], tmp.name, Path(tmp.name) / "s.db", client=lambda s: self.tg, default_server="srv"
+        )
         self.addCleanup(self.m.close)
 
     def test_an_added_name_is_watched_without_a_restart(self):
@@ -40,7 +44,7 @@ class LiveListTest(unittest.TestCase):
         self.assertEqual(self.m.entries, [])
         self.assertIn("qo'shildi", mirror.add_user(self.dir, "@Ali_x1", "Ali"))
         self.tg.msgs = [msg(1, "Ali [id=555000111]", media="photo")]
-        self.m.tick()                                              # first look: history only
+        self.m.tick()  # first look: history only
         self.assertEqual([(e["chat"], e["label"]) for e in self.m.entries], [(555000111, "Ali")])
         self.tg.msgs.append(msg(2, "Ali [id=555000111]", media="photo"))
         self.m.tick()

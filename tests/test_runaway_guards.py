@@ -1,4 +1,5 @@
 """DECISION-006 T1: run-away guards. `claude` 2.1.318 has --effort and --max-budget-usd (checked with `claude --help`)."""
+
 import json
 import subprocess
 import unittest
@@ -7,12 +8,33 @@ from unittest import mock
 from tgsolver import llm, retry, service
 from wiring import Base
 
-OK = json.dumps({"type": "result", "subtype": "success", "is_error": False, "structured_output": {"ok": True},
-                 "result": "", "total_cost_usd": 0, "usage": {}})
-BUDGET = json.dumps({"type": "result", "subtype": "error_max_budget_usd", "is_error": True, "terminal_reason": "budget_exhausted",
-                     "errors": ["Reached maximum budget ($0.05)"], "total_cost_usd": 0.07,
-                     "usage": {"input_tokens": 2, "cache_creation_input_tokens": 10, "cache_read_input_tokens": 5,
-                               "output_tokens": 3}})
+OK = json.dumps(
+    {
+        "type": "result",
+        "subtype": "success",
+        "is_error": False,
+        "structured_output": {"ok": True},
+        "result": "",
+        "total_cost_usd": 0,
+        "usage": {},
+    }
+)
+BUDGET = json.dumps(
+    {
+        "type": "result",
+        "subtype": "error_max_budget_usd",
+        "is_error": True,
+        "terminal_reason": "budget_exhausted",
+        "errors": ["Reached maximum budget ($0.05)"],
+        "total_cost_usd": 0.07,
+        "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 10,
+            "cache_read_input_tokens": 5,
+            "output_tokens": 3,
+        },
+    }
+)
 
 
 def run_with(stdout, **kw):
@@ -58,7 +80,7 @@ class CommandLineTest(unittest.TestCase):
         self.assertIsInstance(err, llm.LLMError)
         self.assertIn("budget exceeded", str(err))
         self.assertEqual(retry.classify_error(err), retry.BUDGET)
-        self.assertEqual(llm.usage_here()["cost"], 0.07)          # what it spent is still booked
+        self.assertEqual(llm.usage_here()["cost"], 0.07)  # what it spent is still booked
 
     def test_a_timeout_is_a_timeout_error_with_one_retry(self):
         def boom(cmd, **k):
@@ -72,8 +94,14 @@ class CommandLineTest(unittest.TestCase):
 
 class ServiceGuardsTest(Base):
     def test_every_stage_gets_its_decided_guard(self):
-        want = {"triage": (None, 0.05), "triage_text": (None, 0.05), "solve": ("medium", 1.0),
-                "verify": ("medium", 0.6), "repair": (None, 0.3), "lang_fix": (None, 0.3)}
+        want = {
+            "triage": (None, 0.05),
+            "triage_text": (None, 0.05),
+            "solve": ("medium", 1.0),
+            "verify": ("medium", 0.6),
+            "repair": (None, 0.3),
+            "lang_fix": (None, 0.3),
+        }
         for stage, (effort, budget) in want.items():
             g = self.svc.guards(stage)
             self.assertEqual((g.get("effort"), g.get("max_budget_usd")), (effort, budget), stage)
@@ -97,11 +125,15 @@ class ServiceGuardsTest(Base):
         self.assertEqual(self.svc.guards("verify"), {"effort": "medium", "max_budget_usd": 0.6})
 
     def test_timeouts_are_capped_in_code_without_touching_config(self):
-        self.svc.cfg["timeouts"] = {"triage": 180, "solve": 900, "verify": 600}      # what config.json has today
+        self.svc.cfg["timeouts"] = {
+            "triage": 180,
+            "solve": 900,
+            "verify": 600,
+        }  # what config.json has today
         self.assertEqual((self.svc.timeout("solve"), self.svc.timeout("verify")), (300, 180))
         self.assertEqual(self.svc.timeout("triage"), 180)
-        self.assertEqual(self.svc.timeout("repair"), 300)                              # repair used timeouts.solve
-        self.svc.cfg["timeouts"]["solve"] = 120                                        # a smaller config value wins
+        self.assertEqual(self.svc.timeout("repair"), 300)  # repair used timeouts.solve
+        self.svc.cfg["timeouts"]["solve"] = 120  # a smaller config value wins
         self.assertEqual(self.svc.timeout("solve"), 120)
 
     def test_the_cap_can_be_lifted_by_config(self):
@@ -117,7 +149,9 @@ class ServiceGuardsTest(Base):
 
     def test_usage_is_booked_per_stage_even_when_the_budget_stopped_the_call(self):
         def stop(model, system, user, schema, images=(), timeout=0, **kw):
-            llm.record_usage({"input": 1, "cache_create": 2, "cache_read": 3, "output": 4, "cost": 0.07})
+            llm.record_usage(
+                {"input": 1, "cache_create": 2, "cache_read": 3, "output": 4, "cost": 0.07}
+            )
             raise llm.LLMError("opus: budget exceeded (error_max_budget_usd)")
 
         with mock.patch.object(service.llm, "run", stop), self.assertRaises(llm.LLMError):

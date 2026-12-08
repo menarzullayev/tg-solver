@@ -9,6 +9,7 @@ is never written to again. No daily cap and no night rule (owner's choice).
 Never blocks or fails the group answer: the copy runs on its own single worker thread, one DM at a time, after the group
 message is out. A write that ends in a timeout is NOT retried (it may have been delivered).
 """
+
 import json
 import logging
 import re
@@ -19,13 +20,15 @@ log = logging.getLogger("tgsolver")
 
 PAUSE_FILE = "dm_pause.json"
 PAUSE_SECONDS = 24 * 3600
-REFUSAL_WINDOW, REFUSAL_LIMIT = 10, 5          # 5 refusals among the last 10 attempts pause the copies
-GAP_SECONDS = 3.0                              # politeness between two DMs (not a daily cap)
+REFUSAL_WINDOW, REFUSAL_LIMIT = 10, 5  # 5 refusals among the last 10 attempts pause the copies
+GAP_SECONDS = 3.0  # politeness between two DMs (not a daily cap)
 
 # a reply of the person that means "do not write to me": Uzbek (Latin), Russian, English
 OPT_OUT = re.compile(
     r"(?<!\w)(stop|to['ʻ’`]?xtat\w*|toxtat\w*|yozmang\w*|menga\s+yozma\w*|bezovta\s+qil\w*|kerak\s+emas|"
-    r"стоп|хватит|не\s+пиши\w*|не\s+беспокой\w*|отстань|отпис\w*|unsubscribe)(?!\w)", re.I)
+    r"стоп|хватит|не\s+пиши\w*|не\s+беспокой\w*|отстань|отпис\w*|unsubscribe)(?!\w)",
+    re.I,
+)
 
 
 def is_opt_out(text):
@@ -37,13 +40,31 @@ def is_opt_out(text):
 def classify_error(text):
     """'flood' | 'blocked' | 'refused' | 'unknown' from the server's error text (Telegram RPC names)."""
     s = (text or "").upper()
-    if "PEER_FLOOD" in s or "FLOOD_WAIT" in s or "FLOODWAIT" in s or "FLOOD_PREMIUM_WAIT" in s or "SLOWMODE" in s:
+    if (
+        "PEER_FLOOD" in s
+        or "FLOOD_WAIT" in s
+        or "FLOODWAIT" in s
+        or "FLOOD_PREMIUM_WAIT" in s
+        or "SLOWMODE" in s
+    ):
         return "flood"
     if "USER_IS_BLOCKED" in s:
         return "blocked"
-    if any(k in s for k in ("PRIVACY", "USER_DEACTIVATED", "INPUT_USER_DEACTIVATED", "PEER_ID_INVALID",
-                            "USER_ID_INVALID", "USER_BOT", "CHAT_WRITE_FORBIDDEN", "USER_RESTRICTED",
-                            "CANNOT BE RESOLVED", "NOT FOUND")):
+    if any(
+        k in s
+        for k in (
+            "PRIVACY",
+            "USER_DEACTIVATED",
+            "INPUT_USER_DEACTIVATED",
+            "PEER_ID_INVALID",
+            "USER_ID_INVALID",
+            "USER_BOT",
+            "CHAT_WRITE_FORBIDDEN",
+            "USER_RESTRICTED",
+            "CANNOT BE RESOLVED",
+            "NOT FOUND",
+        )
+    ):
         return "refused"
     return "unknown"
 
@@ -59,19 +80,27 @@ class DMCopy:
 
     def pause_until(self):
         try:
-            return float(json.loads((self.svc.data / PAUSE_FILE).read_text(encoding="utf-8")).get("until", 0))
-        except (OSError, ValueError):
+            return float(
+                json.loads((self.svc.data / PAUSE_FILE).read_text(encoding="utf-8")).get("until", 0)
+            )
+        except OSError, ValueError:
             return 0.0
 
     def pause(self, why):
         until = time.time() + PAUSE_SECONDS
-        (self.svc.data / PAUSE_FILE).write_text(json.dumps({"until": until, "why": why}), encoding="utf-8")
+        (self.svc.data / PAUSE_FILE).write_text(
+            json.dumps({"until": until, "why": why}), encoding="utf-8"
+        )
         self.svc.count("dm_paused")
         log.warning("dm copies paused for 24 h: %s", why)
         try:
-            self.svc.send(self.svc.me, "⚠️ Lichkaga nusxa yuborish 24 soatga to'xtatildi.\n\nSabab: " + why[:300]
-                          + "\n\nGuruhga javob berish davom etadi. Qayta yoqish: `~/.tg-solver/dm_pause.json` ni o'chirish.")
-        except Exception as e:                       # the alert must never break anything
+            self.svc.send(
+                self.svc.me,
+                "⚠️ Lichkaga nusxa yuborish 24 soatga to'xtatildi.\n\nSabab: "
+                + why[:300]
+                + "\n\nGuruhga javob berish davom etadi. Qayta yoqish: `~/.tg-solver/dm_pause.json` ni o'chirish.",
+            )
+        except Exception as e:  # the alert must never break anything
             log.warning("dm pause alert not sent: %s", e)
 
     # ---------- who gets a copy ----------
@@ -100,7 +129,11 @@ class DMCopy:
             return False, "not a watched group"
         if not asker or asker < 0:
             return False, "no person (channel or unknown sender)"
-        if asker in s.owners or str(asker) in s.rt.blocked or asker in set(s.cfg.get("dm_ignore", [])):
+        if (
+            asker in s.owners
+            or str(asker) in s.rt.blocked
+            or asker in set(s.cfg.get("dm_ignore", []))
+        ):
             return False, "owner, blocked or ignored"
         if s.store.dm_optout_has(asker):
             return False, "opted out"
@@ -121,7 +154,9 @@ class DMCopy:
                 return False
             if self.pool is None:
                 self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="dmcopy")
-            self.pool.submit(self.deliver, chat, target, text, dict(photos or {}), list(answer_ids or []), asker)
+            self.pool.submit(
+                self.deliver, chat, target, text, dict(photos or {}), list(answer_ids or []), asker
+            )
             return True
         except Exception as e:
             log.warning("dm copy not queued: %s", e)
@@ -129,17 +164,27 @@ class DMCopy:
 
     def deliver(self, chat, target, text, photos, answer_ids, asker):
         s = self.svc
-        ok, why = self.eligible(chat, target, asker)       # again: the state may have changed while it waited
+        ok, why = self.eligible(
+            chat, target, asker
+        )  # again: the state may have changed while it waited
         if not ok:
             return
         try:
-            sent = s.send_answer(asker, text, reply_to=target, photos=photos, key=target, reply_chat=chat)
+            sent = s.send_answer(
+                asker, text, reply_to=target, photos=photos, key=target, reply_chat=chat
+            )
         except Exception as e:
             kind = classify_error(str(e))
-            status = {"flood": "flood", "blocked": "refused", "refused": "refused"}.get(kind, "error")
-            s.store.dm_record(chat, target, asker, answer_ids, [], status, f"{type(e).__name__}: {e}")
+            status = {"flood": "flood", "blocked": "refused", "refused": "refused"}.get(
+                kind, "error"
+            )
+            s.store.dm_record(
+                chat, target, asker, answer_ids, [], status, f"{type(e).__name__}: {e}"
+            )
             s.count("dm_" + status)
-            log.warning("%s/%s: DM copy to %s failed (%s): %s", chat, target, asker, kind, str(e)[:200])
+            log.warning(
+                "%s/%s: DM copy to %s failed (%s): %s", chat, target, asker, kind, str(e)[:200]
+            )
             if kind == "blocked":
                 s.store.dm_optout_add(asker, "blocked_us", "")
             elif kind == "refused":
@@ -156,7 +201,10 @@ class DMCopy:
 
     def check_refusals(self):
         recent = self.svc.store.dm_recent_statuses(REFUSAL_WINDOW)
-        if len(recent) >= REFUSAL_WINDOW and sum(1 for x in recent if x in ("refused", "error")) >= REFUSAL_LIMIT:
+        if (
+            len(recent) >= REFUSAL_WINDOW
+            and sum(1 for x in recent if x in ("refused", "error")) >= REFUSAL_LIMIT
+        ):
             self.pause(f"so'nggi {REFUSAL_WINDOW} urinishdan {REFUSAL_LIMIT} tasi rad etildi/xato")
 
     def shutdown(self):

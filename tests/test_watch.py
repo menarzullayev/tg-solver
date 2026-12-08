@@ -1,5 +1,6 @@
 """Owner decision of 2026-11-10: read only the chats that had a new message (wait_for_events), poll as
 before when the server has no event tools, and fold the newer sender fields back into one string."""
+
 import unittest
 
 from tgsolver import service
@@ -31,13 +32,20 @@ class FakeServer:
 class WatcherTest(unittest.TestCase):
     def setUp(self):
         self.srv, self.t, self.slept = FakeServer(), [0.0], []
-        self.w = Watcher(self.srv, wait_seconds=15, full_sweep_seconds=300, clock=lambda: self.t[0],
-                         sleep=self.slept.append)
+        self.w = Watcher(
+            self.srv,
+            wait_seconds=15,
+            full_sweep_seconds=300,
+            clock=lambda: self.t[0],
+            sleep=self.slept.append,
+        )
         self.chats = ["grpA", "grpB", "me", "555"]
 
     def test_first_cycle_reads_every_chat_and_starts_from_now(self):
         self.assertEqual(self.w.due(self.chats, ME), self.chats)
-        self.assertEqual(self.srv.calls[0], ("wait_for_events", {"after_seq": -1, "timeout": 0, "limit": 1}))
+        self.assertEqual(
+            self.srv.calls[0], ("wait_for_events", {"after_seq": -1, "timeout": 0, "limit": 1})
+        )
         self.assertEqual((self.w.boot, self.w.seq), ("b1", 10))
 
     def test_only_chats_with_an_event_are_read(self):
@@ -56,12 +64,14 @@ class WatcherTest(unittest.TestCase):
     def test_no_event_no_read(self):
         self.w.due(self.chats, ME)
         self.assertEqual(self.w.due(self.chats, ME), [])
-        self.assertEqual(self.slept, [])                # the long-poll itself was the pause
+        self.assertEqual(self.slept, [])  # the long-poll itself was the pause
 
     def test_a_restart_or_a_gap_reads_every_chat(self):
         self.w.due(self.chats, ME)
-        for answer in ({"boot": "b2", "reset": True, "gap": True, "last_seq": 0, "events": []},
-                       {"boot": "b1", "gap": True, "last_seq": 40, "events": []}):
+        for answer in (
+            {"boot": "b2", "reset": True, "gap": True, "last_seq": 0, "events": []},
+            {"boot": "b1", "gap": True, "last_seq": 40, "events": []},
+        ):
             self.srv.answer = answer
             self.assertEqual(self.w.due(self.chats, ME), self.chats)
         self.assertEqual(self.w.seq, 40)
@@ -92,18 +102,39 @@ class WatcherTest(unittest.TestCase):
 
 class LegacySenderTest(unittest.TestCase):
     def test_new_fields_are_folded_into_the_old_string(self):
-        res = legacy_senders({"results": [
-            {"id": 1, "sender": "zkrv fx", "sender_id": 9215594931, "username": "zokirovtrd"},
-            {"id": 2, "sender": "Lols Anti Spam", "sender_id": 5367866773, "username": "LolsBot"},
-            {"id": 3, "sender": "Ali (@ali) [id=7]", "sender_id": 7, "username": "ali"},
-            {"id": 4, "sender": "Old", "media": "photo"}]})["results"]
-        self.assertEqual([m["sender"] for m in res], ["zkrv fx (@zokirovtrd) [id=9215594931]",
-                                                      "Lols Anti Spam (@LolsBot) [id=5367866773]",
-                                                      "Ali (@ali) [id=7]", "Old"])
+        res = legacy_senders(
+            {
+                "results": [
+                    {
+                        "id": 1,
+                        "sender": "zkrv fx",
+                        "sender_id": 9215594931,
+                        "username": "zokirovtrd",
+                    },
+                    {
+                        "id": 2,
+                        "sender": "Lols Anti Spam",
+                        "sender_id": 5367866773,
+                        "username": "LolsBot",
+                    },
+                    {"id": 3, "sender": "Ali (@ali) [id=7]", "sender_id": 7, "username": "ali"},
+                    {"id": 4, "sender": "Old", "media": "photo"},
+                ]
+            }
+        )["results"]
+        self.assertEqual(
+            [m["sender"] for m in res],
+            [
+                "zkrv fx (@zokirovtrd) [id=9215594931]",
+                "Lols Anti Spam (@LolsBot) [id=5367866773]",
+                "Ali (@ali) [id=7]",
+                "Old",
+            ],
+        )
 
     def test_the_service_reads_ids_and_bots_from_the_folded_string(self):
         new = {"sender": "Lols Anti Spam", "sender_id": 5367866773, "username": "LolsBot"}
-        self.assertIsNone(service.BOT_SENDER.search(new["sender"]))          # unfolded: a bot looks human
+        self.assertIsNone(service.BOT_SENDER.search(new["sender"]))  # unfolded: a bot looks human
         folded = legacy_senders({"results": [dict(new)]})["results"][0]
         self.assertIsNotNone(service.BOT_SENDER.search(folded["sender"]))
         self.assertEqual(service.sender_of(folded)[0], 5367866773)
@@ -125,8 +156,13 @@ def test_the_service_reads_only_the_chats_that_had_an_event(tmp_path):
     import json
     from pathlib import Path
     from datetime import datetime, timezone
-    cfg = json.loads((Path(__file__).resolve().parent.parent / "config.json").read_text(encoding="utf-8"))
-    cfg.update(data_dir=str(tmp_path), chats=["grpA", "grpB"], live=True, mirror=[], watch_dms=False)
+
+    cfg = json.loads(
+        (Path(__file__).resolve().parent.parent / "config.json").read_text(encoding="utf-8")
+    )
+    cfg.update(
+        data_dir=str(tmp_path), chats=["grpA", "grpB"], live=True, mirror=[], watch_dms=False
+    )
     svc = service.Service(cfg)
     read = []
 
@@ -135,13 +171,27 @@ def test_the_service_reads_only_the_chats_that_had_an_event(tmp_path):
             if tool == "wait_for_events":
                 if args.get("after_seq") == -1:
                     return {"boot": "b", "gap": False, "last_seq": 5, "events": []}
-                return {"boot": "b", "gap": False, "last_seq": 6, "events": [{"chat_id": -1002, "message_id": 3}]}
+                return {
+                    "boot": "b",
+                    "gap": False,
+                    "last_seq": 6,
+                    "events": [{"chat_id": -1002, "message_id": 3}],
+                }
             if tool == "get_chat":
                 return {"id": IDS[args["chat_id"]]}
             if tool == "list_messages":
                 read.append(args["chat_id"])
-                return {"results": [{"id": 3, "sender": "A", "sender_id": 42, "date": datetime.now(timezone.utc).isoformat(),
-                                     "text": "salom"}]}
+                return {
+                    "results": [
+                        {
+                            "id": 3,
+                            "sender": "A",
+                            "sender_id": 42,
+                            "date": datetime.now(timezone.utc).isoformat(),
+                            "text": "salom",
+                        }
+                    ]
+                }
             return {}
 
         def close(self):
@@ -149,9 +199,9 @@ def test_the_service_reads_only_the_chats_that_had_an_event(tmp_path):
 
     svc.tg = Tg()
     svc.rt.chats = {"grpA": {"live": True}, "grpB": {"live": True}}
-    svc.poll()                       # first cycle: every chat
+    svc.poll()  # first cycle: every chat
     assert sorted(read) == sorted(["grpA", "grpB", svc.me])
     read.clear()
-    svc.poll()                       # then only the chat with an event
+    svc.poll()  # then only the chat with an event
     assert read == ["grpB"]
     svc.store.db.close()

@@ -12,12 +12,324 @@ dependencies = [
 [dependency-groups]
 dev = [
     # tests; anthropic, httpx2 and jsonschema also serve the optional API backend (config "llm": "api")
-    "pytest",
+    "pytest>=9.2.0,<10",
+    "pytest-cov>=7.1.0,<8",
     "anthropic",
     "httpx2",
     "jsonschema",
     "fonttools",
+    "ruff>=0.17.6,<0.18",
+    "mypy>=2.4.1,<3",
 ]
 
-[tool.uv]
-package = false
+[build-system]
+requires = ["uv_build>=0.13.13,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "tgsolver"
+module-root = ""
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+src = ["."]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "UP", "B", "A", "C4", "SIM", "S", "ASYNC", "RUF", "PT", "T20", "DTZ", "TID"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/conftest.py" = ["E501", "S603", "S607"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_access.py" = ["E501", "PT009", "UP017"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_arith.py" = ["E501", "PT009"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_assume_and_state.py" = ["E501", "I001", "PT009"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_autofix.py" = ["E501", "E731", "PT018", "S101"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_autofix_wiring.py" = ["E501", "I001", "PT009"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_backlog.py" = ["B007", "I001", "PT009"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_bot_filter.py" = ["DTZ005", "E501", "PT009", "UP017"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_chem.py" = ["E501", "PT009", "W605"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_chem_ratio.py" = ["E501", "PT009"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_clarify.py" = ["E501", "PT008", "PT009", "UP017"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_combine.py" = ["PT009"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_command.py" = ["E501", "PT009", "RUF012", "UP017"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_control.py" = ["DTZ005", "E501", "I001", "PT009", "RUF059", "UP017"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_core.py" = ["E501", "PT009", "RUF001", "UP017"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_delivery.py" = ["F401", "PT009", "PT027", "RUF012", "RUF059", "UP017"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_disclosure.py" = ["E501", "F401", "I001", "PT009"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_dm_group_context.py" = ["E501", "PT009", "RUF001"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_dmcopy.py" = ["E501", "F401", "PT009", "RUF012", "RUF059"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_dms.py" = ["E501", "PT009", "UP017"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_draft_eval.py" = ["PT009"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_drafts_chat_numeric.py" = ["E501", "I001", "PT009", "RUF012"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_escalation.py" = ["E501", "I001", "PT009", "RUF012"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_figure.py" = ["N806", "PT009", "PT027"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_figure_hand.py" = ["C408", "PT008", "PT009", "PT027", "SIM117"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_figure_marks.py" = ["E501", "I001", "PT009"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_flow.py" = ["E501", "PT009", "PT027"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_folders.py" = ["PT009"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_graph.py" = ["C408", "E731", "E741", "N806", "PT009", "PT027", "RUF001", "RUF059"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_group_rules.py" = ["I001", "PT009"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_guards.py" = ["DTZ005", "E501", "F541", "PT009", "RUF001", "RUF002", "RUF003", "UP017"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_handwrite.py" = ["B017", "E501", "I001", "PT009", "PT027"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_handwrite_delivery.py" = ["E501", "PT009"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_handwrite_macros.py" = ["E501", "PT006", "PT018", "S101"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_handwrite_style.py" = ["E501", "F401", "F841", "PT009", "PT027", "RUF001", "SIM117"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_health.py" = ["DTZ006", "E501", "E731", "PT018", "S101"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_health_wiring.py" = ["DTZ006", "E501", "E741", "I001", "PT008", "PT009"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_housekeeping.py" = ["PT009"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_image_size.py" = ["E501", "PT009"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_jpeg_pages.py" = ["F401", "I001", "PT009"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_labels.py" = ["E501", "PT009"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_langcheck.py" = ["E501", "PT009", "RUF001"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_langcheck_wiring.py" = ["E501", "I001", "PT009"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_language.py" = ["E501", "PT009", "UP017"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_lifecycle.py" = ["E501", "I001", "PT018", "S101", "S603", "UP032"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_llm_api.py" = ["E501", "PT006", "PT018", "RUF043", "S101"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_llm_args.py" = ["E501", "PT009", "SIM105"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_mcp_client.py" = ["PT009", "PT027"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_measure_m1.py" = ["E501", "PT009", "PT027", "RUF001", "RUF012", "RUF059"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_measure_m3.py" = ["E501", "E731", "E741", "PT009"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_mirror.py" = ["DTZ001", "E501", "PT009"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_mirror_live.py" = ["E501", "I001", "PT009"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_page_design.py" = ["E501", "I001", "PT009"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_pages_only.py" = ["E501", "PT009", "PT027", "SIM117"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_plan.py" = ["E501", "E741", "PT009", "PT027"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_pretriage.py" = ["E501", "I001", "PT009", "RUF012"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_prompt_scope.py" = ["E501", "PT009"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_reactions.py" = ["E501", "F401", "I001", "PT009"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_recent.py" = ["E501", "E741", "PT009", "RUF001", "RUF012", "RUF015"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_rejected.py" = ["E501", "I001", "PT009", "PT027"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_reply_chain.py" = ["E501", "I001", "PT008", "PT009"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_reply_layout.py" = ["E501", "E741", "PT009", "PT027"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_retry.py" = ["B007", "E501", "I001", "PT018", "S101"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_retry_wiring.py" = ["E501", "F401", "I001", "PT009"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_runaway_guards.py" = ["E501", "I001", "PT009", "PT027", "SIM117"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_scheme.py" = ["C408", "PT009", "PT027", "RUF001"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_self_talk.py" = ["E501", "PT009"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_send_gap.py" = ["B905", "E501", "PT009", "PT027", "RUF007"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_send_timeout.py" = ["E501", "F401", "I001", "PT009", "UP017"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_signature.py" = ["E501", "PT009"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_solve_link.py" = ["E501", "I001", "PT009"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_spend_replace.py" = ["E501", "PT009"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_survival.py" = ["E501", "PT009"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_test_screenshots.py" = ["PT009"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_token_saving.py" = ["DTZ005", "E731", "PT009", "PT027", "RUF001", "UP017"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_triage_source_questions.py" = ["E501", "S101"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_unsolved_note.py" = ["E501", "I001", "PT009", "RUF012"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_unwrap_json_message.py" = ["E501", "I001", "PT009", "PT018", "RUF012", "S101"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_verify_eval.py" = ["B905", "E501", "E731", "E741", "F401", "PT009", "RUF012"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_warning_detail.py" = ["E501", "PT009"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_watch.py" = ["E501", "I001", "PT009", "RUF059", "S101", "UP017"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_workers.py" = ["B905", "E501", "F401", "I001", "PT009", "RUF007", "RUF012"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/wiring.py" = ["E501", "RUF012", "UP017"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tgsolver/arith.py" = ["B905", "E501", "RUF001", "SIM108"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tgsolver/autofix.py" = ["E501", "RUF005"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tgsolver/backlog.py" = ["B023", "E501", "E731", "S608", "T201"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tgsolver/bio.py" = ["E501", "RUF001"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tgsolver/chem.py" = ["E501", "N818", "RUF001"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tgsolver/control.py" = ["DTZ005", "DTZ006", "E501"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tgsolver/disclosure.py" = ["E501", "RUF001"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tgsolver/dmcopy.py" = ["E501", "RUF001", "RUF059", "S110"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tgsolver/dms.py" = ["E501"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tgsolver/figure.py" = ["C408", "E501", "I001", "N803", "N806"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tgsolver/flow.py" = ["B905", "C408", "E501", "RUF007"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tgsolver/folders.py" = ["E501"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tgsolver/graph.py" = ["B905", "C408", "E501", "N803"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tgsolver/grouprules.py" = ["E501"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tgsolver/handwrite.py" = ["B905", "C408", "E501", "E731", "F841", "I001", "RUF001", "RUF003", "RUF005", "S311", "UP031"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tgsolver/health.py" = ["B905", "DTZ007", "E501", "E731", "N806", "RUF007", "S112", "SIM105"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tgsolver/housekeeping.py" = ["E501"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tgsolver/labels.py" = ["C408", "E402", "E501"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tgsolver/langcheck.py" = ["C420", "E501", "RUF001", "RUF005", "UP045"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tgsolver/lifecycle.py" = ["DTZ006", "E501", "E741", "SIM105", "SIM115"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tgsolver/lint.py" = ["E501", "RUF001"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tgsolver/llm.py" = ["E501", "I001", "S603", "SIM105"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tgsolver/llm_api.py" = ["C408", "DTZ011", "E501", "E731", "RUF005"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tgsolver/mcp_client.py" = ["E501", "I001", "S603"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tgsolver/mirror.py" = ["DTZ006", "E501"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tgsolver/plaintext.py" = ["RUF001", "RUF003"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tgsolver/plan.py" = ["B905", "C408", "RUF007"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tgsolver/product.py" = ["E501", "F541", "T201"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tgsolver/reactions.py" = ["E501"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tgsolver/recent.py" = ["E501", "E741", "RUF001"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tgsolver/rejected.py" = ["E501"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tgsolver/retry.py" = ["E501"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tgsolver/scheme.py" = ["B007", "B905", "C408", "E501", "E731", "I001", "N806"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tgsolver/service.py" = ["B007", "C416", "DTZ005", "DTZ006", "E501", "E731", "F401", "I001", "N818", "RUF001", "RUF005", "RUF012", "S110", "S608", "SIM102", "SIM105", "SIM115", "SIM905", "T201", "UP031"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tgsolver/stats.py" = ["B905", "C408", "DTZ005", "DTZ006", "DTZ012", "E501", "E731", "S608"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tgsolver/store.py" = ["E501", "S101", "S608"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tgsolver/survival.py" = ["E501", "S608"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tgsolver/watch.py" = ["E501"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tools/day_report.py" = ["B007", "DTZ005", "DTZ007", "E501", "F401", "RUF021", "T201"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tools/draft_eval.py" = ["DTZ001", "DTZ005", "E501", "E731", "E741", "I001", "S608", "T201"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tools/latency_report.py" = ["DTZ007", "E501", "E731", "T201"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tools/measure_m1.py" = ["B007", "B023", "B905", "DTZ005", "DTZ006", "E501", "F401", "F541", "N806", "N818", "RUF001", "S102", "S311", "S603", "SIM105", "T201"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tools/measure_m3.py" = ["C416", "DTZ005", "DTZ006", "E501", "E731", "E741", "F401", "F541", "N806", "S311", "S603", "S608", "SIM105", "T201"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tools/mirror.py" = ["E501", "RUF100", "T201"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tools/verify_eval.py" = ["C420", "DTZ006", "E501", "E731", "E741", "I001", "RUF005", "RUF015", "S311", "S608", "T201"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
+files = ["tgsolver"]
+explicit_package_bases = true
+
+[[tool.mypy.overrides]]
+module = "tgsolver.arith"
+disable_error_code = ["no-untyped-call", "no-untyped-def"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
+
+[[tool.mypy.overrides]]
+module = "tgsolver.autofix"
+disable_error_code = ["arg-type", "no-untyped-def", "type-arg", "union-attr", "var-annotated"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
+
+[[tool.mypy.overrides]]
+module = "tgsolver.backlog"
+disable_error_code = ["assignment", "no-untyped-call", "no-untyped-def", "var-annotated"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
+
+[[tool.mypy.overrides]]
+module = "tgsolver.bio"
+disable_error_code = ["no-untyped-call", "no-untyped-def", "var-annotated"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
+
+[[tool.mypy.overrides]]
+module = "tgsolver.chem"
+disable_error_code = ["no-untyped-call", "no-untyped-def", "union-attr", "var-annotated"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
+
+[[tool.mypy.overrides]]
+module = "tgsolver.control"
+disable_error_code = ["no-untyped-call", "no-untyped-def", "type-arg"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
+
+[[tool.mypy.overrides]]
+module = "tgsolver.disclosure"
+disable_error_code = ["no-untyped-call", "no-untyped-def"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
+
+[[tool.mypy.overrides]]
+module = "tgsolver.dmcopy"
+disable_error_code = ["no-untyped-call", "no-untyped-def"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
+
+[[tool.mypy.overrides]]
+module = "tgsolver.dms"
+disable_error_code = ["no-untyped-call", "no-untyped-def"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
+
+[[tool.mypy.overrides]]
+module = "tgsolver.figure"
+disable_error_code = ["assignment", "no-any-return", "no-untyped-call", "no-untyped-def", "operator", "type-arg", "var-annotated"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
+
+[[tool.mypy.overrides]]
+module = "tgsolver.flow"
+disable_error_code = ["no-untyped-call", "no-untyped-def", "type-arg", "var-annotated"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
+
+[[tool.mypy.overrides]]
+module = "tgsolver.folders"
+disable_error_code = ["no-untyped-call", "no-untyped-def"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
+
+[[tool.mypy.overrides]]
+module = "tgsolver.graph"
+disable_error_code = ["arg-type", "misc", "no-untyped-call", "no-untyped-def", "operator", "type-arg"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
+
+[[tool.mypy.overrides]]
+module = "tgsolver.grouprules"
+disable_error_code = ["no-untyped-call", "no-untyped-def"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
+
+[[tool.mypy.overrides]]
+module = "tgsolver.handwrite"
+disable_error_code = ["arg-type", "attr-defined", "call-overload", "no-untyped-call", "no-untyped-def", "union-attr", "var-annotated"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
+
+[[tool.mypy.overrides]]
+module = "tgsolver.health"
+disable_error_code = ["assignment", "no-untyped-call", "no-untyped-def", "type-arg", "var-annotated"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
+
+[[tool.mypy.overrides]]
+module = "tgsolver.housekeeping"
+disable_error_code = ["no-untyped-def", "type-arg"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
+
+[[tool.mypy.overrides]]
+module = "tgsolver.labels"
+disable_error_code = ["assignment", "misc", "no-untyped-call", "no-untyped-def"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
+
+[[tool.mypy.overrides]]
+module = "tgsolver.langcheck"
+disable_error_code = ["misc", "no-untyped-call", "no-untyped-def", "type-arg"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
+
+[[tool.mypy.overrides]]
+module = "tgsolver.lifecycle"
+disable_error_code = ["attr-defined", "no-untyped-call", "no-untyped-def"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
+
+[[tool.mypy.overrides]]
+module = "tgsolver.lint"
+disable_error_code = ["assignment", "no-untyped-call", "no-untyped-def", "type-arg", "var-annotated"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
+
+[[tool.mypy.overrides]]
+module = "tgsolver.llm"
+disable_error_code = ["assignment", "attr-defined", "no-any-return", "no-untyped-call", "no-untyped-def", "type-arg"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
+
+[[tool.mypy.overrides]]
+module = "tgsolver.llm_api"
+disable_error_code = ["arg-type", "assignment", "call-overload", "comparison-overlap", "no-untyped-call", "no-untyped-def"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
+
+[[tool.mypy.overrides]]
+module = "tgsolver.mcp_client"
+disable_error_code = ["assignment", "no-untyped-call", "no-untyped-def", "type-arg"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
+
+[[tool.mypy.overrides]]
+module = "tgsolver.mirror"
+disable_error_code = ["no-untyped-call", "no-untyped-def", "operator", "union-attr"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
+
+[[tool.mypy.overrides]]
+module = "tgsolver.plaintext"
+disable_error_code = ["no-untyped-def"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
+
+[[tool.mypy.overrides]]
+module = "tgsolver.plan"
+disable_error_code = ["arg-type", "attr-defined", "func-returns-value", "misc", "no-untyped-call", "no-untyped-def", "type-arg", "var-annotated"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
+
+[[tool.mypy.overrides]]
+module = "tgsolver.product"
+disable_error_code = ["no-any-return", "no-untyped-call", "no-untyped-def", "type-arg", "union-attr"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
+
+[[tool.mypy.overrides]]
+module = "tgsolver.reactions"
+disable_error_code = ["no-untyped-call", "no-untyped-def"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
+
+[[tool.mypy.overrides]]
+module = "tgsolver.recent"
+disable_error_code = ["no-untyped-call", "no-untyped-def"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
+
+[[tool.mypy.overrides]]
+module = "tgsolver.rejected"
+disable_error_code = ["no-untyped-call", "no-untyped-def"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
+
+[[tool.mypy.overrides]]
+module = "tgsolver.retry"
+disable_error_code = ["no-untyped-call", "no-untyped-def"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
+
+[[tool.mypy.overrides]]
+module = "tgsolver.scheme"
+disable_error_code = ["assignment", "dict-item", "no-untyped-call", "no-untyped-def", "type-arg", "var-annotated"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
+
+[[tool.mypy.overrides]]
+module = "tgsolver.service"
+disable_error_code = ["arg-type", "assignment", "attr-defined", "dict-item", "index", "no-untyped-call", "no-untyped-def", "var-annotated"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
+
+[[tool.mypy.overrides]]
+module = "tgsolver.stats"
+disable_error_code = ["attr-defined", "no-untyped-call", "no-untyped-def", "var-annotated"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
+
+[[tool.mypy.overrides]]
+module = "tgsolver.store"
+disable_error_code = ["no-untyped-call", "no-untyped-def", "type-arg", "var-annotated"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
+
+[[tool.mypy.overrides]]
+module = "tgsolver.survival"
+disable_error_code = ["no-untyped-def"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
+
+[[tool.mypy.overrides]]
+module = "tgsolver.watch"
+disable_error_code = ["assignment", "no-untyped-call", "no-untyped-def"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
+
+[[tool.mypy.overrides]]
+module = ["jsonschema", "jsonschema.*"]
+ignore_missing_imports = true  # untyped third-party: no stubs in the lock (not global)
+
+[tool.pytest.ini_options]
+# tests import helper modules from tests/ (wiring, test_control); needed with --import-mode=importlib (0007 template lesson)
+pythonpath = ["tests"]

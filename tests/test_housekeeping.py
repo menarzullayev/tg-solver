@@ -1,4 +1,5 @@
 """Owner decision of 2026-11-09: notebook pages and the photo cache are kept for one day."""
+
 import json
 import os
 import tempfile
@@ -37,9 +38,19 @@ class PruneTest(unittest.TestCase):
         self.assertEqual(done, {"handwrite": (1, 10), "media": (1, 10)})
 
     def test_everything_else_is_never_touched(self):
-        kept = [make(self.d / name, 500, self.now) for name in
-                ("state.db", "runtime.json", "service.log", "jobs/g_1.json", "figures/g_1_1.png",
-                 "mirror/srv/c_1/a.jpg", "media/sub/old.jpg", "eval-drafts/plan.json")]
+        kept = [
+            make(self.d / name, 500, self.now)
+            for name in (
+                "state.db",
+                "runtime.json",
+                "service.log",
+                "jobs/g_1.json",
+                "figures/g_1_1.png",
+                "mirror/srv/c_1/a.jpg",
+                "media/sub/old.jpg",
+                "eval-drafts/plan.json",
+            )
+        ]
         hk.prune(self.d, CFG, self.now)
         self.assertTrue(all(p.exists() for p in kept), [p for p in kept if not p.exists()])
 
@@ -55,7 +66,9 @@ class PruneTest(unittest.TestCase):
         self.assertIsNotNone(pr.tick(self.now + 3601))
 
     def test_config_keeps_one_day(self):
-        cfg = json.loads((Path(__file__).resolve().parent.parent / "config.json").read_text(encoding="utf-8"))
+        cfg = json.loads(
+            (Path(__file__).resolve().parent.parent / "config.json").read_text(encoding="utf-8")
+        )
         self.assertEqual((cfg["keep_pages_hours"], cfg["keep_media_hours"]), (24, 24))
 
 

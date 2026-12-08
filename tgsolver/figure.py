@@ -5,6 +5,7 @@ module validates the spec and draws it. For 3D figures the view is either fitted
 positions the same points have in the task's own picture (so the drawing looks like the
 book's), or chosen automatically so that no points or edges overlap.
 """
+
 import math
 
 import numpy as np
@@ -17,40 +18,107 @@ INK, RED, BLUE = "#1F3864", "#C00000", "#2E75B6"
 
 FIGURE_SCHEMA = {
     "type": "object",
-    "required": ["needed", "title", "points", "segments", "circles", "faces", "surfaces", "angles", "graph",
-                 "flow", "plan", "scheme", "source_image", "source_points"],
+    "required": [
+        "needed",
+        "title",
+        "points",
+        "segments",
+        "circles",
+        "faces",
+        "surfaces",
+        "angles",
+        "graph",
+        "flow",
+        "plan",
+        "scheme",
+        "source_image",
+        "source_points",
+    ],
     "properties": {
         "needed": {"type": "boolean"},
         "title": {"type": "string"},
-        "points": {"type": "array", "items": {
-            "type": "object", "required": ["name", "x", "y", "z", "show"],
-            "properties": {"name": {"type": "string"}, "x": {"type": "number"}, "y": {"type": "number"},
-                           "z": {"type": "number"}, "show": {"type": "boolean"}}}},
-        "segments": {"type": "array", "items": {
-            "type": "object", "required": ["a", "b", "dashed", "arrow", "label"],
-            "properties": {"a": {"type": "string"}, "b": {"type": "string"}, "dashed": {"type": "boolean"},
-                           "arrow": {"type": "boolean"}, "label": {"type": "string"}}}},
-        "circles": {"type": "array", "items": {
-            "type": "object", "required": ["center", "radius", "normal", "dashed", "sphere"],
-            "properties": {"center": {"type": "string"}, "radius": {"type": "number"},
-                           "normal": {"type": "array", "items": {"type": "number"}},
-                           "dashed": {"type": "boolean"}, "sphere": {"type": "boolean"}}}},
+        "points": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["name", "x", "y", "z", "show"],
+                "properties": {
+                    "name": {"type": "string"},
+                    "x": {"type": "number"},
+                    "y": {"type": "number"},
+                    "z": {"type": "number"},
+                    "show": {"type": "boolean"},
+                },
+            },
+        },
+        "segments": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["a", "b", "dashed", "arrow", "label"],
+                "properties": {
+                    "a": {"type": "string"},
+                    "b": {"type": "string"},
+                    "dashed": {"type": "boolean"},
+                    "arrow": {"type": "boolean"},
+                    "label": {"type": "string"},
+                },
+            },
+        },
+        "circles": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["center", "radius", "normal", "dashed", "sphere"],
+                "properties": {
+                    "center": {"type": "string"},
+                    "radius": {"type": "number"},
+                    "normal": {"type": "array", "items": {"type": "number"}},
+                    "dashed": {"type": "boolean"},
+                    "sphere": {"type": "boolean"},
+                },
+            },
+        },
         "faces": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}},
-        "surfaces": {"type": "array", "items": {
-            "type": "object", "required": ["from", "to"],
-            "properties": {"from": {"type": "string"}, "to": {"type": "string"}}}},
-        "angles": {"type": "array", "items": {
-            "type": "object", "required": ["at", "from", "to", "label", "right"],
-            "properties": {"at": {"type": "string"}, "from": {"type": "string"}, "to": {"type": "string"},
-                           "label": {"type": "string"}, "right": {"type": "boolean"}}}},
+        "surfaces": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["from", "to"],
+                "properties": {"from": {"type": "string"}, "to": {"type": "string"}},
+            },
+        },
+        "angles": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["at", "from", "to", "label", "right"],
+                "properties": {
+                    "at": {"type": "string"},
+                    "from": {"type": "string"},
+                    "to": {"type": "string"},
+                    "label": {"type": "string"},
+                    "right": {"type": "boolean"},
+                },
+            },
+        },
         "graph": graph.GRAPH_SCHEMA,
         "flow": flow.FLOW_SCHEMA,
         "plan": plan.PLAN_SCHEMA,
         "scheme": scheme.SCHEME_SCHEMA,
         "source_image": {"type": "integer"},
-        "source_points": {"type": "array", "items": {
-            "type": "object", "required": ["name", "u", "v"],
-            "properties": {"name": {"type": "string"}, "u": {"type": "number"}, "v": {"type": "number"}}}},
+        "source_points": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["name", "u", "v"],
+                "properties": {
+                    "name": {"type": "string"},
+                    "u": {"type": "number"},
+                    "v": {"type": "number"},
+                },
+            },
+        },
     },
 }
 
@@ -60,7 +128,12 @@ class FigureError(ValueError):
 
 
 def _num(v, what):
-    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or abs(v) > 1e4:
+    if (
+        isinstance(v, bool)
+        or not isinstance(v, (int, float))
+        or not math.isfinite(v)
+        or abs(v) > 1e4
+    ):
         raise FigureError(f"bad number in {what}: {v!r}")
     return float(v)
 
@@ -88,8 +161,11 @@ def validate(spec: dict) -> dict:
     pts = spec.get("points") or []
     if not (0 if is_graph(spec) else 2) <= len(pts) <= MAX_POINTS:
         raise FigureError(f"need 2..{MAX_POINTS} points, got {len(pts)}")
-    if len(spec.get("segments") or []) > MAX_SEGMENTS or len(spec.get("circles") or []) > MAX_CIRCLES \
-            or len(spec.get("faces") or []) > MAX_FACES:
+    if (
+        len(spec.get("segments") or []) > MAX_SEGMENTS
+        or len(spec.get("circles") or []) > MAX_CIRCLES
+        or len(spec.get("faces") or []) > MAX_FACES
+    ):
         raise FigureError("too many elements")
     P = {}
     for p in pts:
@@ -119,7 +195,10 @@ def validate(spec: dict) -> dict:
         names = (a.get("at"), a.get("from"), a.get("to"))
         if any(n not in P for n in names) or len(set(names)) != 3:
             raise FigureError(f"angle needs three different known points: {names}")
-        if min(np.linalg.norm(P[a["from"]] - P[a["at"]]), np.linalg.norm(P[a["to"]] - P[a["at"]])) < 1e-9:
+        if (
+            min(np.linalg.norm(P[a["from"]] - P[a["at"]]), np.linalg.norm(P[a["to"]] - P[a["at"]]))
+            < 1e-9
+        ):
             raise FigureError("angle side has zero length")
         if len(str(a.get("label", ""))) > 8:
             raise FigureError("angle label too long")
@@ -140,7 +219,10 @@ def is_graph(spec) -> bool:
     """Coordinate-plane mode: there are functions, or at least an x-range for bare axes."""
     g = spec.get("graph") or {}
     x0, x1 = g.get("x_min"), g.get("x_max")
-    ranged = all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (x0, x1)) and x1 - x0 > 1e-9
+    ranged = (
+        all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (x0, x1))
+        and x1 - x0 > 1e-9
+    )
     return bool(g.get("functions")) or bool(g.get("curves")) or ranged
 
 
@@ -160,7 +242,9 @@ def angle_mark(P, angle, radius):
     perp = eb - (eb @ ea) * ea
     perp = _unit(perp) if np.linalg.norm(perp) > 1e-9 else ea
     t = np.linspace(0, theta, 40)
-    return o + radius * (np.outer(np.cos(t), ea) + np.outer(np.sin(t), perp)), o + 1.75 * radius * bisector
+    return o + radius * (
+        np.outer(np.cos(t), ea) + np.outer(np.sin(t), perp)
+    ), o + 1.75 * radius * bisector
 
 
 def arc_on_page(o, a, b, radius):
@@ -170,7 +254,9 @@ def arc_on_page(o, a, b, radius):
     ea, eb = _unit(a - o), _unit(b - o)
     radius = min(radius, 0.4 * np.linalg.norm(a - o), 0.4 * np.linalg.norm(b - o))
     t0 = math.atan2(ea[1], ea[0])
-    sweep = (math.atan2(eb[1], eb[0]) - t0 + math.pi) % (2 * math.pi) - math.pi     # the smaller way round
+    sweep = (math.atan2(eb[1], eb[0]) - t0 + math.pi) % (
+        2 * math.pi
+    ) - math.pi  # the smaller way round
     t = t0 + np.linspace(0, sweep, 40)
     mid = t0 + sweep / 2
     outline = o + radius * np.c_[np.cos(t), np.sin(t)]
@@ -180,7 +266,9 @@ def arc_on_page(o, a, b, radius):
 def is_3d(spec, P) -> bool:
     if any(abs(p[2]) > 1e-9 for p in P.values()):
         return True
-    return any(abs(c["normal"][0]) > 1e-9 or abs(c["normal"][1]) > 1e-9 for c in spec.get("circles") or [])
+    return any(
+        abs(c["normal"][0]) > 1e-9 or abs(c["normal"][1]) > 1e-9 for c in spec.get("circles") or []
+    )
 
 
 def _unit(v):
@@ -209,10 +297,10 @@ def lateral_surface(spec, P, surface, n=181):
         return circle_points(o1, c1["radius"], c1["normal"], n), np.tile(P[surface["to"]], (n, 1))
     o2 = P[c2["center"]]
     n1, n2 = _unit(c1["normal"]), _unit(c2["normal"])
-    common = np.cross(n1, n2)                       # direction shared by the two planes
+    common = np.cross(n1, n2)  # direction shared by the two planes
     u = _unit(common) if np.linalg.norm(common) > 1e-9 else None
     a = circle_points(o1, c1["radius"], n1, n, u)
-    if u is None:                                   # parallel planes: start where the first circle starts
+    if u is None:  # parallel planes: start where the first circle starts
         u = _unit(a[0] - o1)
     # of the two ways to run round the second circle, keep the one whose radii stay aligned
     # with the first circle's: that gives straight, untwisted generators
@@ -234,7 +322,10 @@ def view_score(cam, P, segments) -> float:
     names = list(P)
     Q = {n: P[n] @ cam for n in names}
     size = max(np.ptp([q[0] for q in Q.values()]), np.ptp([q[1] for q in Q.values()]), 1e-9)
-    best = min((np.linalg.norm(Q[a] - Q[b]) for i, a in enumerate(names) for b in names[i + 1:]), default=size)
+    best = min(
+        (np.linalg.norm(Q[a] - Q[b]) for i, a in enumerate(names) for b in names[i + 1 :]),
+        default=size,
+    )
     for a, b in segments:
         d = Q[b] - Q[a]
         L2 = d @ d
@@ -248,7 +339,9 @@ def view_score(cam, P, segments) -> float:
 
 def auto_camera(P, segments):
     views = [(az, el) for el in (15, 20, 25, 30, 35) for az in range(0, 360, 10)]
-    return max((ortho_camera(az, el) for az, el in views), key=lambda cam: view_score(cam, P, segments))
+    return max(
+        (ortho_camera(az, el) for az, el in views), key=lambda cam: view_score(cam, P, segments)
+    )
 
 
 def fitted_camera(P, source_points, image_size):
@@ -258,7 +351,7 @@ def fitted_camera(P, source_points, image_size):
     for s in source_points:
         if s.get("name") in P and 0 <= s.get("u", -1) <= 1 and 0 <= s.get("v", -1) <= 1:
             rows.append(np.r_[P[s["name"]], 1.0])
-            target.append([s["u"] * w, -s["v"] * h])          # image y grows downwards
+            target.append([s["u"] * w, -s["v"] * h])  # image y grows downwards
     if len(rows) < 4 or np.linalg.matrix_rank(np.array(rows), tol=1e-6) < 4:
         return None
     sol, *_ = np.linalg.lstsq(np.array(rows), np.array(target), rcond=None)
@@ -271,6 +364,7 @@ def fitted_camera(P, source_points, image_size):
 def render(spec: dict, out_path, image_size=None) -> str:
     """Draw the figure to a PNG. Returns how the view was chosen: '2d', 'fitted' or 'auto'."""
     import matplotlib
+
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
@@ -308,7 +402,7 @@ def render(spec: dict, out_path, image_size=None) -> str:
             ax.fill(quad[:, 0], quad[:, 1], color=BLUE, alpha=0.13, lw=0)
         for i in range(0, len(a) - 1, 15):
             ax.plot([a[i, 0], b[i, 0]], [a[i, 1], b[i, 1]], color=BLUE, lw=0.7, alpha=0.85)
-    requests = []                                   # every label is placed at the end, clear of the others
+    requests = []  # every label is placed at the end, clear of the others
     # several arrowheads at one point covered it and each other (oliy_matematika_tv 2746074): there
     # they stop a little short of the point
     heads = {}
@@ -334,15 +428,25 @@ def render(spec: dict, out_path, image_size=None) -> str:
     extent = max(np.ptp(np.array(list(P.values())), axis=0).max(), 1e-9)
     extent2d = max(np.ptp(np.array(list(Q.values())), axis=0).max(), 1e-9)
     for an in spec.get("angles") or []:
-        if an.get("right"):             # the square keeps its perspective: it shows the perpendicularity
+        if an.get("right"):  # the square keeps its perspective: it shows the perpendicularity
             outline, label_at = angle_mark(P, an, 0.09 * extent)
             q, at = outline @ cam, label_at @ cam
         else:
             q, at = arc_on_page(Q[an["at"]], Q[an["from"]], Q[an["to"]], 0.09 * extent2d)
         ax.plot(q[:, 0], q[:, 1], color=RED, lw=1.3)
         if an.get("label"):
-            requests.append(dict(text=an["label"], at=at, prefer=at - P[an["at"]] @ cam, size=10.5, color=RED,
-                                 center=True, dists=(0, 8, 14), order=1))
+            requests.append(
+                dict(
+                    text=an["label"],
+                    at=at,
+                    prefer=at - P[an["at"]] @ cam,
+                    size=10.5,
+                    color=RED,
+                    center=True,
+                    dists=(0, 8, 14),
+                    order=1,
+                )
+            )
     for p in spec["points"]:
         if not p.get("show", True):
             continue
@@ -350,15 +454,26 @@ def render(spec: dict, out_path, image_size=None) -> str:
         away = q - centre
         away = away / np.linalg.norm(away) if np.linalg.norm(away) > 1e-9 else np.array([0.0, 1.0])
         ax.plot(q[0], q[1], "o", ms=4, color=INK)
-        requests.append(dict(text=p["name"], at=q, prefer=away, size=13, weight="bold", color=INK,
-                             center=True, dists=(13, 18), order=0))
+        requests.append(
+            dict(
+                text=p["name"],
+                at=q,
+                prefer=away,
+                size=13,
+                weight="bold",
+                color=INK,
+                center=True,
+                dists=(13, 18),
+                order=0,
+            )
+        )
     for r in requests:
         r.setdefault("dists", (6, 11, 17))
     ax.set_aspect("equal")
     ax.margins(0.12)
     ax.axis("off")
     (x0, x1), (y0, y1) = ax.get_xlim(), ax.get_ylim()
-    if y1 - y0 < 0.25 * (x1 - x0):          # a flat figure (points on one line): room for labels and title
+    if y1 - y0 < 0.25 * (x1 - x0):  # a flat figure (points on one line): room for labels and title
         mid, half = (y0 + y1) / 2, 0.125 * (x1 - x0)
         ax.set_ylim(mid - half, mid + half)
     if spec.get("title"):
@@ -369,10 +484,13 @@ def render(spec: dict, out_path, image_size=None) -> str:
     return how
 
 
-
 # DECISION-009 (2026-11-20): the figures of the notebook pages are drawn like by hand, in pencil, on the sepia paper
-HAND_SKETCH = (1.1, 90, 3)                     # matplotlib "path.sketch": amplitude, length, randomness
-HAND_INK = {"ink": "#3b2a1a", "red": "#a61b1b", "blue": "#1f5fa8"}     # graphite, and the colours of the marks
+HAND_SKETCH = (1.1, 90, 3)  # matplotlib "path.sketch": amplitude, length, randomness
+HAND_INK = {
+    "ink": "#3b2a1a",
+    "red": "#a61b1b",
+    "blue": "#1f5fa8",
+}  # graphite, and the colours of the marks
 _SOURCE_INK = {"ink": INK, "red": RED, "blue": BLUE, "label": "#C00000"}
 
 
@@ -381,14 +499,15 @@ def hand_ink(path):
     a label box was white. Colours that belong to no palette entry (the curves of a graph) are kept."""
     import numpy as np
     from PIL import Image
+
     a = np.array(Image.open(path).convert("RGBA"))
     rgb = a[..., :3].astype(float)
     src = {"ink": _SOURCE_INK["ink"], "red": _SOURCE_INK["red"], "blue": _SOURCE_INK["blue"]}
-    rgbs = {k: np.array([int(v[i:i + 2], 16) for i in (1, 3, 5)], float) for k, v in src.items()}
+    rgbs = {k: np.array([int(v[i : i + 2], 16) for i in (1, 3, 5)], float) for k, v in src.items()}
     out = rgb.copy()
     for key, colour in rgbs.items():
         near = np.linalg.norm(rgb - colour, axis=-1) < 60
-        out[near] = [int(HAND_INK[key][i:i + 2], 16) for i in (1, 3, 5)]
+        out[near] = [int(HAND_INK[key][i : i + 2], 16) for i in (1, 3, 5)]
     a[..., :3] = out.astype(np.uint8)
     a[..., 3] = np.where(np.linalg.norm(rgb - 255.0, axis=-1) < 70, 0, a[..., 3])
     Image.fromarray(a).save(path)
@@ -399,9 +518,10 @@ def render_hand(spec: dict, out_path, image_size=None) -> str:
     it is an AutoCAD-style drawing, and a wobbly road is a wrong road."""
     import matplotlib.pyplot as plt
     from . import handwrite
+
     if plan.is_plan(spec):
         return render(spec, out_path, image_size)
-    handwrite._setup()                                  # the notebook fonts for the labels
+    handwrite._setup()  # the notebook fonts for the labels
     old = labels.PAPER
     labels.PAPER = "none"
     try:
@@ -415,5 +535,6 @@ def render_hand(spec: dict, out_path, image_size=None) -> str:
 
 def image_size(path):
     import matplotlib.image as mpimg
+
     h, w = mpimg.imread(path).shape[:2]
     return w, h

@@ -10,6 +10,7 @@ and 👍 in 11. So each group gets the first allowed one of a short list; ✅ is
 so "done" is 👍 where allowed. The allowed set is read once a day per group (get_available_reactions,
 a read-only tool of the local chigwell fork). Reactions never block or fail an answer.
 """
+
 import json
 import logging
 import time
@@ -47,10 +48,12 @@ def parse(result):
 class Reactions:
     def __init__(self, call, enabled=True, clock=time.time, off=(), may_react=lambda chat: True):
         self.call, self.enabled, self.clock = call, enabled, clock
-        self.may_react = may_react   # False: the group forbids members to react (DECISION-021)
-        self.off = {str(c).lower() for c in off}      # members may not react there, though the chat lists a reaction (2026-11-26)
-        self.allowed = {}           # chat -> (read at, parsed setting or None)
-        self.placed = {}            # (chat, message id) -> emoji on it now
+        self.may_react = may_react  # False: the group forbids members to react (DECISION-021)
+        self.off = {
+            str(c).lower() for c in off
+        }  # members may not react there, though the chat lists a reaction (2026-11-26)
+        self.allowed = {}  # chat -> (read at, parsed setting or None)
+        self.placed = {}  # (chat, message id) -> emoji on it now
 
     def setting(self, chat):
         seen = self.allowed.get(chat)
@@ -66,7 +69,9 @@ class Reactions:
 
     def _send(self, chat, msg_id, emoji):
         try:
-            res = str(self.call("send_reaction", {"chat_id": chat, "message_id": msg_id, "emoji": emoji}))
+            res = str(
+                self.call("send_reaction", {"chat_id": chat, "message_id": msg_id, "emoji": emoji})
+            )
         except Exception as e:
             log.warning("reactions: %s/%s %s: %s", chat, msg_id, emoji, e)
             return False

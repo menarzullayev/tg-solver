@@ -1,6 +1,7 @@
 """Owner decision of 2026-11-17: "cannot solve" and "needs clarification" are no drafts but one short notice to the
 owner, and `.send` never posts such text (or an empty draft) in a group. 8 of the 12 drafts in the owner's drafts group
 were "there is no task here", one of them empty."""
+
 from wiring import Base, GROUP, ME
 
 DRAFTS = -1004296540422
@@ -11,12 +12,16 @@ class UnsolvedNoteTest(Base):
     cfg_over = {"drafts_chat": DRAFTS, "models": NO_ESCALATION, "retry_queue": False}
 
     def drafts_in_store(self):
-        return self.svc.store.db.execute("SELECT count(*) FROM sent WHERE kind='draft'").fetchone()[0]
+        return self.svc.store.db.execute("SELECT count(*) FROM sent WHERE kind='draft'").fetchone()[
+            0
+        ]
 
     def test_cannot_solve_is_a_short_notice_not_a_draft(self):
-        self.llm.solve = [self.llm.solved("Bu xabarda yechiladigan masala yo'q.", status="cannot_solve")]
+        self.llm.solve = [
+            self.llm.solved("Bu xabarda yechiladigan masala yo'q.", status="cannot_solve")
+        ]
         self.process(forced=True)
-        self.assertEqual(self.job()[0], "draft_cannot_solve")                       # the statistics keep their outcome
+        self.assertEqual(self.job()[0], "draft_cannot_solve")  # the statistics keep their outcome
         self.assertEqual(self.drafts_in_store(), 0)
         notes = self.tg.texts(DRAFTS)
         self.assertEqual(len(notes), 1)
@@ -35,8 +40,12 @@ class UnsolvedNoteTest(Base):
         self.assertEqual(self.drafts_in_store(), 0)
 
     def test_need_clarification_is_a_notice_too(self):
-        self.llm.solve = [self.llm.solved("Shart to'liq emas.", status="need_clarification", question="")]
-        self.llm.solve_assumed = [self.llm.solved("Shart to'liq emas.", status="need_clarification", question="")]
+        self.llm.solve = [
+            self.llm.solved("Shart to'liq emas.", status="need_clarification", question="")
+        ]
+        self.llm.solve_assumed = [
+            self.llm.solved("Shart to'liq emas.", status="need_clarification", question="")
+        ]
         self.process(forced=True)
         self.assertEqual(self.job()[0], "draft_need_clarification")
         self.assertEqual(self.drafts_in_store(), 0)
@@ -48,7 +57,9 @@ class UnsolvedNoteTest(Base):
         self.assertLess(len(self.tg.texts(DRAFTS)[0]), 600)
 
     def test_a_real_draft_is_still_a_draft(self):
-        self.llm.verify = dict(self.llm.verify, verdict="incorrect", issues="the answer is wrong", issue_kind="answer")
+        self.llm.verify = dict(
+            self.llm.verify, verdict="incorrect", issues="the answer is wrong", issue_kind="answer"
+        )
         self.process()
         self.assertEqual(self.drafts_in_store(), 1)
 
@@ -58,7 +69,14 @@ class UnsolvedNoteTest(Base):
         sent = self.svc.send(self.svc.me, text or "kartochka")
         self.svc.store.record_sent(self.svc.me, sent, "draft", GROUP, 11, [11], text, "")
         self.svc.store.finish(GROUP, 0, [11], outcome, "", text)
-        return {"chat": str(DRAFTS), "id": 99, "text": ".send", "reply_to": sent[0], "sender_id": ME, "status": "cmd"}
+        return {
+            "chat": str(DRAFTS),
+            "id": 99,
+            "text": ".send",
+            "reply_to": sent[0],
+            "sender_id": ME,
+            "status": "cmd",
+        }
 
     def test_send_refuses_an_old_cannot_solve_draft(self):
         cmd = self.old_draft("Bu xabarda yechiladigan masala yo'q.", "draft_cannot_solve")
