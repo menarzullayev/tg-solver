@@ -722,7 +722,7 @@ class Boundary(unittest.TestCase):
             self.assertNotEqual(ve.assert_no_network(SRC + "\n" + bad), [], bad)
 
     def test_the_state_database_is_opened_read_only(self):
-        self.assertIn("mode=ro", SRC)
+        self.assertIn("read_only=True", SRC)  # Store opens the file with mode=ro
         self.assertNotIn("sqlite3.connect(str", SRC)
 
     def test_cases_come_only_from_correct_solved_jobs_without_drawings(self):
