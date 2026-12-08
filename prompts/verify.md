@@ -31,6 +31,9 @@ Do this in order:
    there is no **Shart.** section to compare. The verdict is "correct" only when every step of the
    posted solution and its final answer really are correct and the reply names that same
    answer. A confirmation of a wrong solution is "incorrect".
+   If the NEW message only asks about one step, number or notation of an answer already given, the
+   reply answers just that question in a few lines after the statement: it is complete when that
+   explanation and the final answer are right; a missing full solution is no mistake.
 
    For chemistry also check: the reaction is the one that really happens under the stated
    conditions, its products are right, the mole ratios used come from the balanced equation,

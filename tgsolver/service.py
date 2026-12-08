@@ -25,7 +25,7 @@ from .plaintext import plain
 from .disclosure import NOTES, REACTION_ASK, language_of, with_note, with_warnings
 import re
 
-from .lint import lint, lint_reply, place_figure, place_figures, split_message
+from .lint import FIGURE_MARK_RE, lint, lint_reply, place_figure, place_figures, split_message
 from .mcp_client import McpClient, McpError
 from .store import Store, parse_sender, sender_of
 
@@ -114,6 +114,36 @@ class PreDone(Exception):
 def chain_only(spec):
     """True for a drawing that is a chain of steps (a scheme spec fills `scheme` and nothing else)."""
     return (spec.get("scheme") or {}).get("kind") == "chain"
+
+
+SITUATION_SYSTEM = """Every drawing of this solution is a chain of computing steps; none shows the situation (owner,
+2026-12-08, DECISION-025). For each problem of the solution give ONE drawing of the situation itself, by the rules
+below: chemistry a scheme of kind "vessels" (each flask with what is in it and its amount, what is added on the arrow
+into it, a gas that leaves as `gas`, the asked quantity with role "result"); physics the bodies, their positions,
+forces and motion; geometry the figure; algebra or arithmetic a graph, a number line, a "tree" or a "sets" scheme of
+the notions. Never a scheme of kind "chain". `before` is the number (1-based) of the existing drawing of that problem
+that the new one goes before. Use only the names and numbers of the solution. `needed` is true."""
+SITUATION_SCHEMA = {"type": "object", "required": ["figures"], "properties": {"figures": {"type": "array", "items": {
+    "type": "object", "required": ["before", "figure"],
+    "properties": {"before": {"type": "integer"}, "figure": figure.FIGURE_SCHEMA}}}}}
+
+
+def with_situation(specs, new, message):
+    """Put the situation drawings `new` ({before: [spec, ...]}) in front of the drawings they belong to: (specs, message)
+    with every {{figure N}} mark renumbered and the new marks on the lines before it."""
+    order, place = [], {}
+    for i, s in enumerate(specs, 1):
+        marks = []
+        for sp in new.get(i, []):
+            order.append(sp)
+            marks.append(len(order))
+        order.append(s)
+        place[i] = marks + [len(order)]
+
+    def mark(m):
+        i = int(m.group(1) or 1)
+        return "\n\n".join("{{figure %d}}" % k for k in place[i]) if i in place else m.group(0)
+    return order, FIGURE_MARK_RE.sub(mark, message)
 
 
 def is_small_talk(text, media=None):
@@ -376,12 +406,39 @@ class Service:
                 out[n] = (path, spec.get("title", ""))
             except Exception as e:  # a bad drawing must never block the answer
                 log.warning("%s/%s figure %s skipped: %s", chat, target, n, e)
-        drawn = [s for s in specs or [] if s.get("needed")][:MAX_FIGURES]
-        if first == 1 and out and all(chain_only(s) for s in drawn):
-            # owner, 2026-12-08: the first drawing shows the situation, a chain of steps only comes on top of it
-            self.count("figures_chain_only")
-            log.warning("%s/%s: every drawing is a chain of steps, none shows the situation", chat, target)
         return out
+
+    def add_situation(self, chat, target, ask, model, solved, message, paths):
+        """DECISION-025 (owner, 2026-12-08): when every drawing is a chain of computing steps, one call asks for the
+        drawing of each problem's situation, put before its chains. Returns (figure specs, message), unchanged when the
+        drawings already show the situation, there is no room, or the call fails (the chains still go out)."""
+        specs = [f for f in solved.get("figures") or [] if f.get("needed")][:MAX_FIGURES]
+        if not specs or not all(chain_only(s) for s in specs):
+            return specs, message
+        self.count("figures_chain_only")
+        room = MAX_FIGURES - len(specs)
+        try:
+            if room < 1:
+                raise ValueError(f"already {len(specs)} drawings")
+            got = ask("situation", model, SITUATION_SYSTEM + "\n\n" + prompt("figure"),
+                      f"<task>\n{solved['problem_statement']}\n</task>\n\n<solution>\n{message}\n</solution>\n\n"
+                      f"<figures>\n{json.dumps(specs, ensure_ascii=False)}\n</figures>",
+                      SITUATION_SCHEMA, paths, self.timeout("solve"))
+            new = {}
+            for item in got.get("figures") or []:
+                spec, before = item.get("figure") or {}, item.get("before")
+                if spec and not chain_only(spec) and isinstance(before, int) and 1 <= before <= len(specs) and room > 0:
+                    new.setdefault(before, []).append(dict(spec, needed=True))
+                    room -= 1
+            if not new:
+                raise ValueError("no usable situation drawing")
+        except Exception as e:
+            self.count("situation_failed")
+            log.warning("%s/%s: every drawing is a chain of steps and no situation was added: %s", chat, target, e)
+            return specs, message
+        self.count("situation_added")
+        log.info("%s/%s situation drawings added before %s", chat, target, sorted(new))
+        return with_situation(specs, new, message)
 
     # ---------- Telegram ----------
     def fetch(self, chat, limit):
@@ -1612,6 +1669,8 @@ class Service:
             return escalate("cannot_solve")
         message = solved["message"]
         trace["solved"] = {k: v for k, v in solved.items() if k != "message"}
+        if solved["status"] == "solved":
+            solved["figures"], message = self.add_situation(chat, target, ask, models["solve"], solved, message, paths)
         figs = self.draw(solved["figures"], chat, target, paths) if solved["status"] == "solved" else {}
         if solved["status"] == "solution_is_correct":
             confirm = (message or "").strip()

@@ -1,5 +1,6 @@
 """Explaining diagrams that are not geometry: block chains (a mole chain of a chemistry problem, a mass balance, a
-process), probability trees, Venn diagrams and number lines. DECISION-009 (2026-11-20): every task that a picture
+process), probability trees, Venn diagrams, number lines and vessels (the situation of a chemistry problem: what is in
+each flask, what is added, which gas leaves; owner, 2026-12-08). DECISION-009 (2026-11-20): every task that a picture
 explains gets one, drawn like by hand in the notebook.
 
 As everywhere in tgsolver/, the model gives only data (never drawing code) and this module validates it and draws it.
@@ -10,11 +11,11 @@ import textwrap
 
 import numpy as np
 
-KINDS = ("chain", "tree", "sets", "numline")
+KINDS = ("chain", "tree", "sets", "numline", "vessels")
 INK, RED, BLUE = "#1F3864", "#C00000", "#2E75B6"
 ROLE = {"plain": INK, "given": BLUE, "result": RED}
-MAX_ROWS, MAX_PER_ROW, MAX_TREE_NODES, MAX_DEPTH = 5, 3, 31, 6          # 3 blocks a row: four were too narrow for their text
-LIMITS = {"top": 28, "big": 16, "sub": 28, "note": 80, "arrow": 14, "label": 24, "edge": 14, "text": 20, "name": 12}
+MAX_ROWS, MAX_PER_ROW, MAX_TREE_NODES, MAX_DEPTH, MAX_VESSELS = 5, 3, 31, 6, 4          # 3 blocks a row: four were too narrow for their text
+LIMITS = {"top": 28, "big": 16, "sub": 28, "note": 80, "arrow": 14, "label": 24, "edge": 14, "text": 20, "name": 12, "amount": 16, "adds": 16, "gas": 16}
 
 _NODE = {"type": "object", "required": ["top", "big", "sub", "role"],
          "properties": {"top": {"type": "string"}, "big": {"type": "string"}, "sub": {"type": "string"},
@@ -48,6 +49,11 @@ SCHEME_SCHEMA = {
                                     "properties": {"a": {"type": "number"}, "b": {"type": "number"}, "a_inf": {"type": "boolean"},
                                                    "b_inf": {"type": "boolean"}, "open_a": {"type": "boolean"},
                                                    "open_b": {"type": "boolean"}, "label": {"type": "string"}}}}}},
+        # optional, so the specs of the other kinds stay as they were
+        "vessels": {"type": "array", "items": {
+            "type": "object", "required": ["label", "amount", "role", "adds", "gas"],
+            "properties": {"label": {"type": "string"}, "amount": {"type": "string"}, "role": {"type": "string"},
+                           "adds": {"type": "string"}, "gas": {"type": "string"}}}},
     },
 }
 
@@ -148,6 +154,17 @@ def validate(sc: dict) -> None:
             _text(s.get("label"), "span label", LIMITS["label"])
             if not s.get("a_inf") and not s.get("b_inf") and s["a"] > s["b"]:
                 raise SchemeError("a span must go from the smaller to the larger end")
+    elif kind == "vessels":
+        vs = sc.get("vessels") or []
+        if not 1 <= len(vs) <= MAX_VESSELS:
+            raise SchemeError(f"vessels needs 1..{MAX_VESSELS} vessels, got {len(vs)}")
+        for v in vs:
+            if not str(v.get("label") or "").strip():
+                raise SchemeError("a vessel without a label")
+            for k in ("label", "amount", "adds", "gas"):
+                _text(v.get(k), k, LIMITS[k])
+            if v.get("role") not in ROLE:
+                raise SchemeError(f"role must be one of {sorted(ROLE)}, got {v.get('role')!r}")
     else:
         raise SchemeError(f"unknown scheme kind {kind!r}")
 
@@ -184,7 +201,7 @@ def render(spec: dict, out_path) -> str:
 
     sc = spec["scheme"]
     validate(sc)
-    fig = {"chain": _chain, "tree": _tree, "sets": _sets, "numline": _numline}[sc["kind"]](plt, sc, spec.get("title", ""))
+    fig = {"chain": _chain, "tree": _tree, "sets": _sets, "numline": _numline, "vessels": _vessels}[sc["kind"]](plt, sc, spec.get("title", ""))
     fig.savefig(out_path, bbox_inches="tight", **labels.save_kwargs())
     plt.close(fig)
     return "scheme"
@@ -362,4 +379,47 @@ def _numline(plt, sc, title):
             ax.text(p["x"], 0.32, p["label"], fontsize=11, color=INK, ha="center", va="bottom")
     if title:
         ax.text((x0 + x1) / 2, top + 0.55, title, fontsize=11, color=INK, ha="center", va="center")
+    return fig
+
+
+def _vessels(plt, sc, title):
+    """Flasks in a row: the contents as a label in the liquid, the amount under the flask, what is added on the arrow
+    into a flask (from the flask before it, or from above for the first) and a leaving gas as an arrow up."""
+    from matplotlib.patches import Rectangle
+    vs = sc["vessels"]
+    k = len(vs)
+    W, bw, bh = 100.0, 22.0, 26.0
+    gap = (W - k * bw) / max(k, 1)
+    top_room = 14.0 if any(v.get("gas") for v in vs) or vs[0].get("adds") else 4.0
+    y_top = (6.0 if title else 1.0) + top_room                     # the mouth of the flasks
+    total = y_top + bh + 12.0
+    fig, ax = plt.subplots(figsize=(6.4, max(2.4, 6.4 * total / W)), dpi=200)
+    ax.set_xlim(0, W); ax.set_ylim(total, 0); ax.axis("off")
+    if title:
+        ax.text(W / 2, 1.6, title, fontsize=11, color=INK, ha="center", va="center")
+    xs = [gap / 2 + i * (bw + gap) for i in range(k)]
+    yb = y_top + bh
+    for i, (x, v) in enumerate(zip(xs, vs)):
+        c = ROLE[v["role"]]
+        ax.add_patch(Rectangle((x + 1.0, yb - bh * 0.55), bw - 2.0, bh * 0.55 - 0.6, fc=BLUE, alpha=0.18, ec="none", zorder=1))
+        ax.plot([x - 1.2, x, x, x + bw, x + bw, x + bw + 1.2], [y_top, y_top + 1.2, yb, yb, y_top + 1.2, y_top],
+                color=INK, lw=2.0, solid_joinstyle="round", zorder=2)
+        ax.text(x + bw / 2, yb - bh * 0.28, _wrap(v["label"], 13), fontsize=8.5, color=INK, ha="center", va="center", zorder=3)
+        if v.get("amount"):
+            ax.text(x + bw / 2, yb + 5.0, v["amount"], fontsize=12, color=c, ha="center", va="center", fontweight="bold")
+        if v.get("gas"):
+            _arrow(ax, x + bw / 2, y_top - 1.0, x + bw / 2, y_top - top_room + 5.0, c, 1.8)
+            ax.text(x + bw / 2 + 2.0, y_top - top_room + 3.0, v["gas"], fontsize=10, color=c, ha="left", va="center",
+                    fontweight="bold")
+        if v.get("adds"):
+            if i == 0:                                             # poured in from above
+                xa = x + bw * 0.22
+                _arrow(ax, xa, y_top - top_room + 4.0, xa, y_top + 3.0, INK, 1.6)
+                ax.text(xa - 1.5, y_top - top_room + 3.0, v["adds"], fontsize=8.5, color=INK, ha="right", va="center")
+            else:
+                xa, xb = xs[i - 1] + bw + 1.5, x - 1.5
+                _arrow(ax, xa, yb - bh / 2, xb, yb - bh / 2, INK, 1.8)
+                ax.text((xa + xb) / 2, yb - bh / 2 - 3.0, _wrap(v["adds"], 11), fontsize=8.5, color=INK, ha="center", va="bottom")
+        elif i > 0:
+            _arrow(ax, xs[i - 1] + bw + 1.5, yb - bh / 2, x - 1.5, yb - bh / 2, INK, 1.8)
     return fig

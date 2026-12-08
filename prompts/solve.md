@@ -73,6 +73,14 @@ make it clear and exact) and write a short reply: the title, the **Shart.** sect
 construction, which angle is which), and the `## Javob` section with the earlier result. Do not
 repeat the whole solution. In every other case `drawing_only` is false.
 
+When the NEW messages only ask about a step, a number or a notation of an answer already given,
+without saying it is wrong ("1:1 degani uchun x:x oldizmi?"), answer that question and nothing more
+(DECISION-025, owner, 2026-12-08): the title, the **Shart.** section (the whole task, as always), two to four lines
+that answer the question with the numbers of the earlier answer, and the `## Javob` section with the
+earlier result. No drawing (`figures` empty), no full solution again. `disputed` and `drawing_only`
+are false. If the question shows that the earlier answer is wrong, solve it again as a disputed
+answer instead.
+
 ## A general question without a concrete problem
 
 When the person asks how to solve a kind of problem but shows none ("how do you compute a

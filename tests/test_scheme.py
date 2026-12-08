@@ -155,3 +155,32 @@ class ValidationTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+VESSELS = spec(kind="vessels", vessels=[
+    dict(label="NaHCO₃ + K₂CO₃ (1:1)", amount="25 g", role="given", adds="", gas=""),
+    dict(label="NaNO₃, KNO₃", amount="", role="result", adds="+ HNO₃ (mo'l)", gas="CO₂ ↑ 5,05 l")])
+
+
+class VesselsTest(unittest.TestCase):
+    """DECISION-025 (owner, 2026-12-08): the situation of a chemistry problem as flasks."""
+
+    def test_vessels_draw_a_picture_and_a_pencil_version(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "v.png"
+            self.assertEqual(figure.render(VESSELS, path), "scheme")
+            img = np.array(Image.open(path).convert("RGB"))
+            self.assertGreater((img.sum(2) < 600).sum(), 800)
+            figure.render_hand(VESSELS, Path(tmp) / "h.png")
+
+    def test_vessels_rules(self):
+        scheme.validate(VESSELS["scheme"])
+        for bad in ([], [VESSELS["scheme"]["vessels"][0]] * 5,
+                    [dict(VESSELS["scheme"]["vessels"][0], label=" ")],
+                    [dict(VESSELS["scheme"]["vessels"][0], role="blue")]):
+            with self.assertRaises(scheme.SchemeError):
+                scheme.validate(dict(VESSELS["scheme"], vessels=bad))
+
+    def test_the_vessels_field_is_optional(self):
+        self.assertNotIn("vessels", scheme.SCHEME_SCHEMA["required"])
+        scheme.validate(CHAIN["scheme"])

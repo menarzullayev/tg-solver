@@ -675,3 +675,59 @@ class RedrawTest(GuardTest):
         self.assertEqual(self.svc.counters.get("redrawn"), 1)
         photos = [p for tool, a in self.svc.tg.calls if tool == "send_rich_message" for p in a["photos"]]
         self.assertIn("f1.png", photos)
+
+
+CHAIN_SPEC = {"needed": True, "title": "zanjir", "scheme": {"kind": "chain"}}
+VESSELS_SPEC = {"needed": True, "title": "kolbalar", "scheme": {"kind": "vessels"}}
+
+
+class SituationTest(GuardTest):
+    """DECISION-025 (owner, 2026-12-08): every drawing a chain of computing steps (both answers of that morning) ->
+    one call adds the drawing of the situation in front of the chains, marks renumbered."""
+
+    def setUp(self):
+        super().setUp()
+        self.draws, self.asked, self.reply = [], 0, None
+        self.svc.draw = lambda specs, chat, target, paths, first=1: (
+            self.draws.append(specs) or {n: (Path(f"f{n}.png"), s.get("title", "")) for n, s in enumerate(specs, first)})
+
+    def fake_run(self, model, system, user, schema, images=(), timeout=0, **kw):
+        if schema is service.SITUATION_SCHEMA:
+            self.asked += 1
+            self.situation_system = system
+            return self.reply
+        return super().fake_run(model, system, user, schema, images, timeout, **kw)
+
+    def test_a_situation_drawing_goes_before_the_chain(self):
+        self.solve.update(figures=[CHAIN_SPEC], message=GOOD.replace("\n\n## Javob", "\n\n{{figure 1}}\n\n## Javob"))
+        self.reply = {"figures": [{"before": 1, "figure": VESSELS_SPEC}]}
+        self.assertEqual(self.run_request(), [GROUP])
+        self.assertEqual(self.asked, 1)
+        self.assertIn('"vessels"', self.situation_system)
+        self.assertEqual([s["title"] for s in self.draws[0]], ["kolbalar", "zanjir"])
+        self.assertEqual(self.svc.counters.get("situation_added"), 1)
+        photos = [p for tool, a in self.svc.tg.calls if tool == "send_rich_message" for p in a["photos"]]
+        self.assertEqual([p for p in photos if p.startswith("f")], ["f1.png", "f2.png"])   # after the notebook page
+
+    def test_a_chain_back_is_no_situation_and_the_chain_still_goes_out(self):
+        self.solve.update(figures=[CHAIN_SPEC])
+        self.reply = {"figures": [{"before": 1, "figure": CHAIN_SPEC}]}
+        self.assertEqual(self.run_request(), [GROUP])
+        self.assertEqual(self.svc.counters.get("situation_failed"), 1)
+        self.assertEqual([s["title"] for s in self.draws[0]], ["zanjir"])
+
+    def test_drawings_that_show_the_situation_ask_nothing(self):
+        self.solve.update(figures=[VESSELS_SPEC, CHAIN_SPEC])
+        self.assertEqual(self.run_request(), [GROUP])
+        self.assertEqual(self.asked, 0)
+        self.assertIsNone(self.svc.counters.get("figures_chain_only"))
+
+
+class WithSituationTest(unittest.TestCase):
+    def test_marks_are_renumbered_and_the_new_marks_come_first(self):
+        specs, text = service.with_situation(["a", "b"], {2: ["S", "T"]}, "x\n\n{{figure}}\n\ny\n\n{{figure 2}}")
+        self.assertEqual(specs, ["a", "S", "T", "b"])
+        self.assertEqual(text, "x\n\n{{figure 1}}\n\ny\n\n{{figure 2}}\n\n{{figure 3}}\n\n{{figure 4}}")
+
+    def test_a_mark_of_a_missing_drawing_is_left_alone(self):
+        self.assertEqual(service.with_situation(["a"], {1: ["S"]}, "{{figure 5}}")[1], "{{figure 5}}")

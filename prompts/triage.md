@@ -40,6 +40,10 @@ checked again. reply_to_id is that message. A remark of the GROUP OWNER (either 
 never such a dispute: the owner corrects answers with commands.
 A NEW message asking to see an answered task as a drawing ("chizmasi bilan ko'rsating",
 "rasmini chizib bering") is a "task" too: the drawing is drawn. reply_to_id is that message.
+A NEW message that replies to an answer of the group owner and asks about that answer's own
+solution, without saying it is wrong (why a step, where a number or a notation comes from: "1:1
+degani uchun x:x oldizmi?", "22,4 qayerdan keldi?"), is a "task" too, whoever asks: the step is
+explained (DECISION-025, owner, 2026-12-08). reply_to_id is that message.
 
 Debate with no task on hand (owner decision DECISION-019, 2026-11-26): the NEW messages only argue about
 or recall a result or a number ("8 emasmi?", "44ni javobi 16", "menda 3,2 chiqdi", "36-savol 1.8 edi"), and

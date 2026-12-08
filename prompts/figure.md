@@ -10,9 +10,9 @@ to the chain of steps).
 The FIRST drawing of every problem shows the situation itself, not the arithmetic (owner, 2026-12-08:
 most drawings were chains repeating the numbers of the text): the bodies, their positions, velocities
 and forces as arrows, the trajectories (a shape or a coordinate plane with vectors); the circuit; the
-figure of a geometry task; the graph of the relation; for chemistry and genetics the substances or
-gametes and what turns into what (a "chain" whose nodes are substances with their amounts and whose
-arrows are the reactions, or a "tree" of the cross), never a list of computing steps. A "chain" of
+figure of a geometry task; the graph of the relation; for chemistry the flasks (a scheme of kind
+"vessels": what is in each one with its amount, what is added, which gas leaves); for genetics the
+gametes and what turns into what (a "tree" of the cross), never a list of computing steps. A "chain" of
 computing steps is allowed only as an extra drawing after that one. What to draw:
 - geometry, plane or solid;
 - vectors, forces (every force of a body as an arrow from the body, named), coordinates of points;
@@ -21,7 +21,8 @@ computing steps is allowed only as an extra drawing after that one. What to draw
 - a construction flow (oqim, qamrovlar va jarayonlar, ritmlar): its calendar chart;
 - a site plan or AutoCAD drawing task (bosh reja, gen plan, roads, paths, landscaping): the plan;
 - every chemistry calculation (moles, masses, volumes, concentrations, heat, electrolysis, mixtures)
-  and every physics calculation that goes through several quantities: first the situation (above), then,
+  and every physics calculation that goes through several quantities: first the situation (above; for
+  chemistry the "vessels" scheme), then,
   as an extra drawing, a scheme of kind "chain": the given quantities on the left, the arrows with the
   operation on them, the asked quantity in red at the end;
 - chance (coins, dice, draws, conditional probability, a genetics cross over generations): a
@@ -34,7 +35,8 @@ computing steps is allowed only as an extra drawing after that one. What to draw
   nothing else shows the situation.
 Never put two problems into one drawing: functions of different problems on one set of axes
 suggest an intersection or a relation that means nothing. Only a reply that is no solution (a
-confirmation, a question back) has an empty `figures` list.
+confirmation, a question back, a short explanation of one step of an answer already given) has an
+empty `figures` list.
 
 Each drawing is rendered by a program and embedded in your reply. Mark its place: a line that
 contains only `{{figure 1}}` (the first drawing in `figures`), `{{figure 2}}` and so on, in
@@ -132,8 +134,8 @@ deep, a main road 6 m) and keep the proportions and positions of the original.
 The scheme must match what your text describes, road by road.
 When there is no plan, set `boundary`, `items` and `roads` to empty arrays.
 
-Schemes (`scheme`): chains, trees, Venn diagrams and number lines. Fill `scheme` and nothing else
-(the shape, graph, flow and plan fields stay empty). `kind` is "chain", "tree", "sets" or "numline";
+Schemes (`scheme`): chains, trees, Venn diagrams, number lines and vessels. Fill `scheme` and nothing else
+(the shape, graph, flow and plan fields stay empty). `kind` is "chain", "tree", "sets", "numline" or "vessels";
 the fields of the other kinds stay empty (`rows` and `nodes` empty arrays, `sets.names` and
 `sets.regions` empty, `line` all zero with empty arrays). Texts are short: a block's `top` and
 `sub` at most 24 characters, `big` at most 12, arrow and edge labels at most 10 ("× 8 %", "÷ 160", "− SrSO₄").
@@ -162,6 +164,14 @@ the fields of the other kinds stay empty (`rows` and `nodes` empty arrays, `sets
   points, `open` true for an excluded one) and `line.spans` (intervals: `a`, `b`; `a_inf` / `b_inf`
   true for an interval that runs to minus / plus infinity; `open_a`, `open_b` true for an end
   that is not included; `label` e.g. "2 < x < 3").
+- "vessels": the situation of a chemistry problem, 1 to 4 flasks from left to right, in `vessels`
+  (an empty array for the other kinds). A flask: `label` what is in it ("NaHCO₃ + K₂CO₃", "CuSO₄
+  eritmasi"), `amount` its given or found amount ("25 g", "500 g, 8 %") or empty, `adds` what is
+  added on the arrow into it ("+ HNO₃ (mo'l)"; for the first flask it is poured in from above) or
+  empty, `gas` a gas that leaves it ("CO₂ ↑ V = ?") or empty, `role` "given", "plain" or "result"
+  (the flask with the asked quantity). Example: [{"label": "NaHCO₃ + K₂CO₃ (1:1)", "amount": "25 g",
+  "role": "given", "adds": "", "gas": ""}, {"label": "NaNO₃, KNO₃", "amount": "", "role": "result",
+  "adds": "+ HNO₃ (mo'l)", "gas": "CO₂ ↑ 5,05 l"}].
 When there is no scheme, set `kind` to "".
 
 When there is no graph, set `functions` and `curves` to empty arrays, the four range numbers to 0,
