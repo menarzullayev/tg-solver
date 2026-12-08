@@ -1,9 +1,11 @@
-"""The state database. SQLite runs on the synchronous pysqlite engine in the calling thread (a per-call
-event-loop hop cost about 1 ms per read). Other dialects (PostgreSQL, MySQL: policy python-dependencies.md)
-use the SQLAlchemy async engine behind a sync facade on a private loop thread.
+"""The state database.
+
+SQLite uses the synchronous pysqlite engine in the calling thread: an event-loop hop per read cost
+about 1 ms. PostgreSQL and MySQL (policy python-dependencies.md) use the SQLAlchemy async engine behind
+a sync facade on a private loop thread.
 
 Either way one lock keeps one transaction at a time, as the former single sqlite connection did
-(DECISION-006 T6), and every transaction commits or rolls back as a whole.
+(DECISION-006 T6), and each transaction commits or rolls back as a whole.
 """
 
 import asyncio
@@ -15,6 +17,7 @@ from typing import Any, TypeVar
 
 from sqlalchemy import Connection, MetaData, create_engine
 from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
+from sqlalchemy.pool import StaticPool
 
 T = TypeVar("T")
 
@@ -36,39 +39,40 @@ def _is_sqlite(url: str) -> bool:
 class Tx:
     """One open transaction. Rows are read before `Database.transaction` returns, as plain dicts."""
 
-    def run(self, stmt: Any) -> Any:
+    def run(self, stmt: Any, params: Any = None) -> Any:
         raise NotImplementedError
 
     def raw(self, sql: str, params: Any = ()) -> Any:
         raise NotImplementedError
 
-    def rows(self, stmt: Any) -> list[dict[str, Any]]:
-        return [dict(r) for r in self.run(stmt).mappings()]
+    def rows(self, stmt: Any, params: Any = None) -> list[dict[str, Any]]:
+        return [dict(r) for r in self.run(stmt, params).mappings()]
 
     def tuples(self, stmt: Any) -> list[tuple[Any, ...]]:
         return [tuple(r) for r in self.run(stmt)]
 
-    def scalar(self, stmt: Any) -> Any:
-        return self.run(stmt).scalar()
+    def scalar(self, stmt: Any, params: Any = None) -> Any:
+        return self.run(stmt, params).scalar()
 
 
 class SyncTx(Tx):
     def __init__(self, conn: Connection) -> None:
         self._conn = conn
 
-    def run(self, stmt: Any) -> Any:
-        return self._conn.execute(stmt)
+    def run(self, stmt: Any, params: Any = None) -> Any:
+        # prebuilt statements with bindparams are the fast path: see store.py
+        return self._conn.execute(stmt, params)
 
     def raw(self, sql: str, params: Any = ()) -> Any:
         return self._conn.exec_driver_sql(sql, tuple(params))
 
 
 class AsyncTx(Tx):
-    def __init__(self, db: "AsyncDatabase", conn: AsyncConnection) -> None:
+    def __init__(self, db: AsyncDatabase, conn: AsyncConnection) -> None:
         self._db, self._conn = db, conn
 
-    def run(self, stmt: Any) -> Any:
-        return self._db.call(self._conn.execute(stmt))
+    def run(self, stmt: Any, params: Any = None) -> Any:
+        return self._db.call(self._conn.execute(stmt, params))
 
     def raw(self, sql: str, params: Any = ()) -> Any:
         return self._db.call(self._conn.exec_driver_sql(sql, tuple(params)))
@@ -88,7 +92,8 @@ class Database:
             args: dict[str, Any] = {"connect_args": {"timeout": 30, "check_same_thread": False}}
             if "uri=true" in self.url:
                 args["connect_args"]["uri"] = True
-            self._engine = create_engine(self.url, **args)
+            # one connection for the file: every transaction already holds self._lock
+            self._engine = create_engine(self.url, poolclass=StaticPool, **args)
             if not read_only:
                 self._setup_sync(metadata, wal)
         else:

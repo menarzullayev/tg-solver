@@ -13,6 +13,7 @@ from sqlalchemy import (
     Table,
     Text,
     and_,
+    bindparam,
     delete,
     desc,
     func,
@@ -121,6 +122,23 @@ dm_optout = Table(
     Column("text", Text),
 )
 
+# Prebuilt statements for the hot paths: a new statement object costs ~0.1 ms of cache-key work per call.
+_LAST_ID = select(func.max(messages.c.id)).where(messages.c.chat == bindparam("chat"))
+_MESSAGE_EXISTS = select(messages.c.id).where(
+    messages.c.chat == bindparam("chat"), messages.c.id == bindparam("id")
+)
+_MESSAGE_INSERT = insert(messages).values(
+    chat=bindparam("chat"),
+    id=bindparam("id"),
+    sender_id=bindparam("sender_id"),
+    sender=bindparam("sender"),
+    ts=bindparam("ts"),
+    text=bindparam("text"),
+    media=bindparam("media"),
+    reply_to=bindparam("reply_to"),
+    status=bindparam("status"),
+)
+
 SENDER_ID = re.compile(r"\[id=(-?\d+)\]\s*$")
 
 
@@ -216,7 +234,7 @@ class Store:
 
     def last_seen(self, chat: Any) -> Any:
         with self.db.transaction() as tx:
-            return tx.scalar(select(func.max(messages.c.id)).where(messages.c.chat == chat))
+            return tx.scalar(_LAST_ID, {"chat": chat})
 
     def add(self, chat: Any, raw: dict[str, Any], my_id: int, status: Any = None) -> Any:
         """Insert one message from list_messages; returns True if it was new."""
@@ -228,22 +246,21 @@ class Store:
             text = ""
         ts = datetime.fromisoformat(raw["date"]).timestamp()
         with self.db.transaction() as tx:
-            if tx.rows(
-                select(messages.c.id).where(messages.c.chat == chat, messages.c.id == raw["id"])
-            ):
+            if tx.rows(_MESSAGE_EXISTS, {"chat": chat, "id": raw["id"]}):
                 return False
             tx.run(
-                insert(messages).values(
-                    chat=chat,
-                    id=raw["id"],
-                    sender_id=sid,
-                    sender=name,
-                    ts=ts,
-                    text=text,
-                    media=raw.get("media"),
-                    reply_to=raw.get("reply_to"),
-                    status=status,
-                )
+                _MESSAGE_INSERT,
+                {
+                    "chat": chat,
+                    "id": raw["id"],
+                    "sender_id": sid,
+                    "sender": name,
+                    "ts": ts,
+                    "text": text,
+                    "media": raw.get("media"),
+                    "reply_to": raw.get("reply_to"),
+                    "status": status,
+                },
             )
             return True
 
