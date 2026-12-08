@@ -205,3 +205,7 @@ forbidden_modules = [
     "tgsolver.modules.*.presentation",
 ]
 # tgsolver.runtime joins this list when the runtime package exists (import-linter rejects missing modules)
+
+[tool.deptry.per_rule_ignores]
+# shortcut: aiosqlite is loaded by name from the URL (sqlite+aiosqlite, 0008.43), never imported
+DEP002 = ["aiosqlite"]
