@@ -6,7 +6,8 @@ Expressions come from the model, so they are never passed to eval(): they are pa
 
 import ast
 import math
-from typing import Any
+from collections.abc import Callable, Mapping
+from typing import Any, cast
 
 import numpy as np
 
@@ -17,7 +18,7 @@ MAX_FUNCTIONS, MAX_MARKS, MAX_LINES, MAX_FILLS, MAX_CURVES = 6, 20, 8, 4, 6
 COLORS = ["#C00000", "#2E75B6", "#2E7D32", "#7B3FA0", "#D98200", "#00838F"]
 INK = "#1F3864"
 
-FUNCS = {
+FUNCS: dict[str, Callable[[Any], Any]] = {
     "sin": np.sin,
     "cos": np.cos,
     "tan": np.tan,
@@ -164,7 +165,7 @@ class GraphError(ValueError):
     pass
 
 
-def compile_expr(expr: str, var: str = "x"):
+def compile_expr(expr: str, var: str = "x") -> Callable[[Any], Any]:
     """Turn 'x**2 - 4*x + 3' into a function of a numpy array. Raises GraphError on anything else.
     `var` is the one variable name the expression may use."""
     if not isinstance(expr, str) or not expr.strip() or len(expr) > MAX_EXPR_LEN:
@@ -174,11 +175,13 @@ def compile_expr(expr: str, var: str = "x"):
     except SyntaxError as e:
         raise GraphError(f"cannot parse {expr!r}: {e.msg}") from None
 
-    def build(node):
+    def build(node: ast.AST) -> Callable[[Any], Any]:
         if isinstance(node, ast.Expression):
             return build(node.body)
         if isinstance(node, ast.Constant) and type(node.value) in (int, float):
-            value = np.float64(node.value)  # floats: 9**9**9 overflows to inf, never a huge int
+            value = np.float64(
+                cast(Any, node.value)
+            )  # floats: 9**9**9 overflows to inf, never a huge int
             return lambda x: value
         if isinstance(node, ast.Name):
             if node.id == var:
@@ -206,7 +209,7 @@ def compile_expr(expr: str, var: str = "x"):
 
     f = build(tree)
 
-    def evaluate(x):
+    def evaluate(x: Any) -> Any:
         with np.errstate(all="ignore"):
             y = np.asarray(f(np.asarray(x, dtype=np.float64)), dtype=np.float64)
         return np.broadcast_to(y, np.shape(x)).copy()
@@ -222,7 +225,14 @@ def label_anchor(normal: Any) -> tuple[str, str]:
     return ha, va
 
 
-def draw_segment(ax, a, b, seg, centre=None, labels=None):
+def draw_segment(
+    ax: Any,
+    a: Any,
+    b: Any,
+    seg: dict[str, Any],
+    centre: Any = None,
+    labels: list[dict[str, Any]] | None = None,
+) -> None:
     """One segment between 2D points: solid or dashed, optionally a vector with an arrowhead
     at `b`, optionally labelled beside its midpoint (on the side away from `centre`). With a
     `labels` list the label is not drawn but added to it, for a later collision-free layout."""
@@ -282,7 +292,7 @@ def draw_segment(ax, a, b, seg, centre=None, labels=None):
         )
 
 
-def _num(v, what, limit=1e6):
+def _num(v: Any, what: str, limit: float = 1e6) -> float:
     if (
         isinstance(v, bool)
         or not isinstance(v, (int, float))
@@ -293,7 +303,7 @@ def _num(v, what, limit=1e6):
     return float(v)
 
 
-def validate(g: dict):
+def validate(g: dict[str, Any]) -> list[Callable[[Any], Any]]:
     """Return the compiled functions; raise GraphError when the graph cannot be drawn safely."""
     fns = g.get("functions") or []
     if len(fns) > MAX_FUNCTIONS:  # none is fine: a bare coordinate plane
@@ -340,7 +350,19 @@ def validate(g: dict):
     return compiled
 
 
-def compile_curves(g: dict):
+def _parametric(
+    fx: Callable[[Any], Any], fy: Callable[[Any], Any]
+) -> Callable[[Any], tuple[Any, Any]]:
+    return lambda t: (fx(t), fy(t))
+
+
+def _polar(fr: Callable[[Any], Any]) -> Callable[[Any], tuple[Any, Any]]:
+    return lambda t: (fr(t) * np.cos(t), fr(t) * np.sin(t))
+
+
+def compile_curves(
+    g: dict[str, Any],
+) -> list[tuple[dict[str, Any], Callable[[Any], tuple[Any, Any]]]]:
     """Curves given by a parameter: [(spec, function t -> (x, y))]. In a polar curve t is the angle."""
     curves = g.get("curves") or []
     if len(curves) > MAX_CURVES:
@@ -353,16 +375,16 @@ def compile_curves(g: dict):
             raise GraphError("curve label too long")
         if c.get("kind") == "parametric":
             fx, fy = compile_expr(c.get("x_expr"), "t"), compile_expr(c.get("y_expr"), "t")
-            out.append((c, lambda t, fx=fx, fy=fy: (fx(t), fy(t))))
+            out.append((c, _parametric(fx, fy)))
         elif c.get("kind") == "polar":
             fr = compile_expr(c.get("r_expr"), "t")
-            out.append((c, lambda t, fr=fr: (fr(t) * np.cos(t), fr(t) * np.sin(t))))
+            out.append((c, _polar(fr)))
         else:
             raise GraphError(f"curve kind must be parametric or polar: {c.get('kind')!r}")
     return out
 
 
-def sample_curve(curve, fn, n=2401):
+def sample_curve(curve: dict[str, Any], fn: Callable[[Any], Any], n: int = 2401) -> tuple[Any, Any]:
     """Points of a parametric or polar curve, with gaps (nan) where it is undefined or runs off."""
     t = np.linspace(curve["t_min"], curve["t_max"], n)
     x, y = (np.array(v, dtype=np.float64) for v in fn(t))
@@ -381,7 +403,9 @@ def sample_curve(curve, fn, n=2401):
     return x, y
 
 
-def sample(fn, x0, x1, y_span=None, n=1601):
+def sample(
+    fn: Callable[[Any], Any], x0: float, x1: float, y_span: float | None = None, n: int = 1601
+) -> tuple[Any, Any]:
     """Sample a function; break the curve at poles and jumps so they are not joined by a line."""
     x = np.linspace(x0, x1, n)
     y = fn(x)
@@ -405,7 +429,14 @@ def sample(fn, x0, x1, y_span=None, n=1601):
     return x, y
 
 
-def fill_region(fns, fill, a, b, y_span=None, n=400):
+def fill_region(
+    fns: list[Callable[[Any], Any]],
+    fill: dict[str, Any],
+    a: float,
+    b: float,
+    y_span: float | None = None,
+    n: int = 400,
+) -> tuple[Any, Any, Any]:
     """x, upper/lower curve and the curve (or axis) it is filled against, for one shaded region."""
     x, y = sample(fns[fill["function"]], a, b, y_span, n)
     other = fill.get("to_function", -1)
@@ -413,7 +444,7 @@ def fill_region(fns, fill, a, b, y_span=None, n=400):
     return x, y, base
 
 
-def render(spec: dict, P: dict, out_path):
+def render(spec: dict[str, Any], P: Mapping[str, Any], out_path: Any) -> str:
     import matplotlib
 
     matplotlib.use("Agg")

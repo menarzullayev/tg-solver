@@ -9,6 +9,8 @@ Colours come from the three of figure.py (navy, red, blue), so the pencil versio
 
 import math
 import textwrap
+from collections.abc import Callable
+from typing import Any
 
 import numpy as np
 
@@ -154,11 +156,11 @@ class SchemeError(ValueError):
     pass
 
 
-def is_scheme(spec) -> bool:
+def is_scheme(spec: Any) -> bool:
     return (spec.get("scheme") or {}).get("kind") in KINDS
 
 
-def _text(v, what, limit):
+def _text(v: Any, what: Any, limit: Any) -> Any:
     """The text, or SchemeError when it is more than twice the limit the prompt asks for. A little over (a label of 15
     characters where 14 were asked) is wrapped or shrunk when drawn: one character must not cost the whole figure."""
     s = str(v if v is not None else "")
@@ -167,7 +169,7 @@ def _text(v, what, limit):
     return s
 
 
-def _num(v, what):
+def _num(v: Any, what: Any) -> Any:
     if (
         isinstance(v, bool)
         or not isinstance(v, (int, float))
@@ -178,7 +180,7 @@ def _num(v, what):
     return float(v)
 
 
-def validate(sc: dict) -> None:
+def validate(sc: dict[str, Any]) -> None:
     """Raise SchemeError when the scheme cannot be drawn safely."""
     kind = sc.get("kind")
     if kind == "chain":
@@ -272,13 +274,13 @@ def validate(sc: dict) -> None:
         raise SchemeError(f"unknown scheme kind {kind!r}")
 
 
-def _combos(letters, k):
+def _combos(letters: Any, k: Any) -> Any:
     from itertools import combinations
 
     return combinations(letters, k)
 
 
-def _depths(nodes):
+def _depths(nodes: Any) -> Any:
     parent = {str(n["id"]): str(n.get("parent") or "") for n in nodes}
     depth = {}
     for i in parent:
@@ -292,16 +294,17 @@ def _depths(nodes):
     return depth
 
 
-def _wrap(s, width):
+def _wrap(s: Any, width: Any) -> Any:
     return "\n".join(textwrap.wrap(s, width)) if s else ""
 
 
-def render(spec: dict, out_path) -> str:
+def render(spec: dict[str, Any], out_path: Any) -> str:
     """Draw the scheme to a PNG; returns 'scheme'."""
     import matplotlib
 
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
+
     from . import labels
 
     sc = spec["scheme"]
@@ -314,7 +317,7 @@ def render(spec: dict, out_path) -> str:
     return "scheme"
 
 
-def _box(ax, x, y, w, h, colour, lw=1.8):
+def _box(ax: Any, x: Any, y: Any, w: Any, h: Any, colour: Any, lw: Any = 1.8) -> Any:
     from matplotlib.patches import FancyBboxPatch
 
     ax.add_patch(
@@ -331,7 +334,7 @@ def _box(ax, x, y, w, h, colour, lw=1.8):
     )
 
 
-def _arrow(ax, x0, y0, x1, y1, colour=INK, lw=1.8):
+def _arrow(ax: Any, x0: Any, y0: Any, x1: Any, y1: Any, colour: Any = INK, lw: Any = 1.8) -> Any:
     ax.annotate(
         "",
         (x1, y1),
@@ -340,7 +343,7 @@ def _arrow(ax, x0, y0, x1, y1, colour=INK, lw=1.8):
     )
 
 
-def _chain(plt, sc, title):
+def _chain(plt: Any, sc: Any, title: Any) -> Any:
     rows = sc["rows"]
     cols = max(len(r["nodes"]) for r in rows)
     W, bw, bh, gap = 100.0, 0.0, 13.0, 10.0
@@ -369,8 +372,8 @@ def _chain(plt, sc, title):
             c = ROLE[n["role"]]
             _box(ax, x, y0, bw, bh, c)
             lines = [
-                (n.get("top"), 8, "normal", y0 + 2.6),
-                (n.get("sub"), 8, "normal", y0 + bh - 2.4),
+                (n.get("top"), 8.0, "normal", y0 + 2.6),
+                (n.get("sub"), 8.0, "normal", y0 + bh - 2.4),
             ]
             for s, size, weight, yy in lines:
                 if s:
@@ -384,7 +387,7 @@ def _chain(plt, sc, title):
                         va="center",
                     )
             if n.get("big"):
-                size = (
+                size = float(
                     13 if len(n["big"]) <= 10 else max(7.5, 13 * 10 / len(n["big"]))
                 )  # a long number shrinks to fit its block
                 ax.text(
@@ -446,10 +449,10 @@ def _chain(plt, sc, title):
     return fig
 
 
-def _tree(plt, sc, title):
+def _tree(plt: Any, sc: Any, title: Any) -> Any:
     nodes = sc["nodes"]
     by_id = {str(n["id"]): n for n in nodes}
-    kids = {}
+    kids: dict[str, Any] = {}
     for n in nodes:
         if n.get("parent"):
             kids.setdefault(str(n["parent"]), []).append(str(n["id"]))
@@ -457,7 +460,7 @@ def _tree(plt, sc, title):
     root = next(str(n["id"]) for n in nodes if not n.get("parent"))
     pos, leaf = {}, [0]
 
-    def place(i):
+    def place(i: Any) -> Any:
         if i not in kids:
             pos[i] = float(leaf[0])
             leaf[0] += 1
@@ -471,7 +474,9 @@ def _tree(plt, sc, title):
     fig, ax = plt.subplots(
         figsize=(6.4, max(2.2, 0.62 * leaf[0] + (0.5 if title else 0.1))), dpi=200
     )
-    xs = lambda i: depth[i] * (100.0 / max(levels - 1, 1)) * (0.82 if levels > 1 else 0)
+    xs: Callable[[Any], float] = lambda i: (
+        depth[i] * (100.0 / max(levels - 1, 1)) * (0.82 if levels > 1 else 0)
+    )
     ax.set_xlim(-8, 108)
     ax.set_ylim(leaf[0] - 0.4 + (0.5 if title else 0), -0.8)
     ax.axis("off")
@@ -509,7 +514,7 @@ def _tree(plt, sc, title):
     return fig
 
 
-def _sets(plt, sc, title):
+def _sets(plt: Any, sc: Any, title: Any) -> Any:
     from matplotlib.patches import Circle, Rectangle
 
     names = sc["sets"]["names"]
@@ -517,7 +522,7 @@ def _sets(plt, sc, title):
     fig, ax = plt.subplots(figsize=(5.6, 4.2 if n == 3 else 3.2), dpi=200)
     if n == 2:
         centres, r = [(-0.6, 0.0), (0.6, 0.0)], 1.05
-        spots = {"A": (-1.25, 0), "B": (1.25, 0), "AB": (0, 0)}
+        spots: dict[str, tuple[float, float]] = {"A": (-1.25, 0), "B": (1.25, 0), "AB": (0, 0)}
         label_at = [(-1.55, 1.15), (1.55, 1.15)]
         box = (-2.4, -1.5, 4.8, 3.0)
     else:
@@ -566,7 +571,7 @@ def _sets(plt, sc, title):
     return fig
 
 
-def _numline(plt, sc, title):
+def _numline(plt: Any, sc: Any, title: Any) -> Any:
     ln = sc["line"]
     x0, x1 = float(ln["x_min"]), float(ln["x_max"])
     pad = (x1 - x0) * 0.08
@@ -612,7 +617,7 @@ def _numline(plt, sc, title):
     return fig
 
 
-def _vessels(plt, sc, title):
+def _vessels(plt: Any, sc: Any, title: Any) -> Any:
     """Flasks in a row: the contents as a label in the liquid, the amount under the flask, what is added on the arrow
     into a flask (from the flask before it, or from above for the first) and a leaving gas as an arrow up."""
     from matplotlib.patches import Rectangle
