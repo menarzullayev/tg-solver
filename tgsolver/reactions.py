@@ -14,6 +14,8 @@ a read-only tool of the local chigwell fork). Reactions never block or fail an a
 import json
 import logging
 import time
+from collections.abc import Callable, Iterable
+from typing import Any
 
 log = logging.getLogger("tgsolver")
 ACCEPTED = ("👀", "✍", "🤔", "👍")
@@ -21,7 +23,7 @@ DONE = ("👍", "👌", "💯", "🔥")
 REFRESH = 24 * 3600
 
 
-def pick(allowed, ladder):
+def pick(allowed: Any, ladder: Any) -> Any:
     """The first reaction of the ladder the chat allows; None when it allows none of them."""
     if not allowed:
         return None
@@ -33,7 +35,7 @@ def pick(allowed, ladder):
     return None
 
 
-def parse(result):
+def parse(result: Any) -> Any:
     """The tool's JSON, whether it comes back as text, as a dict, or wrapped in {"result": ...}."""
     if isinstance(result, dict) and isinstance(result.get("result"), str):
         result = result["result"]
@@ -46,16 +48,23 @@ def parse(result):
 
 
 class Reactions:
-    def __init__(self, call, enabled=True, clock=time.time, off=(), may_react=lambda chat: True):
+    def __init__(
+        self,
+        call: Callable[[str, dict[str, Any]], Any],
+        enabled: bool = True,
+        clock: Callable[[], float] = time.time,
+        off: Iterable[str] = (),
+        may_react: Callable[[str], bool] = lambda chat: True,
+    ) -> None:
         self.call, self.enabled, self.clock = call, enabled, clock
         self.may_react = may_react  # False: the group forbids members to react (DECISION-021)
         self.off = {
             str(c).lower() for c in off
         }  # members may not react there, though the chat lists a reaction (2026-11-26)
-        self.allowed = {}  # chat -> (read at, parsed setting or None)
-        self.placed = {}  # (chat, message id) -> emoji on it now
+        self.allowed: dict[str, tuple[float, Any]] = {}  # chat -> (read at, parsed setting or None)
+        self.placed: dict[tuple[str, Any], str] = {}  # (chat, message id) -> emoji on it now
 
-    def setting(self, chat):
+    def setting(self: Any, chat: Any) -> Any:
         seen = self.allowed.get(chat)
         if seen and self.clock() - seen[0] < REFRESH:
             return seen[1]
@@ -67,7 +76,7 @@ class Reactions:
         self.allowed[chat] = (self.clock(), info)
         return info
 
-    def _send(self, chat, msg_id, emoji):
+    def _send(self: Any, chat: Any, msg_id: Any, emoji: Any) -> Any:
         try:
             res = str(
                 self.call("send_reaction", {"chat_id": chat, "message_id": msg_id, "emoji": emoji})
@@ -80,7 +89,7 @@ class Reactions:
             log.warning("reactions: %s/%s %s: %s", chat, msg_id, emoji, res[:200])
         return ok
 
-    def accept(self, chat, msg_id):
+    def accept(self: Any, chat: Any, msg_id: Any) -> Any:
         """The request is being solved. Returns the emoji placed, or None."""
         if not self.enabled or str(chat).lower() in self.off or not self.may_react(chat):
             return None
@@ -90,7 +99,7 @@ class Reactions:
             return emoji
         return None
 
-    def finish(self, chat, msg_id, answered):
+    def finish(self: Any, chat: Any, msg_id: Any, answered: Any) -> Any:
         """The answer is posted (a "done" reaction) or the request ended without one (taken off)."""
         before = self.placed.pop((chat, msg_id), None)
         if before is None:

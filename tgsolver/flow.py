@@ -8,6 +8,7 @@ drawing always agrees with the arithmetic of the method, whatever the reply says
 """
 
 import math
+from typing import Any
 
 from . import labels as paper
 
@@ -42,11 +43,11 @@ class FlowError(ValueError):
     pass
 
 
-def is_flow(spec) -> bool:
+def is_flow(spec: Any) -> bool:
     return bool((spec.get("flow") or {}).get("sections"))
 
 
-def validate(flow: dict):
+def validate(flow: dict[str, Any]) -> Any:
     """Return (sections, durations, workers); raise FlowError when it cannot be drawn safely."""
     sections = [str(s) for s in flow.get("sections") or []]
     rows = flow.get("durations") or []
@@ -73,7 +74,7 @@ def validate(flow: dict):
     return sections, [[float(v) for v in r] for r in rows], [float(w) for w in workers]
 
 
-def schedule(durations):
+def schedule(durations: Any) -> Any:
     """Start day of every process with continuous crews, the shifts K, and the total T."""
     m, n = len(durations), len(durations[0])
     starts, shifts = [0.0], []
@@ -90,12 +91,12 @@ def schedule(durations):
     return starts, shifts, total
 
 
-def crew_days(durations, workers):
+def crew_days(durations: Any, workers: Any) -> Any:
     """[(from_day, to_day, workers)] steps: a crew is on site from its first start to its last finish."""
     starts, _, total = schedule(durations)
     ends = [s + sum(r[j] for r in durations) for j, s in enumerate(starts)]
     cuts = sorted(set(starts + ends + [0.0, total]))
-    steps = []
+    steps: list[Any] = []
     for a, b in zip(cuts, cuts[1:]):
         w = sum(workers[j] for j in range(len(starts)) if starts[j] <= a < ends[j])
         if steps and steps[-1][2] == w:
@@ -105,11 +106,11 @@ def crew_days(durations, workers):
     return steps
 
 
-def _fmt(v):
+def _fmt(v: Any) -> Any:
     return str(int(v)) if float(v).is_integer() else f"{v:g}"
 
 
-def render(spec, out_path) -> str:
+def render(spec: Any, out_path: Any) -> str:
     import matplotlib
 
     matplotlib.use("Agg")

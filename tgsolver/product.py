@@ -15,6 +15,7 @@ import os
 import sys
 import time
 from pathlib import Path
+from typing import Any, cast
 
 from . import arith, bio, chem, llm
 from .lint import lint_reply
@@ -46,7 +47,9 @@ def _cost() -> float:
         return 0.0
 
 
-def solve_task(images, text="", models=None, timeouts=None) -> dict:
+def solve_task(
+    images: Any, text: Any = "", models: Any = None, timeouts: Any = None
+) -> dict[str, Any]:
     """images: paths (jpg/png/webp). Returns a dict, never raises for model-side problems."""
     models = {"solve": "opus", "verify": "opus", **(models or {})}
     timeouts = {"solve": 900, "verify": 600, **(timeouts or {})}
@@ -55,7 +58,15 @@ def solve_task(images, text="", models=None, timeouts=None) -> dict:
     spent = 0.0
     stages = []
 
-    def ask(stage, model, system, user, schema, imgs=(), timeout=600):
+    def ask(
+        stage: Any,
+        model: Any,
+        system: Any,
+        user: Any,
+        schema: Any,
+        imgs: Any = (),
+        timeout: Any = 600,
+    ) -> Any:
         nonlocal spent
         llm.last_usage = None
         t0 = time.time()
@@ -73,7 +84,7 @@ def solve_task(images, text="", models=None, timeouts=None) -> dict:
                 }
             )
 
-    def result(status, message="", **kw):
+    def result(status: Any, message: Any = "", **kw: Any) -> dict[str, Any]:
         return {
             "status": status,
             "message": message,
@@ -88,7 +99,7 @@ def solve_task(images, text="", models=None, timeouts=None) -> dict:
     chat = (
         "<chat>\nNEW id=1 Student"
         + (f": {caption}" if caption else ":")
-        + (f" [image 1]" if n else "")
+        + (" [image 1]" if n else "")
         + "\n</chat>"
     )
     try:
@@ -195,7 +206,7 @@ def main() -> int:
     out = json.dumps(res, ensure_ascii=False, indent=2)
     if a.out:
         Path(a.out).write_text(out, encoding="utf-8")
-    sys.stdout.reconfigure(encoding="utf-8")
+    cast(Any, sys.stdout).reconfigure(encoding="utf-8")
     print(out)
     return 0 if res["status"] != "error" else 1
 

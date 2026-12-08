@@ -10,6 +10,7 @@ Never touched: code fences, headings, Markdown/HTML table rows, matrices, text w
 """
 
 import re
+from typing import Any, cast
 
 from .lint import INLINE, MATRIX, MAX_FORMULA_CHARS, visible_len
 
@@ -18,7 +19,7 @@ OPEN, CLOSE = "{([", "})]"
 _ESC_DOLLAR = "\x00"  # an escaped dollar is a character, not a formula (same rule as lint.lint)
 
 
-def _depth_walk(body: str):
+def _depth_walk(body: str) -> Any:
     r"""Yield (index, depth) for every character that can start a token at that depth (depth over {}, (), [] and \left...\right).
     A LaTeX command (`\frac`, `\,`, `\{`) is yielded once at its backslash and skipped as a whole: no cut and no depth change inside it."""
     depth = 0
@@ -53,7 +54,7 @@ def _depth_walk(body: str):
         i += 1
 
 
-def _cuts(body: str, level: int):
+def _cuts(body: str, level: int) -> Any:
     """Cut positions (index where a NEW piece starts) at depth 0 for the given priority level."""
     cuts = []
     for i, d in _depth_walk(body):
@@ -95,7 +96,7 @@ def _vl(p: str) -> int:
     return visible_len(_LEAD_SPACE.sub("", _TRAIL_SPACE.sub("", p.strip())))
 
 
-def _greedy(body: str, cuts):
+def _greedy(body: str, cuts: Any) -> Any:
     pieces, start, cur = [], 0, ""
     bounds = cuts + [len(body)]
     for b in bounds:
@@ -115,7 +116,7 @@ def _norm(t: str) -> str:
     return re.sub(r"\s+", "", re.sub(_SPACING, "", t))
 
 
-def split_formula(body: str):
+def split_formula(body: str) -> Any:
     """Return a list of pieces (each <= MAX_FORMULA_CHARS) whose concatenation equals `body`, or None if impossible."""
     body = body.strip()
     if (
@@ -169,7 +170,7 @@ def _skip_line(stripped: str) -> bool:
     return stripped.startswith(("#", "<", "|"))
 
 
-def lift_inline(text: str) -> tuple:
+def lift_inline(text: str) -> tuple[Any, ...]:
     """A too-wide INLINE formula `$...$` in prose is lifted out of the sentence into its own display block(s) (split).
     Text before/after stays as separate lines; only sentence punctuation right after the formula is dropped (a display block ends itself).
     The formula text itself is never altered. Headings, table/HTML rows, `$$` lines, matrices, formulas that cannot be
@@ -192,7 +193,7 @@ def lift_inline(text: str) -> tuple:
                 parts.append(before)
             parts.append("\n\n".join(f"$${x}$$" for x in pieces))
             pos = m.end()
-            pos += _PUNCT_AFTER.match(line[pos:]).end()
+            pos += cast("re.Match[str]", _PUNCT_AFTER.match(line[pos:])).end()
             lifted += 1
         if not parts:
             out.append(line)
@@ -210,7 +211,7 @@ _MULTI = re.compile(r"^[ \t]*\$\$[ \t]*\n(.+?)\n[ \t]*\$\$[ \t]*$", re.S | re.M)
 def join_multiline_blocks(text: str) -> str:
     """`$$` alone on a line ... `$$` alone on a line  ->  one-line `$$...$$` (the rule: a block opens and closes on one line)."""
 
-    def fix(m):
+    def fix(m: Any) -> Any:
         if "$$" in m.group(1):
             return m.group(0)
         inner = " ".join(x.strip() for x in m.group(1).strip().splitlines() if x.strip())
@@ -222,12 +223,12 @@ def join_multiline_blocks(text: str) -> str:
 _ALONE = re.compile(r"\s*\$\$(.+?)\$\$\s*")
 
 
-def _split_blocks(text: str, changes: list) -> str:
+def _split_blocks(text: str, changes: list[str]) -> str:
     out = []
     for line in text.split("\n"):
         m = _ALONE.fullmatch(line)
         pieces = split_formula(m.group(1)) if m and "$$" not in m.group(1) else None
-        if not pieces or len(pieces) < 2:
+        if m is None or not pieces or len(pieces) < 2:
             out.append(line)
             continue
         changes.append(f"split a {visible_len(m.group(1))}-char formula into {len(pieces)} blocks")
@@ -235,7 +236,7 @@ def _split_blocks(text: str, changes: list) -> str:
     return "\n".join(out)
 
 
-def _fix_run(run: str, changes: list) -> str:
+def _fix_run(run: str, changes: list[str]) -> str:
     if run.count("$$") % 2:
         return run
     fixed = join_multiline_blocks(run)
@@ -247,9 +248,12 @@ def _fix_run(run: str, changes: list) -> str:
     return _split_blocks(fixed, changes)
 
 
-def _segments(text: str):
+def _segments(text: str) -> Any:
     """[(protected, text)] runs: code fences, headings and table rows are protected and never edited."""
-    runs, cur, kind, in_code = [], [], None, False
+    runs: list[tuple[bool | None, str]] = []
+    cur: list[str] = []
+    kind: bool | None = None
+    in_code = False
     for line in text.split("\n"):
         s = line.strip()
         fence = s.startswith("```")
@@ -266,14 +270,14 @@ def _segments(text: str):
     return runs
 
 
-def autofix(text: str) -> tuple:
+def autofix(text: str) -> tuple[Any, ...]:
     """Return (fixed_text, changes). `changes` lists what was done; empty list = text unchanged."""
     if not text or "$" not in text:
         return text, []
     masked = text.replace("\\$", _ESC_DOLLAR)
     if masked.count("$$") % 2:  # unbalanced: pairing is unknowable, touch nothing
         return text, []
-    changes: list = []
+    changes: list[str] = []
     parts = [(run if prot else _fix_run(run, changes)) for prot, run in _segments(masked)]
     fixed = "\n".join(parts).replace(_ESC_DOLLAR, "\\$")
     if fixed == text:
@@ -281,7 +285,7 @@ def autofix(text: str) -> tuple:
     return fixed, changes
 
 
-def autofix_stats(before_problems, after_problems, changes) -> dict:
+def autofix_stats(before_problems: Any, after_problems: Any, changes: Any) -> dict[str, Any]:
     """Pure counters for the live statistics (no I/O): 0/1 flags that can be summed over replies."""
     before, after = list(before_problems or []), list(after_problems or [])
     return {

@@ -6,6 +6,7 @@ width. Both outputs are drawn here from that data, never from model-written code
 """
 
 import math
+from typing import Any
 
 MAX_ITEMS, MAX_ROADS, MAX_VERTICES = 40, 20, 60
 KINDS = {  # kind: (label in the legend, fill colour, DXF layer, ACI colour)
@@ -65,12 +66,12 @@ class PlanError(ValueError):
     pass
 
 
-def is_plan(spec) -> bool:
+def is_plan(spec: Any) -> bool:
     p = spec.get("plan") or {}
     return bool(p.get("roads") or p.get("items"))
 
 
-def _num(v, what, lo=-1e5, hi=1e5):
+def _num(v: Any, what: Any, lo: Any = -1e5, hi: Any = 1e5) -> Any:
     if (
         isinstance(v, bool)
         or not isinstance(v, (int, float))
@@ -81,7 +82,7 @@ def _num(v, what, lo=-1e5, hi=1e5):
     return float(v)
 
 
-def _pts(raw, what, least):
+def _pts(raw: Any, what: Any, least: Any) -> Any:
     if not least <= len(raw or []) <= MAX_VERTICES:
         raise PlanError(f"{what}: need {least}..{MAX_VERTICES} points")
     out = []
@@ -92,7 +93,7 @@ def _pts(raw, what, least):
     return out
 
 
-def validate(plan: dict) -> dict:
+def validate(plan: dict[str, Any]) -> dict[str, Any]:
     """Clean copy of the plan; raise PlanError when it cannot be drawn safely."""
     boundary = _pts(plan.get("boundary"), "boundary", 3) if plan.get("boundary") else []
     items, roads = [], []
@@ -130,10 +131,11 @@ def validate(plan: dict) -> dict:
     return {"boundary": boundary, "items": items, "roads": roads}
 
 
-def _extent(plan):
+def _extent(plan: Any) -> Any:
     xs, ys = [], []
     for x, y in plan["boundary"]:
-        xs.append(x), ys.append(y)
+        xs.append(x)
+        ys.append(y)
     for it in plan["items"]:
         if "r" in it:
             xs += [it["cx"] - it["r"], it["cx"] + it["r"]]
@@ -147,14 +149,14 @@ def _extent(plan):
     return min(xs), max(xs), min(ys), max(ys)
 
 
-def _centre(it):
+def _centre(it: Any) -> Any:
     if "r" in it:
         return it["cx"], it["cy"]
     xs, ys = zip(*it["points"])
     return sum(xs) / len(xs), sum(ys) / len(ys)
 
 
-def render(spec, out_path) -> str:
+def render(spec: Any, out_path: Any) -> str:
     import matplotlib
 
     matplotlib.use("Agg")
@@ -225,10 +227,10 @@ def render(spec, out_path) -> str:
     ax.plot([bx, bx + bar], [by, by], color="#222", lw=3, solid_capstyle="butt", clip_on=False)
     ax.text(bx + bar / 2, by + pad * 0.15, f"{bar:g} m", ha="center", va="bottom", fontsize=8)
     used_items = list(dict.fromkeys(it["kind"] for it in plan["items"]))
-    used_roads = {}
+    used_roads: dict[Any, set[Any]] = {}
     for rd in plan["roads"]:
         used_roads.setdefault(rd["kind"], set()).add(rd["width"])
-    handles = [Patch(fc=KINDS[k][1], ec="#333", label=KINDS[k][0]) for k in used_items]
+    handles: list[Any] = [Patch(fc=KINDS[k][1], ec="#333", label=KINDS[k][0]) for k in used_items]
     handles += [
         Line2D(
             [],
@@ -258,17 +260,17 @@ def render(spec, out_path) -> str:
     return "plan"
 
 
-def write_dxf(spec, out_path) -> str:
+def write_dxf(spec: Any, out_path: Any) -> str:
     """Layered DXF in metres: road centre lines and edges, items, labels."""
     import ezdxf
     from ezdxf.math import offset_vertices_2d
 
     plan = validate(spec["plan"])
-    doc = ezdxf.new("R2010", setup=True)
+    doc = ezdxf.new("R2010", setup=True)  # type: ignore[attr-defined]  # ezdxf exports new without a stub export
     doc.units = ezdxf.units.M
     msp = doc.modelspace()
 
-    def layer(name, colour, linetype="Continuous"):
+    def layer(name: Any, colour: Any, linetype: Any = "Continuous") -> Any:
         if name not in doc.layers:
             doc.layers.add(name, color=colour, linetype=linetype)
         return name
