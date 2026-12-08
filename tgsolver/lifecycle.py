@@ -41,7 +41,7 @@ def boot_time() -> Any:
         if os.name == "nt":
             import ctypes
 
-            k32 = ctypes.WinDLL("kernel32")
+            k32 = cast(Any, ctypes).WinDLL("kernel32")  # Windows only: mypy on Linux has no WinDLL
             k32.GetTickCount64.restype = ctypes.c_ulonglong
             return time.time() - k32.GetTickCount64() / 1000.0
         return time.time() - cast(Any, time).clock_gettime(cast(Any, time).CLOCK_BOOTTIME)
