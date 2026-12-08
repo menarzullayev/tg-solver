@@ -514,15 +514,29 @@ class Store:
         return rows[::-1]
 
     def answered_by_me(self, chat: Any, ids: Any) -> Any:
-        """True when the owner's account already replied with an answer. A reaction such as "😒" or "❓"
-        (no letter, no digit, no media) is not an answer (Milliy_Sertifikat_BMBA 1014638, 2026-11-09)."""
+        """True when the owner's account already replied with an answer."""
+        return bool(self.answered_ids(chat, ids))
+
+    def answered_ids(self, chat: Any, ids: Any) -> set[int]:
+        """Those of `ids` the owner's account replied to with an answer, at any time (also after them). A
+        reaction such as "😒" or "❓" (no letter, no digit, no media) is not an answer
+        (Milliy_Sertifikat_BMBA 1014638, 2026-11-09), nor is our question about the task. A reply the service
+        sent is one whatever its stored text: a rich message is stored without text (kimyodan_masalalar_guruh
+        2645781, 2026-12-08)."""
+        if not ids:
+            return set()
         q = ",".join("?" * len(ids))
         rows = self.db.execute(
-            f"SELECT text, media FROM messages WHERE chat=? AND status='me' AND reply_to IN ({q}) AND id NOT IN "
-            "(SELECT msg_id FROM sent WHERE chat=? AND kind='question')",
-            (chat, *ids, chat),
+            "SELECT reply_to, text, media, id IN (SELECT msg_id FROM sent WHERE chat=? AND kind='reply') AS ours "
+            f"FROM messages WHERE chat=? AND status='me' AND reply_to IN ({q}) "
+            "AND id NOT IN (SELECT msg_id FROM sent WHERE chat=? AND kind='question')",
+            (chat, chat, *ids, chat),
         ).fetchall()
-        return any(r["media"] or any(c.isalnum() for c in (r["text"] or "")) for r in rows)
+        return {
+            r["reply_to"]
+            for r in rows
+            if r["ours"] or r["media"] or any(c.isalnum() for c in (r["text"] or ""))
+        }
 
     def finish(
         self, chat: Any, sender_id: Any, ids: Any, outcome: Any, detail: Any = "", answer: Any = ""

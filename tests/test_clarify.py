@@ -201,6 +201,28 @@ class StillOpenTest(Base):
         )
         self.assertIn("ANSWERED", self.svc.chat_text(self.svc.store.rows(GROUP, [11, 12]), [], []))
 
+    def test_an_answer_posted_after_the_new_message_still_marks_the_photo_answered(self):
+        # kimyodan_masalalar_guruh 2645780: "Qaravorizla" came 8 s after the photo, our answer to the photo
+        # went out before it was looked at, and the photo was solved a second time
+        self.add(11, media="photo")
+        self.add(12, text="Qaravorizla")
+        self.svc.store.add(
+            GROUP,
+            {
+                "id": 13,
+                "sender": f"Me [id={ME}]",
+                "date": datetime.now(timezone.utc).isoformat(),
+                "text": "",  # a rich answer is stored without text
+                "reply_to": 11,
+            },
+            ME,
+        )
+        store = self.svc.store
+        store.record_sent(GROUP, [13], "reply", GROUP, 11, [11], "# Javob")
+        text = self.svc.chat_text(store.rows(GROUP, [11]), store.rows(GROUP, [12]), [])
+        self.assertIn("id=11", text.split("\n")[1])
+        self.assertIn("ANSWERED", text.split("\n")[1])
+
     def test_the_answer_to_our_question_is_not_blocked(self):
         self.add(11)
         self.svc.store.add(
