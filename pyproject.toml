@@ -124,12 +124,13 @@ select = ["E", "F", "W", "I", "N", "UP", "B", "A", "C4", "SIM", "S", "ASYNC", "R
 "tests/test_product.py" = ["S101"]  # permanent: test asserts
 "tests/test_stats.py" = ["S101"]  # permanent: test asserts
 "tests/wiring.py" = ["E501", "RUF012", "UP017"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tgsolver/arith.py" = ["E501", "RUF001", "SIM108"]  # shortcut: long docstring lines and Unicode minus/times in parsed text; reflow when next touched
+"tgsolver/chem.py" = ["E501", "N818", "RUF001"]  # shortcut: long docstring lines; Unicode minus/times in parsed text; N818 keeps the public Unparsed name used by other modules
+"tgsolver/langcheck.py" = ["E501", "RUF001"]  # data: Uzbek apostrophe variants and Cyrillic letters are the subject; prompt strings are long by design
 "tgsolver/bio.py" = ["RUF001"]  # data: Cyrillic DNK/RNK terms in the regex and Telegram text, not lookalikes
 "tgsolver/lint.py" = ["RUF001"]  # data: the Unicode minus sign is the intended text of the hint
-"tgsolver/arith.py" = ["B905", "E501", "RUF001", "SIM108"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
 "tgsolver/autofix.py" = ["E501", "RUF005"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
 "tgsolver/backlog.py" = ["B023", "E501", "E731", "S608", "T201"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
-"tgsolver/chem.py" = ["E501", "N818", "RUF001"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
 "tgsolver/control.py" = ["DTZ005", "DTZ006", "E501"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
 "tgsolver/disclosure.py" = ["E501", "RUF001"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
 "tgsolver/dmcopy.py" = ["E501", "RUF001", "RUF059", "S110"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
@@ -142,7 +143,6 @@ select = ["E", "F", "W", "I", "N", "UP", "B", "A", "C4", "SIM", "S", "ASYNC", "R
 "tgsolver/handwrite.py" = ["B905", "C408", "E501", "E731", "F841", "I001", "RUF001", "RUF003", "RUF005", "S311", "UP031"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
 "tgsolver/health.py" = ["B905", "DTZ007", "E501", "E731", "N806", "RUF007", "S112", "SIM105"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
 "tgsolver/housekeeping.py" = ["E501"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
-"tgsolver/langcheck.py" = ["C420", "E501", "RUF001", "RUF005", "UP045"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
 "tgsolver/lifecycle.py" = ["DTZ006", "E501", "E741", "SIM105", "SIM115"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
 "tgsolver/llm.py" = ["E501", "I001", "S603", "SIM105"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
 "tgsolver/llm_api.py" = ["C408", "DTZ011", "E501", "E731", "RUF005"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
@@ -176,20 +176,12 @@ files = ["tgsolver"]
 explicit_package_bases = true
 
 [[tool.mypy.overrides]]
-module = "tgsolver.arith"
-disable_error_code = ["no-untyped-call", "no-untyped-def"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
-
-[[tool.mypy.overrides]]
 module = "tgsolver.autofix"
 disable_error_code = ["arg-type", "no-untyped-def", "type-arg", "union-attr", "var-annotated"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
 
 [[tool.mypy.overrides]]
 module = "tgsolver.backlog"
 disable_error_code = ["assignment", "no-untyped-call", "no-untyped-def", "var-annotated"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
-
-[[tool.mypy.overrides]]
-module = "tgsolver.chem"
-disable_error_code = ["no-untyped-call", "no-untyped-def", "union-attr", "var-annotated"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
 
 [[tool.mypy.overrides]]
 module = "tgsolver.control"
@@ -238,10 +230,6 @@ disable_error_code = ["assignment", "no-untyped-call", "no-untyped-def", "type-a
 [[tool.mypy.overrides]]
 module = "tgsolver.housekeeping"
 disable_error_code = ["no-untyped-def", "type-arg"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
-
-[[tool.mypy.overrides]]
-module = "tgsolver.langcheck"
-disable_error_code = ["misc", "no-untyped-call", "no-untyped-def", "type-arg"]  # shortcut: pre-PR1 untyped code, typed in PR2 (L3 move)
 
 [[tool.mypy.overrides]]
 module = "tgsolver.lifecycle"

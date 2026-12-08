@@ -16,6 +16,7 @@ something comes from a false alarm found there:
 
 import math
 import re
+from typing import Any
 
 SKIP_BLOCK = re.compile(r"\\begin\{(?:[pbvV]?matrix|cases|array|aligned)\}")
 SEPARATORS = re.compile(
@@ -29,7 +30,7 @@ PERCENT = re.compile(r"\\%|%")
 DECIMAL = re.compile(r"\d+\.\d+")
 
 
-def _braced(s, i):
+def _braced(s: str, i: int) -> tuple[str | None, int]:
     """The {...} group starting at s[i] == '{': (content, index after it), or (None, i)."""
     if i >= len(s) or s[i] != "{":
         return None, i
@@ -42,7 +43,7 @@ def _braced(s, i):
     return None, i
 
 
-def _latex(s):
+def _latex(s: str) -> str:
     """\\frac, \\sqrt and ^{...} as Python; ValueError when a group does not close."""
     out, i = "", 0
     while i < len(s):
@@ -82,13 +83,13 @@ def _latex(s):
     return out
 
 
-def unit(side):
+def unit(side: str) -> str:
     """The unit written at the end of a side ("\\text{nm}"), normalised, or ""."""
     m = UNIT.search(side.strip())
     return re.sub(r"\s|\\", "", m.group(1)) if m else ""
 
 
-def expression(side, percent=True):
+def expression(side: str, percent: bool = True) -> str | None:
     """The side as a Python expression of numbers only, or None when it holds anything else."""
     s = side.strip()
     if not s or SKIP_BLOCK.search(s) or "*" in s:  # "a*b": an operation the task defines
@@ -130,9 +131,9 @@ def expression(side, percent=True):
     return s
 
 
-def evaluate(expr):
+def evaluate(expr: str) -> float | None:
     try:
-        v = eval(expr, {"__builtins__": {}}, {"sqrt": math.sqrt, "pi": math.pi})  # noqa: S307 - digits and operators only
+        v: Any = eval(expr, {"__builtins__": {}}, {"sqrt": math.sqrt, "pi": math.pi})  # noqa: S307 - digits and operators only
     except Exception:
         return None
     return (
@@ -142,17 +143,17 @@ def evaluate(expr):
     )
 
 
-def value(side, percent=True):
+def value(side: str, percent: bool = True) -> float | None:
     """The number a side stands for, or None."""
     expr = expression(side, percent)
     return None if expr is None else evaluate(expr)
 
 
-def _digits_ok(digits, base):
+def _digits_ok(digits: str, base: int) -> bool:
     return all(int(c, 16) < base for c in digits)
 
 
-def _spread(expr):
+def _spread(expr: str) -> float:
     """How far the result can move when every decimal written in it is only rounded (half a unit each)."""
     base = evaluate(expr)
     total = 0.0
@@ -166,7 +167,7 @@ def _spread(expr):
     return total
 
 
-def _shown(expr):
+def _shown(expr: str) -> int | None:
     """Decimal places of a side that is one written number, else None."""
     return (
         (len(expr.split(".")[1]) if "." in expr else 0)
@@ -175,7 +176,7 @@ def _shown(expr):
     )
 
 
-def _written(shown, side):
+def _written(shown: int | None, side: str) -> int | None:
     """Decimal places of a side that is one written number, with or without a percent sign."""
     if shown is not None:
         return shown
@@ -185,9 +186,9 @@ def _written(shown, side):
     return _shown(bare) if bare is not None else None
 
 
-def check(message):
+def check(message: str) -> list[str]:
     """Problems found: one text per equality whose number sides disagree; empty when all agree."""
-    problems = []
+    problems: list[str] = []
     for f in formulas(message):
         if SKIP_BLOCK.search(f):
             continue
@@ -212,11 +213,11 @@ def check(message):
                 ]
                 if None in verdicts or not all(verdicts):
                     continue
-                problems.append(verdicts[0])
+                problems.append(str(verdicts[0]))
     return problems
 
 
-def _unit_definition(side, other):
+def _unit_definition(side: str, other: str) -> bool:
     """True for "1 unit = number" with the other unit outside the formula: "$1\\ \\text{MeV}=1{,}6\\cdot10^{-13}$ J"
     is a conversion, not an equality of numbers (false alarm shown in fizika_masalayechim 108057, 2026-12-08)."""
     return bool(unit(side)) and not unit(other) and value(side) == 1.0
@@ -225,7 +226,7 @@ def _unit_definition(side, other):
 DEGREE = {"°", "circ"}  # unit() drops the backslash of \circ
 
 
-def _degrees_hold(left, right):
+def _degrees_hold(left: str, right: str) -> bool:
     """True when only one side is in degrees and the pair agrees once those degrees are read as radians:
     "\\frac{\\pi}{9} = 20°" was reported as 0.349 ≠ 20 on a right answer (Milliy_Sertifikat_BMBA 1015531,
     2026-11-11). Degrees on both sides ("180°-60°-50°=70°") need no conversion and are compared as before."""
@@ -234,7 +235,7 @@ def _degrees_hold(left, right):
         return False
     conv = [
         UNIT.sub("", s.strip()).rstrip("^ ") + "\\cdot\\frac{\\pi}{180}" if d else s
-        for s, d in zip((left, right), deg)
+        for s, d in zip((left, right), deg, strict=True)
     ]
     a, b = value(conv[0]), value(conv[1])
     if a is None or b is None:
@@ -246,7 +247,9 @@ def _degrees_hold(left, right):
     return abs(a - b) <= tol * 1.0001
 
 
-def _compare(left, right, keep, pct, alone=True):
+def _compare(
+    left: str, right: str, keep: bool, pct: list[bool], alone: bool = True
+) -> bool | str | None:
     """None when the pair cannot be read, False when it holds, else the problem text."""
     ea, eb = expression(left, keep), expression(right, keep)
     if ea is None or eb is None:
@@ -271,7 +274,7 @@ def _compare(left, right, keep, pct, alone=True):
     return f"{left.strip()[:40]} = {right.strip()[:40]}: {a:g} ≠ {b:g}"
 
 
-def formulas(message):
+def formulas(message: str) -> list[str]:
     """$$display$$ and $inline$ formulas of a reply."""
     blocks = re.findall(r"\$\$(.+?)\$\$", message, re.S)
     inline = re.findall(
