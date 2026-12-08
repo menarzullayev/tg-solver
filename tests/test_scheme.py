@@ -92,6 +92,43 @@ class RenderTest(unittest.TestCase):
                     (img.sum(2) < 600).sum(), 800, name
                 )  # something was drawn on the white
 
+    def test_long_tree_labels_do_not_overlap(self):
+        # oliy_matematika_tv 2746584: matrix labels of up to four lines sat on each other
+        def n(i, parent, label, edge=""):
+            return dict(id=i, parent=parent, label=label, edge=edge, role="plain")
+
+        sc = spec(
+            kind="tree",
+            nodes=[
+                n("r", "", "4A − 5Bᵀ = (−7 −9 −10; 22 11 −23; −12 −6 40)"),
+                n("a", "r", "4A = (8 −4 0; 12 16 −8; −12 4 20)", "birinchi"),
+                n("b", "r", "5Bᵀ = (15 5 10; −10 5 15; 0 10 −20)", "ikkinchi"),
+                n("c", "a", "A = (2 −1 0; 3 4 −2; −3 1 5)"),
+                n("d", "b", "Bᵀ = (3 1 2; −2 1 3; 0 2 −4)"),
+                n("e", "d", "B = (3 −2 0; 1 1 2; 2 3 −4)", "transponir"),
+            ],
+        )["scheme"]
+        import matplotlib.pyplot as plt
+
+        from tgsolver import handwrite
+
+        for hand in (False, True):
+            if hand:
+                handwrite._setup()
+            fig = scheme._tree(plt, sc, "1-misol: 4A − 5Bᵀ qanday tuziladi")
+            fig.canvas.draw()
+            r = fig.canvas.get_renderer()
+            boxes = [
+                t.get_bbox_patch().get_window_extent(r)
+                for t in fig.axes[0].texts
+                if t.get_bbox_patch()
+            ]
+            plt.close(fig)
+            self.assertEqual(len(boxes), 6)
+            for i, a in enumerate(boxes):
+                for b in boxes[i + 1 :]:
+                    self.assertFalse(a.overlaps(b), f"hand={hand}: two node boxes overlap")
+
     def test_hand_version_is_transparent(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "h.png"
