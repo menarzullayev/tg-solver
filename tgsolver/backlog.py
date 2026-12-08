@@ -10,7 +10,7 @@ import json
 import logging
 import time
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 from . import llm
 
@@ -176,13 +176,13 @@ def main() -> Any:
     ap.add_argument("--days", type=float, default=7)
     ap.add_argument("--report", action="store_true")
     args = ap.parse_args()
-    svc = cast(Any, Service)(json.loads((ROOT / "config.json").read_text(encoding="utf-8")))
+    svc = Service(json.loads((ROOT / "config.json").read_text(encoding="utf-8")))
     if args.report:
         return report(svc)
     skip = lambda r: (
         bool(BOT_SENDER.search(r["sender"] or ""))
         or (r["sender_id"] or 0) < 0
-        or cast(Any, is_small_talk)(r["text"], r["media"])
+        or is_small_talk(r["text"], r["media"])
     )
     found = candidates(svc.store, list(svc.rt.chats), time.time() - args.days * 86400, skip)
     state = svc.backlog.load()
