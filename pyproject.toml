@@ -116,7 +116,6 @@ select = ["E", "F", "W", "I", "N", "UP", "B", "A", "C4", "SIM", "S", "ASYNC", "R
 "tests/test_signature.py" = ["E501", "PT009"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
 "tests/test_solve_link.py" = ["E501", "I001", "PT009"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
 "tests/test_spend_replace.py" = ["E501", "PT009"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
-"tests/test_store_old_schema.py" = ["E501", "S101"]  # verbatim pre-SQLAlchemy DDL; tests assert
 "tests/test_survival.py" = ["E501", "PT009"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
 "tests/test_test_screenshots.py" = ["PT009"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
 "tests/test_token_saving.py" = ["DTZ005", "E731", "PT009", "PT027", "RUF001", "UP017"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
