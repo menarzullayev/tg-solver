@@ -4,10 +4,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tgsolver.modules.drawing.infrastructure import handwrite as hw
+from wiring import Base
+
 from tgsolver.modules.checks.domain.autofix import autofix
 from tgsolver.modules.checks.domain.lint import lint_reply
-from wiring import Base
+from tgsolver.modules.drawing.infrastructure import handwrite as hw
 
 WIDE = r"x_1 = 3 + 4 + 5 + 6 + 7 + 8 + 9 + 10 + 11 + 12 = 75 \approx 74.9 \Rightarrow x = 7.5 \Rightarrow y = 15"
 FIXABLE = "# Misol\n\n**Shart.** Hisoblang.\n\n## Yechim\n\n$$" + WIDE + "$$\n\n## Javob\n\n$y=15$"
