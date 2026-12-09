@@ -134,7 +134,7 @@ These settings live in `~/.tg-solver/runtime.json`; `config.json` only seeds the
 ## Handwritten pages
 
 With `"handwrite": true` every answer is also drawn as pages of a squared school notebook
-(`tgsolver/handwrite.py`), and the pages open the rich message itself, before the text
+(`tgsolver/modules/drawing/domain/handwrite.py`), and the pages open the rich message itself, before the text
 (decision of 2026-11-04). A rich message holds at most 10 pictures, drawings included; pages
 that do not fit follow as an album replying to the answer, and if the message with pages
 fails, the answer is sent again without them. The font is Patrick Hand
@@ -169,7 +169,7 @@ marks, shaded faces
 parametric and polar curves in `t`,
 marked points, asymptote lines, shaded areas (under a curve or between two curves); with no
 formula but an x-range it draws bare axes for vectors and points given by coordinates. Formulas are parsed with `ast` against a
-whitelist in `tgsolver/graph.py`; nothing the model writes is ever evaluated as code. `tgsolver/figure.py`
+whitelist in `tgsolver/modules/drawing/domain/graph.py`; nothing the model writes is ever evaluated as code. `tgsolver/modules/drawing/domain/figure.py`
 validates it and draws a PNG that is embedded in the reply (one drawing per problem, up to four,
 each where the solver puts its `{{figure N}}` line; limit points and holes are open circles): drawing and solution are one rich
 message (the solver marks the place with a `{{figure}}` line). This uses `send_rich_message`,

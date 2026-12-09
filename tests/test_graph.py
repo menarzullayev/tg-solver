@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
-from tgsolver import figure, graph
+from tgsolver.modules.drawing.domain import figure, graph
 
 
 def graph_spec(**over):

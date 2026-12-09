@@ -305,7 +305,7 @@ def render(spec: dict[str, Any], out_path: Any) -> str:
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    from . import labels
+    from tgsolver import labels
 
     sc = spec["scheme"]
     validate(sc)

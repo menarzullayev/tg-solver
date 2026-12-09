@@ -11,7 +11,7 @@ from typing import Any, cast
 
 import numpy as np
 
-from . import labels as paper
+from tgsolver import labels as paper
 
 MAX_EXPR_LEN = 120
 MAX_FUNCTIONS, MAX_MARKS, MAX_LINES, MAX_FILLS, MAX_CURVES = 6, 20, 8, 4, 6

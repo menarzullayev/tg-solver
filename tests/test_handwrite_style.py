@@ -7,8 +7,8 @@ from pathlib import Path
 
 from PIL import Image
 
-from tgsolver import handwrite as hw
 from tgsolver import recent
+from tgsolver.modules.drawing.domain import handwrite as hw
 
 SHORT = (
     "# 1-masala\n\n**Shart.** Soddalashtiring: 2+3.\n\n**1. Hisob.** ++Qo'shish qoidasi++ bo'yicha:\n\n$$2+3=5$$\n\n"

@@ -4,7 +4,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tgsolver import figure, flow
+from tgsolver import flow
+from tgsolver.modules.drawing.domain import figure
 
 RHYTHMS = {
     "I": [5, 3, 1, 4, 4, 3, 4],

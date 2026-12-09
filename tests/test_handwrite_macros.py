@@ -7,7 +7,7 @@ import re
 import pytest
 from matplotlib.mathtext import MathTextParser
 
-from tgsolver import handwrite
+from tgsolver.modules.drawing.domain import handwrite
 
 PARSER = MathTextParser("path")
 

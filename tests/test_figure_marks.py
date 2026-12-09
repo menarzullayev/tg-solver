@@ -14,7 +14,7 @@ import matplotlib
 matplotlib.use("Agg")
 from matplotlib.axes import Axes
 
-from tgsolver import figure, graph
+from tgsolver.modules.drawing.domain import figure, graph
 from tests.test_labels import pt, seg, spec
 
 
@@ -109,7 +109,7 @@ class BallTest(unittest.TestCase):
         self.assertAlmostEqual(radii.mean(), 3.0, places=6)
 
     def test_the_prompt_asks_for_balls(self):
-        text = (Path(figure.__file__).resolve().parent.parent / "prompts" / "figure.md").read_text(
+        text = (Path(__file__).resolve().parent.parent / "prompts" / "figure.md").read_text(
             encoding="utf-8"
         )
         self.assertIn("`sphere` true draws a ball", text)
@@ -120,7 +120,7 @@ class SituationFirstTest(unittest.TestCase):
     """Owner, 2026-12-08: the first drawing shows the situation; a chain of steps only comes on top of it."""
 
     def test_the_prompt_asks_for_the_situation_first(self):
-        text = (Path(figure.__file__).resolve().parent.parent / "prompts" / "figure.md").read_text(
+        text = (Path(__file__).resolve().parent.parent / "prompts" / "figure.md").read_text(
             encoding="utf-8"
         )
         self.assertIn("The FIRST drawing of every problem shows the situation itself", text)

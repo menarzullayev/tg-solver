@@ -2,7 +2,7 @@
 
 from typing import Any, cast
 
-from tgsolver import figure
+from tgsolver.modules.drawing.domain import figure
 
 TRIAGE_SCHEMA = {
     "type": "object",

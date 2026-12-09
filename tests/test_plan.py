@@ -4,7 +4,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tgsolver import figure, plan
+from tgsolver import plan
+from tgsolver.modules.drawing.domain import figure
 from tgsolver.service import Service
 
 PLAN = {

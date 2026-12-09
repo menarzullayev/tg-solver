@@ -13,7 +13,8 @@ from pathlib import Path
 import pytest
 from hypothesis import HealthCheck, settings
 
-from tgsolver import grouprules, handwrite, service
+from tgsolver import grouprules, service
+from tgsolver.modules.drawing.domain import handwrite
 
 # 0008.83: property tests run the same way on every machine (deterministic, bounded)
 settings.register_profile(

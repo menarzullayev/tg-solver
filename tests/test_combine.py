@@ -7,7 +7,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from tgsolver import handwrite as hw
+from tgsolver.modules.drawing.domain import handwrite as hw
 
 
 def pages(n, d):

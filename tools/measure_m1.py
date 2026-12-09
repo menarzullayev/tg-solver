@@ -46,8 +46,8 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tgsolver import figure  # noqa: E402  (pure drawing code, no Telegram)
 from tgsolver.llm import media_type  # noqa: E402
+from tgsolver.modules.drawing.domain import figure  # noqa: E402  (pure drawing code, no Telegram)
 from tgsolver.plaintext import plain  # noqa: E402
 from tgsolver.store import Store  # noqa: E402
 

@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tgsolver import handwrite as hw
+from tgsolver.modules.drawing.domain import handwrite as hw
 
 ROOT = Path(__file__).resolve().parent.parent
 

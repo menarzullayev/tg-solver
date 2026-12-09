@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tgsolver import handwrite as hw
+from tgsolver.modules.drawing.domain import handwrite as hw
 from tgsolver.autofix import autofix
 from tgsolver.modules.checks.domain.lint import lint_reply
 from wiring import Base

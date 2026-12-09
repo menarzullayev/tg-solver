@@ -13,7 +13,7 @@ from typing import Any
 
 import numpy as np
 
-from .graph import label_anchor
+from tgsolver.modules.drawing.domain.graph import label_anchor
 
 PAPER = "white"  # "none": a transparent picture, for the hand-drawn figures of the notebook pages
 

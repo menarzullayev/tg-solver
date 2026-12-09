@@ -11,7 +11,8 @@ from typing import Any
 
 import numpy as np
 
-from . import flow, graph, labels, plan, scheme
+from tgsolver import flow, labels, plan
+from tgsolver.modules.drawing.domain import graph, scheme
 
 MAX_POINTS, MAX_SEGMENTS, MAX_CIRCLES, MAX_FACES, MAX_SURFACES = 40, 80, 10, 12, 6
 MAX_ANGLES = 12
@@ -522,7 +523,7 @@ def render_hand(spec: dict[str, Any], out_path: Any, image_size: Any = None) -> 
     it is an AutoCAD-style drawing, and a wobbly road is a wrong road."""
     import matplotlib.pyplot as plt
 
-    from . import handwrite
+    from tgsolver.modules.drawing.domain import handwrite
 
     if plan.is_plan(spec):
         return render(spec, out_path, image_size)

@@ -26,9 +26,7 @@ from . import (
     control,
     dmcopy,
     dms,
-    figure,
     grouprules,
-    handwrite,
     health,
     housekeeping,
     i18n,
@@ -56,6 +54,7 @@ from .modules.commands.application.owner import (
 from .modules.commands.application.owner import (
     command_note as command_note,
 )
+from .modules.drawing.domain import figure, handwrite
 from .modules.scheduler.application.jobs import PreDoneError as PreDoneError
 from .modules.scheduler.application.jobs import SchedulerMixin
 from .modules.solve.application.answers import (
