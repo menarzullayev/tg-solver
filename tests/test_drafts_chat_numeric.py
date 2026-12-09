@@ -4,7 +4,7 @@ database and the commands read from it carry chat ids as text. `chat == self.me`
 
 from unittest import mock
 
-from tgsolver import stats
+from tgsolver.modules.storage.infrastructure import stats
 from wiring import Base, GROUP, ME
 
 DRAFTS = -1004296540422

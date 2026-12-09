@@ -8,7 +8,7 @@ from pathlib import Path
 
 from rawsql import raw
 
-from tgsolver import mirror
+from tgsolver.modules.storage.infrastructure import mirror
 
 USER, ME = 8333682330, 1396503733
 HER = f"Sevinch (@maxkamova_sevinch) [id={USER}]"

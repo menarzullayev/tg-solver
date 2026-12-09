@@ -7,10 +7,11 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
-from tgsolver import control, dmcopy, dms, llm, survival
+from tgsolver import control, dmcopy, dms, llm
 from tgsolver.mcp_client import McpError
 from tgsolver.modules.solve.domain.smalltalk import is_small_talk
-from tgsolver.modules.storage.application import retry
+from tgsolver.modules.storage.domain import retry_policy as policy
+from tgsolver.modules.storage.domain import survival_policy
 from tgsolver.modules.telegram.application.ports import OutboxPort
 from tgsolver.modules.telegram.domain.messages import BOT_SENDER, message_ts, sender_of
 
@@ -135,9 +136,9 @@ class SchedulerMixin(OutboxPort):
     # ---------- retry queue (R1) ----------
     @contextlib.contextmanager
     def retry_db(self) -> Any:
-        """The persistent retry queue (data_dir/retry.db), opened for one operation: no handle
+        """The persistent retry queue (data_dir/policy.db), opened for one operation: no handle
         stays open."""
-        db = retry.open_db(self.data / "retry.db")
+        db = self.retry.open_db(self.data / "policy.db")
         try:
             yield db
         finally:
@@ -147,17 +148,17 @@ class SchedulerMixin(OutboxPort):
         """'pending' | 'done' | 'dropped' | 'stale' | None for the batch whose last message is
         `last_id`."""
         with self.retry_db() as db:
-            return retry.status_of(db, (chat, last_id))
+            return self.retry.status_of(db, (chat, last_id))
 
     def retry_attempts(self, chat: Any, last_id: Any) -> Any:
         with self.retry_db() as db:
-            return retry.attempts_of(db, chat, last_id)
+            return self.retry.attempts_of(db, chat, last_id)
 
     def stale_summary(self, now: Any = None) -> Any:
         """At most one counts-only message an hour about requests that went stale after a 2 h
         infra outage."""
         with self.retry_db() as db:
-            text = retry.summary_for_stale(db, now or time.time())
+            text = self.retry.summary_for_stale(db, now or time.time())
         if text:
             self.send(self.me, text)
         return text
@@ -195,7 +196,7 @@ class SchedulerMixin(OutboxPort):
                 self.report_failure(key, error)
             return
         with self.retry_db() as db:
-            dec = retry.record_failure(db, key, error, time.time())
+            dec = self.retry.record_failure(db, key, error, time.time())
         self.count("job_failed_" + dec.error_class)
         log.log(
             logging.WARNING if expected else logging.ERROR,
@@ -228,7 +229,7 @@ class SchedulerMixin(OutboxPort):
             if self.cfg.get("retry_queue", True):
                 with self.retry_db() as db:
                     for r in batch:
-                        retry.mark_done(db, (r["chat"], r["id"]))
+                        self.retry.mark_done(db, (r["chat"], r["id"]))
 
     def due_jobs(self, jobs: Any) -> Any:
         """Jobs whose retry time has come (or that never failed). Pending ones wait; ones the
@@ -238,17 +239,17 @@ class SchedulerMixin(OutboxPort):
             return jobs
         ready = []
         with self.retry_db() as db:
-            due = {tuple(k[:2]) for k in retry.due(db, time.time())}
+            due = {tuple(k[:2]) for k in self.retry.due(db, time.time())}
             states = {
-                (b[0]["chat"], b[-1]["id"]): retry.status_of(db, (b[0]["chat"], b[-1]["id"]))
+                (b[0]["chat"], b[-1]["id"]): self.retry.status_of(db, (b[0]["chat"], b[-1]["id"]))
                 for b, _ in jobs
             }
         for batch, run in jobs:
             key = (batch[0]["chat"], batch[-1]["id"])
             state = states[key]
-            if state == retry.PENDING and key not in due:
+            if state == policy.PENDING and key not in due:
                 continue
-            if state == retry.STALE:
+            if state == policy.STALE:
                 self.finish_batch(batch, "stale", "retry window over before it could run")
                 continue
             ready.append((batch, run))
@@ -428,14 +429,14 @@ class SchedulerMixin(OutboxPort):
         later? A removed one is reported in Saved Messages; a second removal in a row turns
         that chat to drafts only."""
         chats = [c for c in self.cfg.get("survival_check", []) if c in self.rt.chats]
-        for chat, msg_id in survival.due(self.store, chats, now):
+        for chat, msg_id in self.survival_port.due(self.store, chats, now):
             try:
                 res = self.tg.call("get_messages", {"chat_id": chat, "message_ids": [msg_id]})
             except Exception as e:  # unknown is not "removed": look again at the next poll
                 log.warning("%s/%s: survival not checked: %s", chat, msg_id, e)
                 continue
-            alive = not survival.gone(res, msg_id)
-            twice = survival.record(self.store, chat, msg_id, alive, now)
+            alive = not survival_policy.gone(res, msg_id)
+            twice = self.survival_port.record(self.store, chat, msg_id, alive, now)
             log.info(
                 "%s/%s: answer %s after 10 min", chat, msg_id, "still there" if alive else "REMOVED"
             )

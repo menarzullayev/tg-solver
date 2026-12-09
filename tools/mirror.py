@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from tgsolver import mirror  # noqa: E402
+from tgsolver.modules.storage.infrastructure import mirror  # noqa: E402
 
 CONFIG = Path(__file__).resolve().parent.parent / "config.json"
 

@@ -33,15 +33,19 @@ from tgsolver import (
     langcheck,
     lifecycle,
     llm,
-    mirror,
     ops,
     reactions,
     watch,
 )
 from tgsolver.modules.drawing.domain.plaintext import plain
 from tgsolver.modules.drawing.infrastructure import figure, handwrite
-from tgsolver.modules.storage.application import retry
+from tgsolver.modules.storage.domain import retry_policy as policy
+from tgsolver.modules.storage.infrastructure import mirror
+from tgsolver.modules.storage.infrastructure.mirror import SqlMirror
+from tgsolver.modules.storage.infrastructure.retry import SqlRetryQueue
+from tgsolver.modules.storage.infrastructure.stats import SqlStats
 from tgsolver.modules.storage.infrastructure.store import Store, sender_of
+from tgsolver.modules.storage.infrastructure.survival import SqlSurvival
 
 from .disclosure import with_note, with_warnings
 from .grouprules import GroupRules
@@ -114,6 +118,10 @@ class Service(CommandsMixin, OutboxMixin, SchedulerMixin):
         self.data = Path(cfg["data_dir"]).expanduser()
         (self.data / "media").mkdir(parents=True, exist_ok=True)
         self.store = Store(self.data / "state.db")
+        self.retry = SqlRetryQueue()
+        self.stats_port = SqlStats()
+        self.mirror_port = SqlMirror()
+        self.survival_port = SqlSurvival()
         self.tg = McpClient(cfg["mcp_server"])
         self.attempts: dict[
             Any, Any
@@ -136,7 +144,7 @@ class Service(CommandsMixin, OutboxMixin, SchedulerMixin):
         self.counters: collections.Counter[Any] = collections.Counter()
         self.counter_lock = threading.Lock()
         self.lang = langcheck.Counters()
-        retry.CONTENT_MAX_ATTEMPTS = int(cfg.get("max_attempts", retry.CONTENT_MAX_ATTEMPTS))
+        policy.CONTENT_MAX_ATTEMPTS = int(cfg.get("max_attempts", policy.CONTENT_MAX_ATTEMPTS))
         self.monitor: Any = None  # health.Monitor, created by main()
         self.reactions = reactions.Reactions(
             self.locked_call,
@@ -574,9 +582,9 @@ class Service(CommandsMixin, OutboxMixin, SchedulerMixin):
 
         if not to_saved and not forced:
             # R1: a request that is waiting in the retry queue (infra errors) may be older than max_age_minutes:
-            # its own window is 2 h from the first failure (retry.STALE_AFTER), so the age gate must not end it earlier
+            # its own window is 2 h from the first failure (policy.STALE_AFTER), so the age gate must not end it earlier
             retrying = (
-                cfg.get("retry_queue", True) and self.retry_status(chat, ids[-1]) == retry.PENDING
+                cfg.get("retry_queue", True) and self.retry_status(chat, ids[-1]) == policy.PENDING
             )
             if (
                 not retrying

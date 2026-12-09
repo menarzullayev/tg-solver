@@ -6,7 +6,8 @@ from pathlib import Path
 
 from rawsql import raw
 
-from tgsolver import survival
+from tgsolver.modules.storage.domain import survival_policy
+from tgsolver.modules.storage.infrastructure import survival
 from tgsolver.modules.storage.infrastructure.store import Store
 
 T0 = 1_000_000.0
@@ -36,10 +37,10 @@ class SurvivalTest(unittest.TestCase):
         self.assertEqual(survival.due(self.store, ["KIMYO_S_A"], T0 + 600), [])  # checked once only
 
     def test_a_removed_message_is_seen(self):
-        self.assertTrue(survival.gone({"ok": True, "data": [{"id": 5, "empty": True}]}, 5))
-        self.assertTrue(survival.gone({"ok": True, "data": []}, 5))
+        self.assertTrue(survival_policy.gone({"ok": True, "data": [{"id": 5, "empty": True}]}, 5))
+        self.assertTrue(survival_policy.gone({"ok": True, "data": []}, 5))
         self.assertFalse(
-            survival.gone({"ok": True, "data": [{"id": 5, "text": "x"}]}, 5)
+            survival_policy.gone({"ok": True, "data": [{"id": 5, "text": "x"}]}, 5)
         )  # NEGATIVE: still there
 
     def test_the_second_removal_in_a_row_is_flagged(self):

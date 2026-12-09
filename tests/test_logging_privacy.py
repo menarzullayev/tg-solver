@@ -4,7 +4,7 @@ from pathlib import Path
 
 from test_mirror import FakeTg, msg
 
-from tgsolver import mirror
+from tgsolver.modules.storage.infrastructure import mirror
 
 NAME = "Ali Valiyev"
 USERNAME = "@SecretAli_42"

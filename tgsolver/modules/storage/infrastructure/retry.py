@@ -26,8 +26,6 @@ A key is (chat, last_msg_id) or (chat, last_msg_id, kind); kind defaults to "bat
 Times are epoch seconds (float) passed in by the caller, so tests need no clock.
 """
 
-import re
-from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy import (
@@ -49,68 +47,7 @@ from sqlalchemy import (
 )
 
 from tgsolver.db import Database
-
-INFRA, CONTENT, PERMANENT, BUDGET, TIMEOUT = "infra", "content", "permanent", "budget", "timeout"
-
-# (class, regex). Checked in this order: budget, timeout, permanent, infra, content; anything unknown is content,
-# so an unclassified failure keeps the old bounded behaviour and can never retry forever.
-PATTERNS = [
-    (BUDGET, r"budget exceeded|error_max_budget|maximum budget|budget_exhausted"),
-    (TIMEOUT, r"\b(opus|sonnet|haiku|claude)\b[^\n:]*: timeout after \d+(\.\d+)?\s*s"),
-    (
-        PERMANENT,
-        r"chat not found|peer id invalid|CHANNEL_PRIVATE|USER_BANNED_IN_CHANNEL"
-        r"|(kicked|banned|removed) from (the )?(group|chat|channel)|chat (was )?(deleted|removed)"
-        r"|message (was )?deleted|message to (reply|be replied)[a-z ]* not found"
-        r"|MESSAGE_ID_INVALID|message not found"
-        r"|api key rejected|credit balance is too low",
-    ),
-    (
-        INFRA,
-        r"not readable by this service|server closed the connection|timed out|GEN-TIMEOUT"
-        r"|rate limit|flood[ _]?wait|WinError|connection (was )?(reset|refused|aborted)"
-        r"|shared server restarted|temporarily unavailable"
-        r"|service unavailable|overloaded|ConnectionError|BrokenPipe",
-    ),
-    (
-        CONTENT,
-        r"draft_cannot_solve|cannot[_ ]solve|no solution|did not return a solution"
-        r"|schema|structured_output|invalid json|not valid json|empty (answer|result|message)",
-    ),
-]
-_COMPILED = [(c, re.compile(p, re.I)) for c, p in PATTERNS]
-
-INFRA_DELAYS = (60, 180, 600, 1800)  # after failure 1, 2, 3, 4; later failures: INFRA_TAIL
-INFRA_TAIL = 1800
-STALE_AFTER = 7200  # seconds since first_failed
-CONTENT_MAX_ATTEMPTS = 3
-LLM_TIMEOUT_MAX_ATTEMPTS = 2  # first run + ONE retry (owner's decision 2026-11-17)
-LLM_TIMEOUT_DELAY = 180  # seconds before that retry
-SUMMARY_INTERVAL = 3600  # at most one stale summary per hour
-
-PENDING, DONE, DROPPED, STALE = "pending", "done", "dropped", "stale"
-
-
-def classify_error(exc_or_text: Any) -> Any:
-    """'infra' | 'content' | 'permanent' | 'budget' | 'timeout' for an exception or a log/error text."""
-    if isinstance(exc_or_text, BaseException):
-        text = f"{type(exc_or_text).__name__}: {exc_or_text}"
-        if isinstance(exc_or_text, (TimeoutError, ConnectionError)):
-            text += " timed out"  # builtin transport errors are infrastructure
-    else:
-        text = str(exc_or_text or "")
-    for cls, rx in _COMPILED:
-        if rx.search(text):
-            return cls
-    return CONTENT
-
-
-@dataclass(frozen=True)
-class Decision:
-    action: str  # 'retry_at' | 'drop' | 'stale'
-    when: float | None = None  # epoch seconds of the next attempt (retry_at only)
-    error_class: str = CONTENT
-
+from tgsolver.modules.storage.domain import retry_policy as policy
 
 metadata = MetaData()
 retry_queue = Table(
@@ -143,24 +80,14 @@ def open_db(path: Any) -> Any:
     return Database(path, metadata, wal=True)
 
 
-def _key(key: Any) -> Any:
-    chat, last = key[0], key[1]
-    return chat, int(last), (key[2] if len(key) > 2 else "batch")
-
-
-def infra_delay(attempts: Any) -> Any:
-    """Seconds to wait after the Nth consecutive infra failure (N >= 1)."""
-    return INFRA_DELAYS[attempts - 1] if attempts <= len(INFRA_DELAYS) else INFRA_TAIL
-
-
 def record_failure(db: Any, key: Any, error: Any, now: Any) -> Any:
-    chat, last, kind = _key(key)
-    cls = classify_error(error)
+    chat, last, kind = policy.key_of(key)
+    cls = policy.classify_error(error)
     pk = (retry_queue.c.chat == chat, retry_queue.c.last_msg_id == last, retry_queue.c.kind == kind)
     with db.transaction() as c:
         found = c.rows(select(retry_queue).where(*pk))
         row = found[0] if found else None
-        if row is None or row["status"] != PENDING:  # a new failure story for this key
+        if row is None or row["status"] != policy.PENDING:  # a new failure story for this key
             first, attempts = now, 0
         else:
             first, attempts = row["first_failed"], row["attempts"]
@@ -168,26 +95,26 @@ def record_failure(db: Any, key: Any, error: Any, now: Any) -> Any:
                 attempts = 0  # the schedule of the new class starts over
         attempts += 1
         text = str(error)[:300]
-        if cls in (PERMANENT, BUDGET):
-            dec, status, nxt = Decision("drop", None, cls), DROPPED, None
-        elif cls == TIMEOUT:
-            if attempts >= LLM_TIMEOUT_MAX_ATTEMPTS:
-                dec, status, nxt = Decision("drop", None, cls), DROPPED, None
+        if cls in (policy.PERMANENT, policy.BUDGET):
+            dec, status, nxt = policy.Decision("drop", None, cls), policy.DROPPED, None
+        elif cls == policy.TIMEOUT:
+            if attempts >= policy.LLM_TIMEOUT_MAX_ATTEMPTS:
+                dec, status, nxt = policy.Decision("drop", None, cls), policy.DROPPED, None
             else:
-                nxt = now + LLM_TIMEOUT_DELAY
-                dec, status = Decision("retry_at", nxt, cls), PENDING
-        elif cls == CONTENT:
-            if attempts >= CONTENT_MAX_ATTEMPTS:
-                dec, status, nxt = Decision("drop", None, cls), DROPPED, None
+                nxt = now + policy.LLM_TIMEOUT_DELAY
+                dec, status = policy.Decision("retry_at", nxt, cls), policy.PENDING
+        elif cls == policy.CONTENT:
+            if attempts >= policy.CONTENT_MAX_ATTEMPTS:
+                dec, status, nxt = policy.Decision("drop", None, cls), policy.DROPPED, None
             else:
-                dec, status, nxt = Decision("retry_at", now, cls), PENDING, now
+                dec, status, nxt = policy.Decision("retry_at", now, cls), policy.PENDING, now
         else:
-            deadline = first + STALE_AFTER
+            deadline = first + policy.STALE_AFTER
             if now >= deadline:
-                dec, status, nxt = Decision("stale", None, cls), STALE, None
+                dec, status, nxt = policy.Decision("stale", None, cls), policy.STALE, None
             else:
-                nxt = min(now + infra_delay(attempts), deadline)
-                dec, status = Decision("retry_at", nxt, cls), PENDING
+                nxt = min(now + policy.infra_delay(attempts), deadline)
+                dec, status = policy.Decision("retry_at", nxt, cls), policy.PENDING
         values = {
             "first_failed": first,
             "attempts": attempts,
@@ -210,7 +137,7 @@ def due(db: Any, now: Any) -> Any:
         _turn_stale(c, now)
         rows = c.rows(
             select(retry_queue.c.chat, retry_queue.c.last_msg_id, retry_queue.c.kind)
-            .where(retry_queue.c.status == PENDING, retry_queue.c.next_attempt <= now)
+            .where(retry_queue.c.status == policy.PENDING, retry_queue.c.next_attempt <= now)
             .order_by(retry_queue.c.next_attempt)
         )
     return [
@@ -225,17 +152,17 @@ def _turn_stale(c: Any, now: Any) -> None:
     c.run(
         update(retry_queue)
         .where(
-            retry_queue.c.status == PENDING,
+            retry_queue.c.status == policy.PENDING,
             retry_queue.c.last_error_class == "infra",
-            literal(now) > retry_queue.c.first_failed + STALE_AFTER,
+            literal(now) > retry_queue.c.first_failed + policy.STALE_AFTER,
         )
-        .values(status=STALE, next_attempt=None, summarized=0)
+        .values(status=policy.STALE, next_attempt=None, summarized=0)
     )
 
 
 def mark_done(db: Any, key: Any) -> Any:
     """The job finished (or was handled elsewhere): idempotent."""
-    chat, last, kind = _key(key)
+    chat, last, kind = policy.key_of(key)
     with db.transaction() as c:
         c.run(
             update(retry_queue)
@@ -243,14 +170,14 @@ def mark_done(db: Any, key: Any) -> Any:
                 retry_queue.c.chat == chat,
                 retry_queue.c.last_msg_id == last,
                 retry_queue.c.kind == kind,
-                retry_queue.c.status == PENDING,
+                retry_queue.c.status == policy.PENDING,
             )
-            .values(status=DONE, next_attempt=None)
+            .values(status=policy.DONE, next_attempt=None)
         )
 
 
 def status_of(db: Any, key: Any) -> Any:
-    chat, last, kind = _key(key)
+    chat, last, kind = policy.key_of(key)
     with db.transaction() as c:
         rows = c.rows(
             select(retry_queue.c.status).where(
@@ -280,9 +207,9 @@ def summary_for_stale(db: Any, now: Any) -> Any:
     with db.transaction() as c:
         _turn_stale(c, now)
         last = c.rows(select(retry_meta.c.v).where(retry_meta.c.k == "last_summary"))
-        if last and now - last[0]["v"] < SUMMARY_INTERVAL:
+        if last and now - last[0]["v"] < policy.SUMMARY_INTERVAL:
             return None
-        stale = retry_queue.c.status == STALE
+        stale = retry_queue.c.status == policy.STALE
         r = c.rows(
             select(
                 func.count().label("n"),
@@ -295,6 +222,31 @@ def summary_for_stale(db: Any, now: Any) -> Any:
         c.run(delete(retry_meta).where(retry_meta.c.k == "last_summary"))
         c.run(insert(retry_meta).values(k="last_summary", v=now))
     return (
-        f"Infratuzilma xatosi: {r['n']} ta so'rov {STALE_AFTER // 3600} soat davomida qayta urinishga "
+        f"Infratuzilma xatosi: {r['n']} ta so'rov {policy.STALE_AFTER // 3600} soat davomida qayta urinishga "
         f"qaramay javobsiz qoldi ({r['chats']} ta chat). Ular eskirgan deb belgilandi."
     )
+
+
+class SqlRetryQueue:
+    """The retry queue as the scheduler sees it (RetryPort): the functions above, called by name."""
+
+    def open_db(self, path: Any) -> Any:
+        return open_db(path)
+
+    def record_failure(self, db: Any, key: Any, error: Any, now: Any) -> Any:
+        return record_failure(db, key, error, now)
+
+    def due(self, db: Any, now: Any) -> Any:
+        return due(db, now)
+
+    def mark_done(self, db: Any, key: Any) -> Any:
+        return mark_done(db, key)
+
+    def status_of(self, db: Any, key: Any) -> Any:
+        return status_of(db, key)
+
+    def attempts_of(self, db: Any, chat: Any, last_id: Any) -> Any:
+        return attempts_of(db, chat, last_id)
+
+    def summary_for_stale(self, db: Any, now: Any) -> Any:
+        return summary_for_stale(db, now)

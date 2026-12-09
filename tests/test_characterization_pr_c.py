@@ -13,9 +13,9 @@ import pytest
 import time_machine
 from wiring import GROUP, Base
 
-from tgsolver import survival
 from tgsolver.mcp_client import McpError
-from tgsolver.modules.storage.application import retry
+from tgsolver.modules.storage.domain import survival_policy
+from tgsolver.modules.storage.infrastructure import retry, survival
 
 NOW = dt.datetime(2026, 12, 9, 12, 0, 0, tzinfo=dt.UTC)
 
@@ -89,7 +89,7 @@ class CheckSurvivalTest(Base):
         self.svc.rt.chats[GROUP] = {"live": True, "added": 0}
         with (
             mock.patch.object(survival, "due", return_value=[(GROUP, 5)]),
-            mock.patch.object(survival, "gone", return_value=True),
+            mock.patch.object(survival_policy, "gone", return_value=True),
             mock.patch.object(survival, "record", return_value=False),
         ):
             self.svc.check_survival(now=1000.0)
@@ -103,7 +103,7 @@ class CheckSurvivalTest(Base):
         self.svc.rt.chats[GROUP] = {"live": True, "added": 0}
         with (
             mock.patch.object(survival, "due", return_value=[(GROUP, 5)]),
-            mock.patch.object(survival, "gone", return_value=True),
+            mock.patch.object(survival_policy, "gone", return_value=True),
             mock.patch.object(survival, "record", return_value=True),
         ):
             self.svc.check_survival(now=1000.0)

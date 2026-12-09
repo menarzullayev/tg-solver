@@ -5,7 +5,8 @@ import unittest
 from unittest import mock
 
 from tgsolver import llm, service
-from tgsolver.modules.storage.application import retry
+from tgsolver.modules.storage.infrastructure import retry
+from tgsolver.modules.storage.domain import retry_policy
 from tgsolver.mcp_client import McpError
 from tgsolver.service import Service
 from wiring import FakeLLM, FakeTg, GOOD_UZ, Base, make_config
@@ -54,7 +55,7 @@ class InfraRetryTest(RetryBase):
         calls = len(self.llm.calls)
         self.svc.cycle()  # a poll later: not due, nothing runs
         self.assertEqual(len(self.llm.calls), calls)
-        self.clock.now += retry.INFRA_DELAYS[0] + 1  # the first retry delay (60 s) is over
+        self.clock.now += retry_policy.INFRA_DELAYS[0] + 1  # the first retry delay (60 s) is over
         self.svc.cycle()
         self.assertGreater(len(self.llm.calls), calls)
         self.assertEqual(self.outcomes(), ["replied"])
@@ -177,7 +178,7 @@ class ContentAndPermanentTest(RetryBase):
         self.assertEqual(self.outcomes(), [])
         self.svc.cycle()  # not due yet: skipped
         self.assertEqual(self.svc.retry_attempts("grp", 11), 1)
-        self.clock.sleep(retry.LLM_TIMEOUT_DELAY + 1)
+        self.clock.sleep(retry_policy.LLM_TIMEOUT_DELAY + 1)
         self.llm.error = llm.LLMError(
             "opus: timeout after 300s"
         )  # the fake's error is one-shot: the retry times out too

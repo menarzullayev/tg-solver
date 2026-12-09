@@ -16,31 +16,31 @@ from sqlalchemy import (
 )
 
 from tgsolver.db import Database, Tx
-from tgsolver.modules.storage.application.tables import (
+from tgsolver.modules.storage.infrastructure.tables import (
     dm_optout as dm_optout,
 )
-from tgsolver.modules.storage.application.tables import (
+from tgsolver.modules.storage.infrastructure.tables import (
     dm_out as dm_out,
 )
-from tgsolver.modules.storage.application.tables import (
+from tgsolver.modules.storage.infrastructure.tables import (
     health_alerts as health_alerts,
 )
-from tgsolver.modules.storage.application.tables import (
+from tgsolver.modules.storage.infrastructure.tables import (
     jobs as jobs,
 )
-from tgsolver.modules.storage.application.tables import (
+from tgsolver.modules.storage.infrastructure.tables import (
     messages as messages,
 )
-from tgsolver.modules.storage.application.tables import (
+from tgsolver.modules.storage.infrastructure.tables import (
     metadata as metadata,
 )
-from tgsolver.modules.storage.application.tables import (
+from tgsolver.modules.storage.infrastructure.tables import (
     sent as sent,
 )
-from tgsolver.modules.storage.application.tables import (
+from tgsolver.modules.storage.infrastructure.tables import (
     survival as survival,
 )
-from tgsolver.modules.storage.application.tables import (
+from tgsolver.modules.storage.infrastructure.tables import (
     usage as usage,
 )
 from tgsolver.modules.telegram.domain.messages import (

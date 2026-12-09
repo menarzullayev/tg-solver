@@ -10,7 +10,7 @@ import pytest
 
 from tgsolver import llm, llm_api
 from tgsolver.llm import LLMError
-from tgsolver.modules.storage.application import retry
+from tgsolver.modules.storage.domain import retry_policy
 
 SCHEMA = {
     "type": "object",
@@ -231,7 +231,10 @@ def test_spend_is_booked_per_day_and_stops_the_calls_at_the_ceiling(api):
     with pytest.raises(LLMError, match="budget exceeded"):
         run()
     assert len(api.calls) == n  # no request left the machine
-    assert retry.classify_error("haiku: budget exceeded (daily API budget $1 reached)") == "budget"
+    assert (
+        retry_policy.classify_error("haiku: budget exceeded (daily API budget $1 reached)")
+        == "budget"
+    )
 
 
 # ---------- results ----------
@@ -239,7 +242,7 @@ def test_a_refusal_is_a_content_failure_and_still_booked(api):
     api.message = Msg('{"verdict": "a", "items": []}', stop="refusal", category="cyber")
     with pytest.raises(LLMError, match="refusal") as e:
         run()
-    assert retry.classify_error(e.value) == "content"
+    assert retry_policy.classify_error(e.value) == "content"
     assert llm.usage_here()["cost"] > 0
 
 
@@ -256,7 +259,7 @@ def test_a_body_that_is_not_an_object_is_an_error(api, body):
         run()
 
 
-# ---------- errors wear the words retry.classify_error reads ----------
+# ---------- errors wear the words retry_policy.classify_error reads ----------
 def _resp(code):
     return httpx.Response(
         code, request=httpx.Request("POST", "https://api.anthropic.com/v1/messages"), json={}
@@ -291,7 +294,7 @@ def test_errors_are_classified_for_the_retry_queue(api, error, cls):
     api.error = error
     with pytest.raises(LLMError) as e:
         run(model="opus")
-    assert retry.classify_error(e.value) == cls, str(e.value)
+    assert retry_policy.classify_error(e.value) == cls, str(e.value)
     assert str(e.value).startswith("opus:")
 
 
@@ -300,7 +303,7 @@ def test_the_overall_deadline_is_enforced(api, monkeypatch):
     monkeypatch.setattr(llm_api.time, "monotonic", lambda: next(t))
     with pytest.raises(LLMError, match="timeout after 5s") as e:
         run(model="haiku", timeout=5)
-    assert retry.classify_error(e.value) == "timeout"
+    assert retry_policy.classify_error(e.value) == "timeout"
 
 
 # ---------- key and mode ----------
@@ -311,7 +314,7 @@ def test_no_key_is_a_permanent_error(tmp_path, monkeypatch):
     try:
         with pytest.raises(LLMError, match="api key rejected") as e:
             llm.run("haiku", "s", "t", SCHEMA)
-        assert retry.classify_error(e.value) == "permanent"
+        assert retry_policy.classify_error(e.value) == "permanent"
     finally:
         llm.configure({"llm": "cli"}, tmp_path)
 

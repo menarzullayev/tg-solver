@@ -3,57 +3,24 @@
 
 import collections
 import datetime as dt
-import re
 import statistics
 import time
 from typing import Any, cast
 
 from sqlalchemy import desc, distinct, func, select
 
-from tgsolver.modules.storage.application.tables import jobs, messages, sent, usage
-
-from . import i18n
+from tgsolver import i18n
+from tgsolver.modules.storage.domain.stats_text import (
+    REASONS,
+    THANKS,
+    _num,
+    _since,
+    period_text,
+)
+from tgsolver.modules.storage.infrastructure.tables import jobs, messages, sent, usage
 
 OWNERS_KEY = "owner_ids"
-THANKS = re.compile(r"ra[xh]mat|рахмат|raxmat|baraka|spasibo|спасибо", re.I)
 INK, RED, GREY, GRID = "#1d3f8f", "#c62828", "#5f6b7a", "#dde6f3"
-REASONS = {
-    "draft_need_clarification": "stats-reason-clarify",
-    "draft_cannot_solve": "stats-reason-cannot-solve",
-    "tekshiruv": "stats-reason-check",
-    "shart o'zgartirildi": "stats-reason-condition",
-    "kimyo tekshiruvi": "stats-reason-chem",
-    "varaqda formula chizilmadi": "stats-reason-formula",
-    "ishonch past": "stats-reason-low-confidence",
-    "chizma so'ralgan, lekin chizma tekshiruvdan o'tmadi": "stats-reason-figure",
-    "takroriy e'tiroz": "stats-reason-objection",
-}
-
-
-def parse_period(arg: Any) -> Any:
-    """None for all time, else the number of days; raises ValueError on anything else."""
-    arg = (arg or "").strip().lower()
-    if not arg:
-        return None
-    if arg in ("bugun", "today"):
-        return 1
-    days = int(arg)
-    if not 1 <= days <= 3650:
-        raise ValueError(arg)
-    return days
-
-
-def _since(days: Any) -> Any:
-    if days is None:
-        return 0.0
-    start = dt.datetime.now().replace(hour=0, minute=0, second=0, microsecond=0) - dt.timedelta(
-        days=days - 1
-    )
-    return start.timestamp()
-
-
-def _num(n: Any) -> Any:
-    return f"{n:,}".replace(",", " ")
 
 
 def compute(store: Any, cfg: Any, live_chats: Any, days: Any = None) -> Any:
@@ -236,62 +203,6 @@ def _compute(tx: Any, since: Any, owners: Any, drafts_chat: Any, live_chats: Any
     }
 
 
-def period_text(data: Any) -> Any:
-    first = dt.datetime.fromtimestamp(data["first"]).strftime("%Y-%m-%d") if data["first"] else "—"
-    now = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
-    if data["days"] is None:
-        return i18n.text("stats-period-since", first=first, now=now)
-    if data["days"] == 1:
-        return i18n.text("stats-period-today")
-    return i18n.text("stats-period-days", days=data["days"])
-
-
-def text(data: Any) -> Any:
-    """The summary under the pictures; short enough for an album caption (1024 characters)."""
-    t, rows = data["total"], data["rows"]
-    lines = [i18n.text("stats-header", period=period_text(data)), ""]
-    lines.append(i18n.text("stats-groups", live=data["live"], active=len(rows)))
-    lines.append(i18n.text("stats-messages", msgs=_num(t["msgs"]), tasks=_num(t["tasks"])))
-    lines.append(
-        i18n.text(
-            "stats-answers", answers=_num(t["answers"]), alive=t["alive"], deleted=t["deleted"]
-        )
-    )
-    lines.append(
-        i18n.text("stats-drafts", drafts=t["drafts"], checked=t["checked"], figures=data["figures"])
-    )
-    if t["wait"] is not None:
-        lines.append(i18n.text("stats-wait", wait=f"{t['wait']:.1f}".replace(".", ",")))
-    lines.append(i18n.text("stats-thanks", thanks=t["thanks"]))
-    if data["priced"] and t["cost"]:
-        lines.append(
-            i18n.text(
-                "stats-cost",
-                cost=f"{t['cost']:.2f}".replace(".", ","),
-                per=f"{t['cost'] / data['priced']:.2f}".replace(".", ","),
-            )
-        )
-    if data["usage_from"] and (data["days"] is None or _since(data["days"]) < data["usage_from"]):
-        lines.append(
-            i18n.text(
-                "stats-usage-from",
-                date=dt.datetime.fromtimestamp(data["usage_from"]).strftime("%m-%d"),
-            )
-        )
-    if rows:
-        top = rows[0]
-        lines.append(i18n.text("stats-top", chat=top["chat"], answers=top["answers"]))
-    if data["reasons"]:
-        lines.append(
-            i18n.text(
-                "stats-reasons",
-                list=", ".join(f"{k} {v}" for k, v in data["reasons"][:4]),
-            )
-        )
-    out = "\n".join(lines)
-    return out[:1000]
-
-
 def render(data: Any, out_dir: Any) -> Any:
     """Two PNGs: the table of groups and the daily chart. Returns their paths (the chart only when there
     is more than one day to show)."""
@@ -448,3 +359,13 @@ def render(data: Any, out_dir: Any) -> Any:
         plt.close(fig)
         paths.append(p)
     return paths
+
+
+class SqlStats:
+    """The owner statistics as StatsPort."""
+
+    def compute(self, *args: Any, **kwargs: Any) -> Any:
+        return compute(*args, **kwargs)
+
+    def render(self, *args: Any, **kwargs: Any) -> Any:
+        return render(*args, **kwargs)

@@ -5,11 +5,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from tgsolver import control, i18n, mirror, stats
+from tgsolver import control, i18n
 from tgsolver.disclosure import with_note
 from tgsolver.mcp_client import McpError
 from tgsolver.modules.solve.application.contracts import CHECK_IN, VERIFY_SCHEMA
 from tgsolver.modules.solve.application.prompts import prompt
+from tgsolver.modules.storage.domain import stats_text
 from tgsolver.modules.telegram.application.ports import NoMediaError, OutboxPort
 from tgsolver.modules.telegram.presentation.figures import figures_of, figures_text, slideshow
 
@@ -92,7 +93,7 @@ class CommandsMixin(OutboxPort):
         if not mine:
             self.delete_command(cmd)
         try:
-            days = stats.parse_period(arg)
+            days = stats_text.parse_period(arg)
         except ValueError:
             self.send(
                 self.me,
@@ -100,12 +101,12 @@ class CommandsMixin(OutboxPort):
                 reply_to=cmd["id"] if mine else None,
             )
             return
-        data = stats.compute(self.store, self.cfg, list(self.rt.chats), days)
+        data = self.stats_port.compute(self.store, self.cfg, list(self.rt.chats), days)
         out = self.data / "stats"
         out.mkdir(exist_ok=True)
         with self.render_lock:
-            pictures = stats.render(data, out)
-        text = stats.text(data)
+            pictures = self.stats_port.render(data, out)
+        text = stats_text.text(data)
         reply_to = cmd["id"] if mine else None
         if str(chat) in map(str, self.cfg.get("pages_only", [])):
             args = {"chat_id": chat, "file_paths": [str(p) for p in pictures], "caption": text}
@@ -232,14 +233,14 @@ class CommandsMixin(OutboxPort):
         word, _, rest = (arg or "").strip().partition(" ")
         who, _, label = rest.strip().partition(" ")
         if word.lower() == "add" and who:
-            return mirror.add_user(self.data, who, label)
+            return self.mirror_port.add_user(self.data, who, label)
         if word.lower() in ("del", "rm") and who:
-            return mirror.remove_user(self.data, who)
+            return self.mirror_port.remove_user(self.data, who)
         if word.lower() in ("list", ""):
             return (
                 "**Media nusxalanadigan odamlar:**"
                 + "\n\n"
-                + mirror.describe(self.data, self.cfg.get("mirror") or [])
+                + self.mirror_port.describe(self.data, self.cfg.get("mirror") or [])
             )
         return "Yozilishi: `.mirror add @user [nom]`, `.mirror del @user`, `.mirror list`"
 
