@@ -17,22 +17,27 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any, cast
 
-from tgsolver import grouprules, housekeeping
-from tgsolver.grouprules import GroupRules
 from tgsolver.modules.commands.application.owner import CommandsMixin
 from tgsolver.modules.commands.application.owner import command_note as command_note
+from tgsolver.modules.drawing.domain.plaintext import plain as plain
 from tgsolver.modules.drawing.infrastructure import handwrite
 from tgsolver.modules.runtime.application.runtime_ops import RuntimeMixin
-from tgsolver.modules.runtime.infrastructure import health, lifecycle, ops
+from tgsolver.modules.runtime.infrastructure import health, housekeeping, lifecycle, ops
+from tgsolver.modules.runtime.infrastructure.logging_setup import configure_logging
 from tgsolver.modules.scheduler.application.jobs import PreDoneError as PreDoneError
 from tgsolver.modules.scheduler.application.jobs import SchedulerMixin
 from tgsolver.modules.scheduler.infrastructure import backlog
 from tgsolver.modules.solve.application.answers import chain_only as chain_only
 from tgsolver.modules.solve.application.answers import clean_question as clean_question
+from tgsolver.modules.solve.application.answers import cosmetic_difference as cosmetic_difference
 from tgsolver.modules.solve.application.answers import unwrap_json_message as unwrap_json_message
+from tgsolver.modules.solve.application.answers import with_situation as with_situation
 from tgsolver.modules.solve.application.contracts import CHECK_IN as CHECK_IN
+from tgsolver.modules.solve.application.contracts import FIRST_LOOK_NOTE as FIRST_LOOK_NOTE
 from tgsolver.modules.solve.application.contracts import FIRST_LOOK_SCHEMA as FIRST_LOOK_SCHEMA
+from tgsolver.modules.solve.application.contracts import MAX_FIGURES as MAX_FIGURES
 from tgsolver.modules.solve.application.contracts import REPAIR_SCHEMA as REPAIR_SCHEMA
+from tgsolver.modules.solve.application.contracts import SITUATION_SCHEMA as SITUATION_SCHEMA
 from tgsolver.modules.solve.application.contracts import SOLVE_SCHEMA as SOLVE_SCHEMA
 from tgsolver.modules.solve.application.contracts import TRIAGE_SCHEMA as TRIAGE_SCHEMA
 from tgsolver.modules.solve.application.contracts import VERIFY_SCHEMA as VERIFY_SCHEMA
@@ -47,6 +52,8 @@ from tgsolver.modules.storage.infrastructure.stats import SqlStats
 from tgsolver.modules.storage.infrastructure.store import Store, sender_of
 from tgsolver.modules.storage.infrastructure.survival import SqlSurvival
 from tgsolver.modules.telegram.application.ports import NoMediaError as NoMediaError
+from tgsolver.modules.telegram.domain import group_rules as grouprules
+from tgsolver.modules.telegram.domain.group_rules import GroupRules
 from tgsolver.modules.telegram.domain.mcp_protocol import McpError
 from tgsolver.modules.telegram.domain.messages import is_image as is_image
 from tgsolver.modules.telegram.infrastructure import control, dmcopy, dms, reactions, watch
@@ -58,7 +65,6 @@ from tgsolver.modules.telegram.infrastructure.outbox import (
 )
 from tgsolver.modules.telegram.infrastructure.outbox import jpeg_for as jpeg_for
 from tgsolver.modules.telegram.presentation.redraw import TelegramMixin
-from tgsolver.observability.logging_setup import configure_logging
 
 ROOT = Path(__file__).resolve().parent.parent
 log = logging.getLogger("tgsolver")

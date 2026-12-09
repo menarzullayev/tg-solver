@@ -8,9 +8,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, cast
 
-from tgsolver import rejected
 from tgsolver.modules.checks.domain.lint import split_message
 from tgsolver.modules.drawing.infrastructure import handwrite
+from tgsolver.modules.solve.infrastructure import rejected
 from tgsolver.modules.storage.infrastructure.store import parse_sender
 from tgsolver.modules.telegram.application.ports import NoMediaError, OutboxPort
 from tgsolver.modules.telegram.application.ports import UnrenderedPagesError as UnrenderedPagesError

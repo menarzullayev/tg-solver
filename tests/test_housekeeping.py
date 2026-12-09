@@ -7,7 +7,7 @@ import time
 import unittest
 from pathlib import Path
 
-from tgsolver import housekeeping as hk
+from tgsolver.modules.runtime.infrastructure import housekeeping as hk
 
 CFG = {"keep_pages_hours": 24, "keep_media_hours": 24}
 

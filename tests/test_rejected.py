@@ -9,7 +9,7 @@ from unittest import mock
 from PIL import Image
 
 from test_clarify import GROUP, Base
-from tgsolver import rejected
+from tgsolver.modules.solve.infrastructure import rejected
 from tgsolver.modules.telegram.domain.mcp_protocol import McpError
 
 REFUSED = "An error occurred (code: MEDIA-ERR-763): Telegram returned IMAGE_PROCESS_FAILED (ImageProcessFailed)."

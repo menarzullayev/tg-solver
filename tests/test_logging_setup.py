@@ -6,7 +6,7 @@ import logging
 
 import structlog
 
-from tgsolver.observability.logging_setup import MASK, configure_logging
+from tgsolver.modules.runtime.infrastructure.logging_setup import MASK, configure_logging
 
 
 def _expect(actual: object, expected: object) -> None:
