@@ -12,7 +12,7 @@ permissions:
 # deptry checks the dependencies. Lint debt left is listed per file in pyproject.toml with a shortcut reason.
 jobs:
   ci:
-    uses: menarzullayev/.github/.github/workflows/ci-python.yml@v1.6
+    uses: menarzullayev/.github/.github/workflows/ci-python.yml@v1.11.1
     with:
       coverage-source: tgsolver
       diff-cover-min: 0
@@ -20,6 +20,8 @@ jobs:
       fluent-check: true
       import-linter: true
       deptry: true
-      db-matrix: true
+      # 0008.117: until the rollout's final phase, CI runs the tests on SQLite only; the three databases
+      # (PostgreSQL, MySQL, SQLite) are tested in that phase. The matrix takes ~580 of ~630 s of CI.
+      db-matrix: false
       alembic-roundtrip: true
       alembic-url-var: DATABASE_URL
