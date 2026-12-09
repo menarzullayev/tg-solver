@@ -20,7 +20,7 @@ from typing import Any, cast
 from . import llm
 from .modules.checks.domain import arith, bio, chem
 from .modules.checks.domain.lint import lint_reply
-from .service import REPAIR_SCHEMA, SOLVE_SCHEMA, VERIFY_SCHEMA
+from .modules.solve.application.contracts import REPAIR_SCHEMA, SOLVE_SCHEMA, VERIFY_SCHEMA
 
 ROOT = Path(__file__).resolve().parent.parent
 MIN_CONFIDENCE = 0.5
