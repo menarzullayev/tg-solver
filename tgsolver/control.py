@@ -37,31 +37,32 @@ ME_COMMANDS = {
 MAX_ARG_CHARS = 500
 _COMMAND = re.compile(r"\.([a-z]+)(?:\s+(.*))?\Z", re.S | re.I)
 
-HELP = """**tg-solver buyruqlari**
+# the help text lives in locales/<lang>/control.ftl as one key per line, blocks separated by a blank line
+HELP_BLOCKS = (
+    ("help-title",),
+    ("help-saved",),
+    (
+        "help-status",
+        "help-pause",
+        "help-live",
+        "help-list",
+        "help-add",
+        "help-conf",
+        "help-stat",
+        "help-block",
+        "help-send",
+        "help-solve",
+        "help-mirror",
+    ),
+    ("help-reply",),
+    ("help-solve-reply", "help-fix", "help-undo"),
+    ("help-anywhere",),
+    ("help-stat-group",),
+)
 
-Saved Messages da yoziladi:
 
-`.status` — holat va bugungi natijalar
-`.pause` / `.resume` — to'xtatish va davom ettirish
-`.live on|off [guruh]` — guruhga yuborish yoki faqat qoralama
-`.list` — kuzatilayotgan guruhlar
-`.add guruh` / `.del guruh` — guruh qo'shish va olib tashlash
-`.conf [0..1]` — ishonch chegarasi
-`.stat [kun|bugun]` — to'liq statistika: guruhlar jadvali va kunlar grafigi
-`.block @user` / `.unblock @user` — odamga javob bermaslik
-`.send [izoh]` — qoralamaga reply: uni guruhga yuborish
-`.solve https://t.me/guruh/123 [ko'rsatma]` — guruhga hech narsa yozmasdan, shu xabarni yechish
-`.mirror add @user [nom]` / `.mirror del @user` / `.mirror list` — media nusxalanadigan odamlar
-
-Guruhda, xabarga reply qilib yoziladi:
-
-`.solve [ko'rsatma]` — shu masalani yechish
-`.fix izoh` — tizim javobini tuzatib, yangisini yuborish
-`.undo` — tizim javobini o'chirish
-
-Istalgan kuzatiladigan guruhda reply'siz:
-
-`.stat [kun|bugun]` — to'liq statistika shu guruhga"""
+def help_text() -> str:
+    return "\n\n".join("\n".join(text(key) for key in block) for block in HELP_BLOCKS)
 
 
 def parse_command(text: Any) -> Any:
@@ -184,7 +185,7 @@ def handle_me(svc: Any, cmd: Any, name: Any, arg: Any) -> Any:
     """Run one management command and return the text of the answer (None: say nothing)."""
     rt = svc.rt
     if name == "help":
-        return HELP
+        return help_text()
     if name == "pause":
         rt.paused = True
         rt.save()
