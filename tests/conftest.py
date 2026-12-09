@@ -13,8 +13,9 @@ from pathlib import Path
 import pytest
 from hypothesis import HealthCheck, settings
 
-from tgsolver import grouprules, service
+from tgsolver import service
 from tgsolver.modules.drawing.infrastructure import handwrite
+from tgsolver.modules.telegram.domain import group_rules as grouprules
 
 # 0008.83: property tests run the same way on every machine (deterministic, bounded)
 settings.register_profile(

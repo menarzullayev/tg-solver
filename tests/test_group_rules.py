@@ -2,7 +2,8 @@
 
 import unittest
 
-from tgsolver import grouprules, service
+from tgsolver.modules.telegram.domain import group_rules as grouprules
+from tgsolver import service
 from tgsolver.modules.telegram.infrastructure import reactions as rx
 from wiring import GROUP, Base
 

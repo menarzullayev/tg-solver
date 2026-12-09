@@ -30,3 +30,7 @@ class OutboxPort(ServiceState):
 
     def draft(self, *args: Any, **kwargs: Any) -> Any:
         raise NotImplementedError
+
+
+class UnrenderedPagesError(Exception):
+    """A pages-only answer whose handwritten pages would show raw LaTeX."""
