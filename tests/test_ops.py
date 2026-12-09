@@ -84,7 +84,7 @@ def test_sentry_is_off_without_dsn(monkeypatch: pytest.MonkeyPatch) -> None:
     def boom(*args: object, **kwargs: object) -> None:
         raise AssertionError("no init without a DSN")
 
-    monkeypatch.setattr(ops.sentry_sdk, "init", boom)
+    monkeypatch.setattr(ops, "init_error_reporting", boom)
     _expect(ops.start_sentry(), False)
     _expect(os.environ.get("SENTRY_DSN"), None)
 
