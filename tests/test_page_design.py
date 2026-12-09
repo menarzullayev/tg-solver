@@ -6,10 +6,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tgsolver import recent
+from tgsolver.modules.telegram.infrastructure import recent
 
 from tgsolver.modules.drawing.infrastructure import handwrite as hw
 from tgsolver.modules.telegram.domain.disclosure import NOTES
+from tgsolver.modules.telegram.domain import recent_format
 
 LONG = (
     "# Devorga tiralgan narvon\n\n**Shart.** Narvon devorga tiralgan.\n\n"
@@ -22,7 +23,7 @@ LONG = (
 
 class ShortAnswerTest(unittest.TestCase):
     def test_the_message_shows_the_answer_and_collapses_the_rest(self):
-        out = recent.short_answer(recent.unmark(LONG))
+        out = recent.short_answer(recent_format.unmark(LONG))
         visible = out.split("<details>")[0]
         self.assertIn("# Devorga tiralgan narvon", visible)
         self.assertIn("**Javob:** $\\theta\\approx59^\\circ$", visible)

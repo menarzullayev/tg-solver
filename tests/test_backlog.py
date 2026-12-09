@@ -5,8 +5,9 @@ import io
 import time
 from unittest import mock
 
-from tgsolver import backlog, llm
+from tgsolver.modules.scheduler.infrastructure import backlog
 from wiring import GROUP, HER, Base
+from tgsolver.modules.solve.domain import llm_errors
 
 OTHER = 99
 
@@ -84,7 +85,7 @@ class RunTest(BacklogBase):
         self.assertEqual(self.llm.calls, [])
 
     def test_a_model_error_is_retried_later_and_given_up_after_three_tries(self):
-        self.llm.error_always = llm.LLMError("limit")
+        self.llm.error_always = llm_errors.LLMError("limit")
         self.stale(11)
         self.queue(11)
         for tries in (1, 2, 3):

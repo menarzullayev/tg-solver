@@ -39,3 +39,14 @@ def plain(text: Any) -> Any:
         return text
     text = _DECOR.sub(lambda m: DECOR[m.group()], text)
     return "".join(LOOKALIKE.get(c, c) for c in text)
+
+
+TAGS = re.compile(
+    r"==(?P<result>.+?)==|(?<![\w+])\+\+(?=\S)(?P<formula>.+?)(?<=\S)\+\+(?![\w+])"
+    r"|(?<![\w!])!!(?=\S)(?P<warning>.+?)(?<=\S)!!(?![\w!])"
+)
+
+
+def strip_tags(text: Any) -> Any:
+    """The reply text without the notebook tags: "==" and "++" would show as they are."""
+    return TAGS.sub(lambda m: m.group("result") or m.group("formula") or m.group("warning"), text)

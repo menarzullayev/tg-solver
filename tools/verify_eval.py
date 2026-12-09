@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tgsolver import llm  # noqa: E402
+from tgsolver.modules.solve.infrastructure import llm  # noqa: E402
 from tgsolver.modules.storage.infrastructure.store import Store  # noqa: E402
 from tgsolver.service import CHECK_IN, VERIFY_SCHEMA, prompt as load_prompt  # noqa: E402
 

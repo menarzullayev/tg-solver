@@ -7,8 +7,9 @@ from pathlib import Path
 
 from PIL import Image
 
-from tgsolver import recent
 from tgsolver.modules.drawing.infrastructure import handwrite as hw
+from tgsolver.modules.telegram.domain import recent_format
+from tgsolver.modules.telegram.infrastructure import recent
 
 SHORT = (
     "# 1-masala\n\n**Shart.** Soddalashtiring: 2+3.\n\n**1. Hisob.** ++Qo'shish qoidasi++ bo'yicha:\n\n$$2+3=5$$\n\n"
@@ -357,7 +358,7 @@ class RenderTest(unittest.TestCase):
 class MessageTextTest(unittest.TestCase):
     def test_tags_never_reach_a_message_or_a_caption(self):
         text = "# T\n\nDemak, ==5==. ++Qoida++ !!Diqqat!!\n\n## Javob\n\n==5==\n"
-        out = recent.unmark(text)
+        out = recent_format.unmark(text)
         for tag in ("==", "++", "!!"):
             self.assertNotIn(tag, out)
         self.assertNotIn("==", recent.answer_line(text))

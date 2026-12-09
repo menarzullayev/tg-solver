@@ -26,6 +26,9 @@ from matplotlib import font_manager
 from matplotlib.collections import LineCollection
 from matplotlib.patches import Ellipse
 
+from tgsolver.modules.drawing.domain.plaintext import TAGS as TAGS
+from tgsolver.modules.drawing.domain.plaintext import strip_tags as strip_tags
+
 # Prose: MV Boli (owner's choice of 2026-11-10 from the prototype page, over Patrick Hand of 2026-11-04).
 # MV Boli has no Cyrillic, so Cyrillic letters come from Comic Sans MS (chosen the same day); Comic Sans
 # lacks қ ғ ҳ, which fall through to DejaVu Sans as before. Formulas stay in Segoe Print (2026-11-05):
@@ -766,15 +769,6 @@ MARKED = re.compile(r"==(.+?)==")
 # DECISION-009 tags. "++formula++" and "!!warning!!" are stricter than "==": an opening tag must follow a space (or the
 # start) and be followed by a non-space, and a closing one must follow a non-space, so "i++ and j++" in an
 # informatics answer and "Ajoyib!!" are left alone.
-TAGS = re.compile(
-    r"==(?P<result>.+?)==|(?<![\w+])\+\+(?=\S)(?P<formula>.+?)(?<=\S)\+\+(?![\w+])"
-    r"|(?<![\w!])!!(?=\S)(?P<warning>.+?)(?<=\S)!!(?![\w!])"
-)
-
-
-def strip_tags(text: Any) -> Any:
-    """The reply text without the notebook tags: for a message, where "==" and "++" would show as they are."""
-    return TAGS.sub(lambda m: m.group("result") or m.group("formula") or m.group("warning"), text)
 
 
 def inline_boxes(page: Any, text: Any, size: Any, colour: Any = None) -> Any:

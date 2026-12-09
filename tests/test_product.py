@@ -6,7 +6,8 @@ the pipeline's decisions, not the model's answers.
 
 from unittest import mock
 
-from tgsolver import llm, product
+from tgsolver.modules.solve.domain import llm_errors
+from tgsolver.modules.solve.infrastructure import llm, product
 
 SOLVED = {
     "status": "solved",
@@ -83,14 +84,14 @@ def test_non_solved_status_skips_verification():
 
 
 def test_solve_llm_error_returns_error_status_not_raise():
-    res = solve(FakeRun(llm.LLMError("boom")))
+    res = solve(FakeRun(llm_errors.LLMError("boom")))
     assert res["status"] == "error"
     assert res["error"] == "boom"
     assert res["message"] == ""
 
 
 def test_verify_llm_error_keeps_message_and_statement():
-    res = solve(FakeRun(SOLVED, llm.LLMError("timeout")))
+    res = solve(FakeRun(SOLVED, llm_errors.LLMError("timeout")))
     assert res["status"] == "error"
     assert res["message"] == SOLVED["message"]
     assert res["problem_statement"] == "2x+1=5"

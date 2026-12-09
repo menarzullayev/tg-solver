@@ -1,14 +1,19 @@
 """Why the service stopped, written down (owner decision of 2026-11-10).
 
-On 2026-11-10 at 17:26 the service restarted silently: the log has no line about the old process ending,
-so nothing told whether it was stopped, killed or crashed. Windows' Stop-Process and a closing job object
+On 2026-11-10 at 17:26 the service restarted silently: the log has no line about the old process
+ending,
+so nothing told whether it was stopped, killed or crashed. Windows' Stop-Process and a closing job
+object
 end a process without letting it run any code, so the trace is left by the *next* start instead:
 
-- `run.json` holds the running pid, its start and the last time it was alive (updated once a minute);
+- `run.json` holds the running pid, its start and the last time it was alive (updated once a
+minute);
   a clean exit removes it. Found at start, it means the last run ended without stopping.
-- `stop.ps1` writes `stop.request` before it kills the process, so a requested stop is told apart from
+- `stop.ps1` writes `stop.request` before it kills the process, so a requested stop is told apart
+from
   a kill or a crash.
-- A fatal error of the interpreter itself goes to `crash.log` (faulthandler); an exception that escapes
+- A fatal error of the interpreter itself goes to `crash.log` (faulthandler); an exception that
+escapes
   main, a signal and a normal exit are logged with their reason.
 """
 
@@ -35,8 +40,10 @@ def _when(ts: Any) -> Any:
 
 
 def boot_time() -> Any:
-    """When the computer last started (epoch seconds), or None. A run that began before it was ended by
-    the restart (measured 2026-11-10: the 17:26 and 18:15 "kills" were a power loss and Windows Update)."""
+    """When the computer last started (epoch seconds), or None. A run that began before it was
+    ended by
+    the restart (measured 2026-11-10: the 17:26 and 18:15 "kills" were a power loss and Windows
+    Update)."""
     try:
         if os.name == "nt":
             import ctypes

@@ -5,9 +5,11 @@ import subprocess
 import unittest
 from unittest import mock
 
-from tgsolver import llm, service
+from tgsolver.modules.solve.infrastructure import llm
+from tgsolver import service
 from tgsolver.modules.storage.domain import retry_policy
 from wiring import Base
+from tgsolver.modules.solve.domain import llm_errors
 
 OK = json.dumps(
     {
@@ -49,7 +51,7 @@ def run_with(stdout, **kw):
     with mock.patch.object(llm.subprocess, "run", side_effect=fake):
         try:
             out = llm.run("opus", "sys", "text", {"type": "object"}, **kw)
-        except llm.LLMError as e:
+        except llm_errors.LLMError as e:
             out = e
     return seen, out
 
@@ -73,12 +75,12 @@ class CommandLineTest(unittest.TestCase):
 
     def test_an_unknown_effort_is_refused_not_ignored(self):
         seen, out = run_with(OK, effort="turbo")
-        self.assertIsInstance(out, llm.LLMError)
+        self.assertIsInstance(out, llm_errors.LLMError)
         self.assertNotIn("cmd", seen)
 
     def test_a_budget_stop_is_a_budget_error_the_retry_queue_never_retries(self):
         _, err = run_with(BUDGET, max_budget_usd=0.05)
-        self.assertIsInstance(err, llm.LLMError)
+        self.assertIsInstance(err, llm_errors.LLMError)
         self.assertIn("budget exceeded", str(err))
         self.assertEqual(retry_policy.classify_error(err), retry_policy.BUDGET)
         self.assertEqual(llm.usage_here()["cost"], 0.07)  # what it spent is still booked
@@ -88,7 +90,7 @@ class CommandLineTest(unittest.TestCase):
             raise subprocess.TimeoutExpired(cmd, 300)
 
         with mock.patch.object(llm.subprocess, "run", side_effect=boom):
-            with self.assertRaises(llm.LLMError) as cm:
+            with self.assertRaises(llm_errors.LLMError) as cm:
                 llm.run("opus", "s", "t", {}, timeout=300)
         self.assertEqual(retry_policy.classify_error(cm.exception), retry_policy.TIMEOUT)
 
@@ -153,9 +155,9 @@ class ServiceGuardsTest(Base):
             llm.record_usage(
                 {"input": 1, "cache_create": 2, "cache_read": 3, "output": 4, "cost": 0.07}
             )
-            raise llm.LLMError("opus: budget exceeded (error_max_budget_usd)")
+            raise llm_errors.LLMError("opus: budget exceeded (error_max_budget_usd)")
 
-        with mock.patch.object(service.llm, "run", stop), self.assertRaises(llm.LLMError):
+        with mock.patch.object(service.llm, "run", stop), self.assertRaises(llm_errors.LLMError):
             self.svc.ask("grp", 11, "solve", "opus", "s", "t", {}, (), 1)
         row = self.svc.store.usage_report()[0]
         self.assertEqual((row["stage"], row["cost"]), ("solve", 0.07))

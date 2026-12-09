@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from tgsolver import llm_api
+from tgsolver.modules.solve.infrastructure import llm_api
 
 
 class BookRetryTest(unittest.TestCase):

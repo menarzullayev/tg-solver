@@ -8,8 +8,9 @@ import anthropic
 import httpx2 as httpx
 import pytest
 
-from tgsolver import llm, llm_api
-from tgsolver.llm import LLMError
+from tgsolver.modules.solve.domain import llm_api_rules
+from tgsolver.modules.solve.domain.llm_errors import LLMError
+from tgsolver.modules.solve.infrastructure import llm, llm_api
 from tgsolver.modules.storage.domain import retry_policy
 
 SCHEMA = {
@@ -171,12 +172,12 @@ def test_images_go_in_as_base64_before_the_text(api, tmp_path):
     ],
 )
 def test_the_budget_guard_becomes_a_max_tokens_cap(budget, model, expected):
-    assert llm_api.max_tokens_for(model, budget) == expected
+    assert llm_api_rules.max_tokens_for(model, budget) == expected
 
 
 # ---------- schema ----------
 def test_strict_schema_closes_objects_and_drops_unsupported_keywords():
-    s = llm_api.strict_schema(SCHEMA)
+    s = llm_api_rules.strict_schema(SCHEMA)
     assert s["additionalProperties"] is False
     item = s["properties"]["items"]["items"]
     assert item["additionalProperties"] is False
@@ -201,7 +202,7 @@ def test_every_service_schema_is_accepted_in_shape():
         service.REPAIR_SCHEMA,
         LANG_FIX_SCHEMA,
     ):
-        text = json.dumps(llm_api.strict_schema(sch))
+        text = json.dumps(llm_api_rules.strict_schema(sch))
         for bad in (
             "minLength",
             "maxLength",
@@ -382,7 +383,7 @@ OUTER = {
 
 
 def test_big_array_items_are_packed_into_json_strings_with_the_schema_in_the_description():
-    packed, paths = llm_api.pack_schema(OUTER)
+    packed, paths = llm_api_rules.pack_schema(OUTER)
     assert [p for p, _ in paths] == [["figures"]]
     assert packed["properties"]["figures"]["items"]["type"] == "string"
     assert '"required"' in packed["properties"]["figures"]["items"]["description"]
@@ -393,18 +394,18 @@ def test_big_array_items_are_packed_into_json_strings_with_the_schema_in_the_des
 
 
 def test_small_schemas_are_not_packed():
-    assert llm_api.pack_schema(SCHEMA)[1] == []
+    assert llm_api_rules.pack_schema(SCHEMA)[1] == []
 
 
 def test_packed_items_are_decoded_and_checked_against_the_original_schema():
-    _, paths = llm_api.pack_schema(OUTER)
+    _, paths = llm_api_rules.pack_schema(OUTER)
     good = json.dumps({"a": "x", "b": [{"k" + str(i): "v" for i in range(60)}]})
-    out = llm_api.unpack({"status": "ok", "figures": [good]}, paths, "opus")
+    out = llm_api_rules.unpack({"status": "ok", "figures": [good]}, paths, "opus")
     assert out["figures"][0]["a"] == "x"
     with pytest.raises(LLMError, match="invalid json inside figures"):
-        llm_api.unpack({"status": "ok", "figures": ["{not json"]}, paths, "opus")
+        llm_api_rules.unpack({"status": "ok", "figures": ["{not json"]}, paths, "opus")
     with pytest.raises(LLMError, match="schema mismatch inside figures"):
-        llm_api.unpack({"status": "ok", "figures": [json.dumps({"a": 1})]}, paths, "opus")
+        llm_api_rules.unpack({"status": "ok", "figures": [json.dumps({"a": 1})]}, paths, "opus")
 
 
 def test_run_sends_the_packed_schema_and_returns_decoded_figures(api):
@@ -422,16 +423,20 @@ def test_run_sends_the_packed_schema_and_returns_decoded_figures(api):
 def test_the_real_service_schema_packs_only_the_figures():
     from tgsolver import service
 
-    packed, paths = llm_api.pack_schema(service.SOLVE_SCHEMA)
+    packed, paths = llm_api_rules.pack_schema(service.SOLVE_SCHEMA)
     assert [p for p, _ in paths] == [["figures"]]
     # 8.2k since the scheme kinds of DECISION-009 (2026-11-20); that schema compiled on the real API the same day
-    assert len(json.dumps(llm_api.strict_schema(packed))) < 9000
+    assert len(json.dumps(llm_api_rules.strict_schema(packed))) < 9000
 
 
 def test_a_required_property_the_model_dropped_is_filled_in_empty():
-    _, paths = llm.pack_schema(OUTER) if hasattr(llm, "pack_schema") else llm_api.pack_schema(OUTER)
-    out = llm_api.unpack({"status": "ok", "figures": [json.dumps({"a": "x"})]}, paths, "sonnet")
+    _, paths = (
+        llm.pack_schema(OUTER) if hasattr(llm, "pack_schema") else llm_api_rules.pack_schema(OUTER)
+    )
+    out = llm_api_rules.unpack(
+        {"status": "ok", "figures": [json.dumps({"a": "x"})]}, paths, "sonnet"
+    )
     assert out["figures"][0] == {"a": "x", "b": []}
     # a wrong type is still a content failure: only absent properties are filled
     with pytest.raises(LLMError, match="schema mismatch inside figures"):
-        llm_api.unpack({"status": "ok", "figures": [json.dumps({"a": 5})]}, paths, "sonnet")
+        llm_api_rules.unpack({"status": "ok", "figures": [json.dumps({"a": 5})]}, paths, "sonnet")

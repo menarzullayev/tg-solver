@@ -9,8 +9,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tgsolver import health, service
+from tgsolver.modules.runtime.infrastructure import health
+from tgsolver import service
 from wiring import ROOT, Base, make_config
+from tgsolver.modules.runtime.domain import health_rules
 
 
 def log_line(ts, level, text):
@@ -76,7 +78,7 @@ class TickTest(Base):
         self.assertTrue(self.svc.health_tick(now + 61))  # the alert comes back on the next check
 
     def test_the_daily_report_goes_out_once_after_nine_tashkent(self):
-        tz = health.TASHKENT
+        tz = health_rules.TASHKENT
         day = dt.datetime(2026, 11, 17, 9, 5, tzinfo=tz).timestamp()
         out = self.svc.health_tick(day)
         self.assertEqual(
@@ -92,7 +94,7 @@ class TickTest(Base):
         self.svc.cfg["health"] = False
         self.assertEqual(
             self.svc.health_tick(
-                dt.datetime(2026, 11, 17, 9, 5, tzinfo=health.TASHKENT).timestamp()
+                dt.datetime(2026, 11, 17, 9, 5, tzinfo=health_rules.TASHKENT).timestamp()
             ),
             [],
         )
@@ -156,7 +158,7 @@ class StopScriptTest(unittest.TestCase):
         import tempfile
 
         with tempfile.TemporaryDirectory() as d:
-            (Path(d) / health.PLANNED_FILE).write_text(
+            (Path(d) / health_rules.PLANNED_FILE).write_text(
                 '{"by":"stop.ps1","pid":4242,"at":1794904073}\n', encoding="utf-8"
             )
             self.assertIn(4242, health.planned_pids(d))

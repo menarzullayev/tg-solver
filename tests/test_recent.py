@@ -7,9 +7,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tgsolver import recent
 from tgsolver.modules.storage.infrastructure.store import Store
+from tgsolver.modules.telegram.domain import recent_format
 from tgsolver.modules.telegram.domain.disclosure import NOTES, REACTION_ASK
+from tgsolver.modules.telegram.infrastructure import recent
 from tgsolver.service import Service
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -65,19 +66,21 @@ class TextTest(unittest.TestCase):
 
     def test_the_answer_line_is_plain_text(self):
         self.assertEqual(recent.answer_line(ANSWER), "A₁B₁=14 — C javob.")
-        self.assertEqual(recent.plain(r"$x^2=\frac{1}{4}\cdot\sqrt{3}$"), "x²=1/4·√3")
+        self.assertEqual(recent_format.plain(r"$x^2=\frac{1}{4}\cdot\sqrt{3}$"), "x²=1/4·√3")
         # TVfizika_group 211275 came out as "_min≈59^° (bunda tg =1/2_s=5/3)"
         self.assertEqual(
-            recent.plain(
+            recent_format.plain(
                 r"$\theta_{min}\approx59^\circ$ (bunda $\mathrm{tg}\,\theta=\frac{1}{2\mu_s}=\frac{5}{3}$)"
             ),
             "θmin≈59° (bunda tg θ=1/2μs=5/3)",
         )
         self.assertEqual(
-            recent.plain(r"$\left(1-\frac{1}{2}\right)\le 3$"), "(1-1/2)≤ 3"
+            recent_format.plain(r"$\left(1-\frac{1}{2}\right)\le 3$"), "(1-1/2)≤ 3"
         )  # \le is not \left
-        self.assertEqual(recent.plain(r"$\int_0^1 x\,dx$, $x\in\mathbb{R}$"), "∫₀¹ x dx, x∈ℝ")
-        self.assertEqual(recent.plain(r"$x^{n+1}$"), "x^(n+1)")
+        self.assertEqual(
+            recent_format.plain(r"$\int_0^1 x\,dx$, $x\in\mathbb{R}$"), "∫₀¹ x dx, x∈ℝ"
+        )
+        self.assertEqual(recent_format.plain(r"$x^{n+1}$"), "x^(n+1)")
 
     ITEMS = [
         (211282, "Devorga tiralgan narvon"),
@@ -102,8 +105,8 @@ class TextTest(unittest.TestCase):
         self.assertIn("#yechimlar", guarded)
 
     def test_long_topics_are_shortened(self):
-        self.assertLessEqual(len(recent.short("x" * 200)), recent.TITLE_CHARS)
-        self.assertLessEqual(len(recent.SUMMARY), 32)
+        self.assertLessEqual(len(recent_format.short("x" * 200)), recent_format.TITLE_CHARS)
+        self.assertLessEqual(len(recent_format.SUMMARY), 32)
 
     def test_the_block_goes_before_the_ai_note(self):
         out = recent.with_block(ANSWER, recent.rich_block(self.CFG, "safe", self.ITEMS))
@@ -184,8 +187,8 @@ class SendTest(unittest.TestCase):
         self.assertNotIn("yechilgan masalalar", text)
         self.assertNotIn("t.me/", text)
         # a line-leading "#word" becomes a big heading in rich Markdown (2026-12-08 review): it must be escaped
-        self.assertIn(recent.RICH_HASHTAG, text)
-        self.assertFalse([l for l in text.split(chr(10)) if l.startswith(recent.HASHTAG)])
+        self.assertIn(recent_format.RICH_HASHTAG, text)
+        self.assertFalse([l for l in text.split(chr(10)) if l.startswith(recent_format.HASHTAG)])
 
     def test_a_rich_answer_closes_with_the_reaction_ask_after_the_note(self):
         self.svc.cfg["pages_only"] = []

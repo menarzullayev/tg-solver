@@ -10,10 +10,12 @@ import time
 import unittest
 
 from rawsql import raw
-from tgsolver import llm, service
+from tgsolver.modules.solve.infrastructure import llm
+from tgsolver import service
 from tgsolver.modules.telegram.infrastructure.mcp_client import McpClient
 from tgsolver.modules.storage.infrastructure.store import Store
 from wiring import GROUP, HER, ME, Base, FakeTg, make_config
+from tgsolver.modules.solve.domain import llm_errors
 
 PAUSE = 0.3
 
@@ -120,7 +122,7 @@ class OrderAndOverlapTest(WorkersBase):
 
 class FailureIsolationTest(WorkersBase):
     def test_an_exception_in_one_worker_stops_nobody_and_loses_no_batch(self):
-        self.probe.fail["ga"] = llm.LLMError("opus: timeout after 300s")
+        self.probe.fail["ga"] = llm_errors.LLMError("opus: timeout after 300s")
         self.add(10, chat="ga", sender=1)
         self.add(20, chat="gb", sender=2)
         self.add(21, chat="gb", sender=3)

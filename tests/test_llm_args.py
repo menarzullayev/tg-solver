@@ -8,7 +8,8 @@ import subprocess
 import unittest
 from unittest import mock
 
-from tgsolver import llm
+from tgsolver.modules.solve.domain import llm_errors
+from tgsolver.modules.solve.infrastructure import llm
 
 RESULT = json.dumps(
     {
@@ -39,7 +40,7 @@ class ArgsTest(unittest.TestCase):
         with mock.patch.object(llm.subprocess, "run", side_effect=fake_run):
             try:
                 llm.run("haiku", system, "2+2?", {"type": "object"})
-            except llm.LLMError:
+            except llm_errors.LLMError:
                 pass  # only the arguments matter here
         self.assertNotIn("--system-prompt", seen["cmd"])
         self.assertLess(sum(len(a) for a in seen["cmd"]), 32767 - 5000)

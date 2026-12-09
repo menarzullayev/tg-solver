@@ -20,7 +20,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any, cast
 
-from tgsolver import backlog, grouprules, health, housekeeping, lifecycle, llm
+from tgsolver import grouprules, housekeeping
 from tgsolver.grouprules import GroupRules
 from tgsolver.modules.checks.domain import arith, autofix, bio, chem
 from tgsolver.modules.checks.domain.lint import lint_reply, place_figure, place_figures
@@ -28,9 +28,10 @@ from tgsolver.modules.commands.application.owner import CommandsMixin
 from tgsolver.modules.commands.application.owner import command_note as command_note
 from tgsolver.modules.drawing.domain.plaintext import plain
 from tgsolver.modules.drawing.infrastructure import figure, handwrite
-from tgsolver.modules.runtime.infrastructure import ops
+from tgsolver.modules.runtime.infrastructure import health, lifecycle, ops
 from tgsolver.modules.scheduler.application.jobs import PreDoneError as PreDoneError
 from tgsolver.modules.scheduler.application.jobs import SchedulerMixin
+from tgsolver.modules.scheduler.infrastructure import backlog
 from tgsolver.modules.solve.application.answers import (
     chain_only,
     clean_question,
@@ -58,8 +59,8 @@ from tgsolver.modules.solve.application.contracts import (
     WRITE_IN,
 )
 from tgsolver.modules.solve.application.prompts import prompt
-from tgsolver.modules.solve.domain import langcheck_rules
-from tgsolver.modules.solve.infrastructure import langcheck
+from tgsolver.modules.solve.domain import langcheck_rules, llm_errors
+from tgsolver.modules.solve.infrastructure import langcheck, llm
 from tgsolver.modules.storage.domain import retry_policy as policy
 from tgsolver.modules.storage.infrastructure import mirror
 from tgsolver.modules.storage.infrastructure.mirror import SqlMirror
@@ -901,7 +902,7 @@ class Service(CommandsMixin, OutboxMixin, SchedulerMixin):
                         (),
                         self.timeout("lang_fix"),
                     )["message"]
-                except llm.LLMError as e:
+                except llm_errors.LLMError as e:
                     log.warning("%s/%s: lang_fix failed: %s", chat, ids, e)
                     candidate = None
                 lp = langcheck_rules.lint_language(candidate, expected) if candidate else lp
@@ -1222,7 +1223,7 @@ class Service(CommandsMixin, OutboxMixin, SchedulerMixin):
                 paths,
                 self.timeout("solve_assumed"),
             )
-        except llm.LLMError as e:
+        except llm_errors.LLMError as e:
             log.warning("%s: assume-and-state call failed: %s", chat, e)
             self.count("assumed_failed")
             return None
