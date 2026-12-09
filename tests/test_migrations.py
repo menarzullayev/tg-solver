@@ -52,6 +52,18 @@ def test_upgrade_adds_missing_tables_and_keeps_rows(old_file: Path) -> None:
     _expect({"mirror", "retry_queue", "retry_meta"} <= set(after_tables), True)
 
 
+def test_aiosqlite_url_runs_the_same_migration(
+    old_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # CI's sqlite leg sets the +aiosqlite form; it must migrate the same file the pysqlite way
+    monkeypatch.setenv("DATABASE_URL", f"sqlite+aiosqlite:///{old_file.as_posix()}")
+    before_tables, before_rows = _state(old_file)
+    command.upgrade(_cfg(), "head")
+    after_tables, after_rows = _state(old_file)
+    _expect(after_rows, before_rows)
+    _expect(set(before_tables) <= set(after_tables), True)
+
+
 def test_downgrade_drops_nothing(old_file: Path) -> None:
     command.upgrade(_cfg(), "head")
     tables, rows = _state(old_file)
