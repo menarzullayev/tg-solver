@@ -25,6 +25,8 @@ dev = [
     "fonttools",
     "ruff>=0.17.6,<0.18",
     "mypy>=2.4.1,<3",
+    "asyncpg>=0.32.0",
+    "asyncmy>=0.2.18",
 ]
 
 [build-system]

@@ -36,6 +36,7 @@ from sqlalchemy import (
     Index,
     Integer,
     MetaData,
+    String,
     Table,
     Text,
     delete,
@@ -115,9 +116,9 @@ metadata = MetaData()
 retry_queue = Table(
     "retry_queue",
     metadata,
-    Column("chat", Text, primary_key=True),
+    Column("chat", String(255), primary_key=True),
     Column("last_msg_id", Integer, primary_key=True),
-    Column("kind", Text, primary_key=True, server_default="batch"),
+    Column("kind", String(64), primary_key=True, server_default="batch"),
     Column("first_failed", Float),
     Column("attempts", Integer),
     Column("next_attempt", Float),
@@ -130,7 +131,7 @@ Index("retry_queue_status", retry_queue.c.status, retry_queue.c.next_attempt)
 retry_meta = Table(
     "retry_meta",
     metadata,
-    Column("k", Text, primary_key=True),
+    Column("k", String(255), primary_key=True),
     Column("v", Float),
 )
 

@@ -24,7 +24,19 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, cast
 
-from sqlalchemy import Column, Float, Integer, MetaData, Table, Text, func, insert, select, update
+from sqlalchemy import (
+    Column,
+    Float,
+    Integer,
+    MetaData,
+    String,
+    Table,
+    Text,
+    func,
+    insert,
+    select,
+    update,
+)
 
 from .db import Database
 from .mcp_client import McpClient, McpError
@@ -37,8 +49,8 @@ metadata = MetaData()
 mirror_rows = Table(
     "mirror",
     metadata,
-    Column("server", Text, primary_key=True),
-    Column("chat", Text, primary_key=True),
+    Column("server", String(255), primary_key=True),
+    Column("chat", String(255), primary_key=True),
     Column("id", Integer, primary_key=True, autoincrement=False),
     Column("ts", Float),
     Column("media", Text),

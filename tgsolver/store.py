@@ -10,6 +10,7 @@ from sqlalchemy import (
     Float,
     Integer,
     MetaData,
+    String,
     Table,
     Text,
     and_,
@@ -31,7 +32,7 @@ metadata = MetaData()
 messages = Table(
     "messages",
     metadata,
-    Column("chat", Text, primary_key=True),
+    Column("chat", String(255), primary_key=True),
     Column("id", Integer, primary_key=True, autoincrement=False),
     Column("sender_id", Integer),
     Column("sender", Text),
@@ -44,10 +45,10 @@ messages = Table(
 sent = Table(
     "sent",
     metadata,
-    Column("chat", Text, primary_key=True),
+    Column("chat", String(255), primary_key=True),
     Column("msg_id", Integer, primary_key=True, autoincrement=False),
     Column("first_id", Integer),
-    Column("kind", Text),
+    Column("kind", String(64)),
     Column("origin_chat", Text),
     Column("target_id", Integer),
     Column("batch_ids", Text),
@@ -100,7 +101,7 @@ dm_out = Table(
 health_alerts = Table(
     "health_alerts",
     metadata,
-    Column("type", Text, primary_key=True),
+    Column("type", String(255), primary_key=True),
     Column("first_seen", Float),
     Column("last_sent", Float),
     Column("state", Text),
@@ -108,7 +109,7 @@ health_alerts = Table(
 survival = Table(
     "survival",
     metadata,
-    Column("chat", Text, primary_key=True),
+    Column("chat", String(255), primary_key=True),
     Column("msg_id", Integer, primary_key=True, autoincrement=False),
     Column("checked", Float),
     Column("alive", Integer),
