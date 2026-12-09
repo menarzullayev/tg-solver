@@ -11,12 +11,11 @@ from typing import Any
 
 from sqlalchemy import delete, insert, select
 
-from .store import sent, survival
-
-SURVIVAL_DELAY = 600  # 10 minutes, as decided
-SURVIVAL_WINDOW = (
-    6 * 3600
-)  # older answers are not looked at any more (a restart must not re-check a week)
+from tgsolver.modules.storage.domain.survival_policy import (
+    SURVIVAL_DELAY,
+    SURVIVAL_WINDOW,
+)
+from tgsolver.modules.storage.infrastructure.tables import sent, survival
 
 
 def due(store: Any, chats: Any, now: Any = None) -> Any:
@@ -40,17 +39,6 @@ def due(store: Any, chats: Any, now: Any = None) -> Any:
     return [(c, m) for c, m in rows if (c, m) not in done]
 
 
-def gone(result: Any, msg_id: Any) -> Any:
-    """True when a get_messages result shows the message as removed (empty, or not returned at all)."""
-    data = result.get("data") if isinstance(result, dict) else result
-    if isinstance(data, dict):
-        data = data.get("results") or data.get("data")
-    for m in data or []:
-        if isinstance(m, dict) and m.get("id") == msg_id:
-            return bool(m.get("empty"))
-    return True
-
-
 def record(store: Any, chat: Any, msg_id: Any, alive: Any, now: Any = None) -> Any:
     """Store the verdict; True when this removal is the second in a row in that chat."""
     with store.db.transaction() as tx:
@@ -67,3 +55,13 @@ def record(store: Any, chat: Any, msg_id: Any, alive: Any, now: Any = None) -> A
             )
         )
     return not alive and bool(last) and last[0][0] == 0
+
+
+class SqlSurvival:
+    """The survival checks as SurvivalPort."""
+
+    def due(self, *args: Any, **kwargs: Any) -> Any:
+        return due(*args, **kwargs)
+
+    def record(self, *args: Any, **kwargs: Any) -> Any:
+        return record(*args, **kwargs)

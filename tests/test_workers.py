@@ -12,7 +12,7 @@ import unittest
 from rawsql import raw
 from tgsolver import llm, service
 from tgsolver.mcp_client import McpClient
-from tgsolver.store import Store
+from tgsolver.modules.storage.infrastructure.store import Store
 from wiring import GROUP, HER, ME, Base, FakeTg, make_config
 
 PAUSE = 0.3

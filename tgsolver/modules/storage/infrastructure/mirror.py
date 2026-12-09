@@ -38,10 +38,10 @@ from sqlalchemy import (
     update,
 )
 
-from .db import Database
-from .mcp_client import McpClient, McpError
-from .store import sender_of
-from .watch import Watcher
+from tgsolver.db import Database
+from tgsolver.mcp_client import McpClient, McpError
+from tgsolver.modules.telegram.domain.messages import sender_of
+from tgsolver.watch import Watcher
 
 log = logging.getLogger("tg-solver.mirror")
 
@@ -602,3 +602,16 @@ def start(cfg: Any, data_dir: Any, db_path: Any) -> Any:
         ", ".join(f"user {e['user_id']}@{e['server']}" for e in entries) or "none",
     )
     return mirror, stop
+
+
+class SqlMirror:
+    """The mirror list as MirrorPort."""
+
+    def add_user(self, *args: Any, **kwargs: Any) -> Any:
+        return add_user(*args, **kwargs)
+
+    def remove_user(self, *args: Any, **kwargs: Any) -> Any:
+        return remove_user(*args, **kwargs)
+
+    def describe(self, *args: Any, **kwargs: Any) -> Any:
+        return describe(*args, **kwargs)

@@ -8,9 +8,9 @@ import string
 from hypothesis import given
 from hypothesis import strategies as st
 
-from tgsolver import stats
 from tgsolver.control import GROUP_COMMANDS, MAX_ARG_CHARS, ME_COMMANDS, chat_name, parse_command
-from tgsolver.store import parse_sender
+from tgsolver.modules.storage.domain import stats_text
+from tgsolver.modules.storage.infrastructure.store import parse_sender
 
 KNOWN = GROUP_COMMANDS | ME_COMMANDS
 NAME_RE = st.from_regex(r"[A-Za-z][A-Za-z0-9_]{3,31}", fullmatch=True)
@@ -56,13 +56,13 @@ def test_chat_name_is_a_valid_username_or_none(raw: str) -> None:
 
 @given(st.integers(min_value=1, max_value=3650))
 def test_period_accepts_1_to_3650_days(days: int) -> None:
-    _expect(stats.parse_period(str(days)), days)
+    _expect(stats_text.parse_period(str(days)), days)
 
 
 @given(st.integers(min_value=3651, max_value=10**9))
 def test_period_rejects_more_than_3650_days(days: int) -> None:
     try:
-        stats.parse_period(str(days))
+        stats_text.parse_period(str(days))
     except ValueError:
         return
     raise AssertionError(f"{days} days accepted")

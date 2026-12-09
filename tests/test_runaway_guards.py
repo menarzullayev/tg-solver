@@ -5,7 +5,8 @@ import subprocess
 import unittest
 from unittest import mock
 
-from tgsolver import llm, retry, service
+from tgsolver import llm, service
+from tgsolver.modules.storage.domain import retry_policy
 from wiring import Base
 
 OK = json.dumps(
@@ -79,7 +80,7 @@ class CommandLineTest(unittest.TestCase):
         _, err = run_with(BUDGET, max_budget_usd=0.05)
         self.assertIsInstance(err, llm.LLMError)
         self.assertIn("budget exceeded", str(err))
-        self.assertEqual(retry.classify_error(err), retry.BUDGET)
+        self.assertEqual(retry_policy.classify_error(err), retry_policy.BUDGET)
         self.assertEqual(llm.usage_here()["cost"], 0.07)  # what it spent is still booked
 
     def test_a_timeout_is_a_timeout_error_with_one_retry(self):
@@ -89,7 +90,7 @@ class CommandLineTest(unittest.TestCase):
         with mock.patch.object(llm.subprocess, "run", side_effect=boom):
             with self.assertRaises(llm.LLMError) as cm:
                 llm.run("opus", "s", "t", {}, timeout=300)
-        self.assertEqual(retry.classify_error(cm.exception), retry.TIMEOUT)
+        self.assertEqual(retry_policy.classify_error(cm.exception), retry_policy.TIMEOUT)
 
 
 class ServiceGuardsTest(Base):

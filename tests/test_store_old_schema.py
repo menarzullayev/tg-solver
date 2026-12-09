@@ -8,7 +8,7 @@ test simulates the old build.
 import sqlite3
 from pathlib import Path
 
-from tgsolver.store import Store
+from tgsolver.modules.storage.infrastructure.store import Store
 
 OLD_SCHEMA = """
 CREATE TABLE IF NOT EXISTS messages (

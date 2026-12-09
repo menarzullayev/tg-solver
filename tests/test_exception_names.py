@@ -1,6 +1,6 @@
 """The renamed exceptions still classify as content: retry matches type(e).__name__ (0007 PR B)."""
 
-from tgsolver import retry
+from tgsolver.modules.storage.domain import retry_policy
 from tgsolver.service import NoMediaError, UnrenderedPagesError
 
 
@@ -10,9 +10,12 @@ def _expect(actual: object, expected: object) -> None:
 
 
 def test_no_media_error_with_its_message_is_content() -> None:
-    _expect(retry.classify_error(NoMediaError("download of @g/5 produced no file")), retry.CONTENT)
+    _expect(
+        retry_policy.classify_error(NoMediaError("download of @g/5 produced no file")),
+        retry_policy.CONTENT,
+    )
 
 
 def test_unrendered_pages_error_with_its_message_is_content() -> None:
     exc = UnrenderedPagesError("formula drawn as plain text: $x^2$")
-    _expect(retry.classify_error(exc), retry.CONTENT)
+    _expect(retry_policy.classify_error(exc), retry_policy.CONTENT)

@@ -49,7 +49,7 @@ if str(ROOT) not in sys.path:
 from tgsolver.llm import media_type  # noqa: E402
 from tgsolver.modules.drawing.domain.plaintext import plain  # noqa: E402
 from tgsolver.modules.drawing.domain.schema import FIGURE_SCHEMA  # noqa: E402  (pure schema, no Telegram)
-from tgsolver.store import Store  # noqa: E402
+from tgsolver.modules.storage.infrastructure.store import Store  # noqa: E402
 
 HOME = Path.home() / ".tg-solver"
 EVAL = HOME / "eval-m1"

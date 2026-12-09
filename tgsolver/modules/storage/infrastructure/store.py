@@ -1,18 +1,10 @@
 """State: every seen message, and one job row per processed request (SQLAlchemy Core, see db.py)."""
 
-import re
 import time
 from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
-    Column,
-    Float,
-    Integer,
-    MetaData,
-    String,
-    Table,
-    Text,
     and_,
     bindparam,
     delete,
@@ -23,104 +15,42 @@ from sqlalchemy import (
     update,
 )
 
-from .db import Database, Tx
-
-metadata = MetaData()
-
-# Table and column names are the live state.db ones: an old file keeps working (Alembic 0001 creates only
-# what is missing, 0008.43).
-messages = Table(
-    "messages",
-    metadata,
-    Column("chat", String(255), primary_key=True),
-    Column("id", Integer, primary_key=True, autoincrement=False),
-    Column("sender_id", Integer),
-    Column("sender", Text),
-    Column("ts", Float),
-    Column("text", Text),
-    Column("media", Text),
-    Column("reply_to", Integer),
-    Column("status", Text),
+from tgsolver.db import Database, Tx
+from tgsolver.modules.storage.infrastructure.tables import (
+    dm_optout as dm_optout,
 )
-sent = Table(
-    "sent",
-    metadata,
-    Column("chat", String(255), primary_key=True),
-    Column("msg_id", Integer, primary_key=True, autoincrement=False),
-    Column("first_id", Integer),
-    Column("kind", String(64)),
-    Column("origin_chat", Text),
-    Column("target_id", Integer),
-    Column("batch_ids", Text),
-    Column("text", Text),
-    Column("figure", Text),
-    Column("created", Float),
-    Column("deleted", Integer, server_default="0"),
+from tgsolver.modules.storage.infrastructure.tables import (
+    dm_out as dm_out,
 )
-jobs = Table(
-    "jobs",
-    metadata,
-    Column("job", Integer, primary_key=True),
-    Column("chat", Text),
-    Column("sender_id", Integer),
-    Column("msg_ids", Text),
-    Column("created", Float),
-    Column("outcome", Text),
-    Column("detail", Text),
-    Column("answer", Text),
-    sqlite_autoincrement=True,
+from tgsolver.modules.storage.infrastructure.tables import (
+    health_alerts as health_alerts,
 )
-usage = Table(
-    "usage",
-    metadata,
-    Column("ts", Float),
-    Column("chat", Text),
-    Column("msg_id", Integer),
-    Column("stage", Text),
-    Column("model", Text),
-    Column("input", Integer),
-    Column("cache_create", Integer),
-    Column("cache_read", Integer),
-    Column("output", Integer),
-    Column("cost", Float),
+from tgsolver.modules.storage.infrastructure.tables import (
+    jobs as jobs,
 )
-dm_out = Table(
-    "dm_out",
-    metadata,
-    Column("id", Integer, primary_key=True),
-    Column("ts", Float),
-    Column("group_chat", Text),
-    Column("task_msg", Integer),
-    Column("asker_id", Integer),
-    Column("answer_ids", Text),
-    Column("dm_ids", Text),
-    Column("status", Text),
-    Column("error", Text),
-    sqlite_autoincrement=True,
+from tgsolver.modules.storage.infrastructure.tables import (
+    messages as messages,
 )
-health_alerts = Table(
-    "health_alerts",
-    metadata,
-    Column("type", String(255), primary_key=True),
-    Column("first_seen", Float),
-    Column("last_sent", Float),
-    Column("state", Text),
+from tgsolver.modules.storage.infrastructure.tables import (
+    metadata as metadata,
 )
-survival = Table(
-    "survival",
-    metadata,
-    Column("chat", String(255), primary_key=True),
-    Column("msg_id", Integer, primary_key=True, autoincrement=False),
-    Column("checked", Float),
-    Column("alive", Integer),
+from tgsolver.modules.storage.infrastructure.tables import (
+    sent as sent,
 )
-dm_optout = Table(
-    "dm_optout",
-    metadata,
-    Column("user_id", Integer, primary_key=True, autoincrement=False),
-    Column("ts", Float),
-    Column("reason", Text),
-    Column("text", Text),
+from tgsolver.modules.storage.infrastructure.tables import (
+    survival as survival,
+)
+from tgsolver.modules.storage.infrastructure.tables import (
+    usage as usage,
+)
+from tgsolver.modules.telegram.domain.messages import (
+    SENDER_ID as SENDER_ID,
+)
+from tgsolver.modules.telegram.domain.messages import (
+    parse_sender as parse_sender,
+)
+from tgsolver.modules.telegram.domain.messages import (
+    sender_of as sender_of,
 )
 
 # Prebuilt statements for the hot paths: a new statement object costs ~0.1 ms of cache-key work per call.
@@ -139,28 +69,6 @@ _MESSAGE_INSERT = insert(messages).values(
     reply_to=bindparam("reply_to"),
     status=bindparam("status"),
 )
-
-SENDER_ID = re.compile(r"\[id=(-?\d+)\]\s*$")
-
-
-def parse_sender(sender: str) -> Any:
-    """'Name (@user) [id=123]' -> (123, 'Name (@user)')."""
-    m = SENDER_ID.search(sender or "")
-    if not m:
-        return 0, (sender or "").strip()
-    return int(m.group(1)), sender[: m.start()].strip()
-
-
-def sender_of(message: dict[str, Any]) -> Any:
-    """(sender id, display name) of a message from the Telegram server. Newer chigwell/telegram-mcp sends
-    the id in its own "sender_id" field and only the name in "sender"; the older one writes
-    "Name (@user) [id=123]". Both are read, the separate field first (2026-11-10)."""
-    sid, name = parse_sender(message.get("sender", ""))
-    raw = message.get("sender_id")
-    try:
-        return (int(raw) if raw is not None and str(raw).lstrip("-").isdigit() else sid), name
-    except TypeError, ValueError:
-        return sid, name
 
 
 def _ids(text: Any) -> list[int]:

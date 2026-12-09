@@ -4,7 +4,7 @@ Conventions for people and agents changing this repository. The runtime behaviou
 
 ## Code layout
 
-- `tgsolver/` is the package; `tgsolver/store.py` owns the state tables (SQLAlchemy Core). Put SQL in
+- `tgsolver/` is the package; `tgsolver/modules/storage/infrastructure/store.py` owns the state tables (SQLAlchemy Core). Put SQL in
   `Store` (or the module's own Core tables); no raw SQL outside `tgsolver/` and `tests/rawsql.py`.
 - `tgsolver/i18n.py` renders user-facing texts from `locales/<lang>/*.ftl`. Uzbek (`uz`) is the source
   and the language the bot answers in. LLM prompts (`prompts/`), log lines and model output are not

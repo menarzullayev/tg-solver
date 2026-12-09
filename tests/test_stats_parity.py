@@ -2,7 +2,8 @@
 The expected values are the f-strings the code used on master 724935c, with the same numbers, so a
 changed character fails here."""
 
-from tgsolver import i18n, stats
+from tgsolver import i18n
+from tgsolver.modules.storage.domain import stats_text
 
 DATA = {
     "first": None,
@@ -34,20 +35,22 @@ def _same(new: object, old: object) -> None:
 
 
 def test_period_texts() -> None:
-    _same(stats.period_text(DATA), "oxirgi 7 kun")
-    _same(stats.period_text({**DATA, "days": 1}), "bugun")
+    _same(stats_text.period_text(DATA), "oxirgi 7 kun")
+    _same(stats_text.period_text({**DATA, "days": 1}), "bugun")
     since = {**DATA, "days": None, "first": None}
-    _same(stats.period_text(since).startswith("boshidan (—) "), True)
-    _same(stats.period_text(since).endswith(" gacha"), True)
+    _same(stats_text.period_text(since).startswith("boshidan (—) "), True)
+    _same(stats_text.period_text(since).endswith(" gacha"), True)
 
 
 def test_summary_text_is_the_old_text() -> None:
     t = DATA["total"]
     lines = ["📊 tg-solver statistikasi — oxirgi 7 kun", ""]
     lines.append("Guruhlar: 2 jonli, 1 faol")
-    lines.append(f"Xabarlar: {stats._num(t['msgs'])} · masalalar: {stats._num(t['tasks'])}")
     lines.append(
-        f"Javoblar: {stats._num(t['answers'])} (turibdi {t['alive']}, o'chgan {t['deleted']})"
+        f"Xabarlar: {stats_text._num(t['msgs'])} · masalalar: {stats_text._num(t['tasks'])}"
+    )
+    lines.append(
+        f"Javoblar: {stats_text._num(t['answers'])} (turibdi {t['alive']}, o'chgan {t['deleted']})"
     )
     lines.append(
         f"Qoralama: {t['drafts']} · \"to'g'ri\" tekshiruv: {t['checked']} "
@@ -60,7 +63,7 @@ def test_summary_text_is_the_old_text() -> None:
     )
     lines.append("Eng faol: @g (6 javob)")
     lines.append("Qoralama sabablari: tekshiruv 2")
-    _same(stats.text(DATA), "\n".join(lines)[:1000])
+    _same(stats_text.text(DATA), "\n".join(lines)[:1000])
 
 
 def test_table_headers_and_chart_labels() -> None:
@@ -120,4 +123,4 @@ def test_reason_labels_are_the_old_labels() -> None:
         "takroriy e'tiroz": "takroriy e'tiroz",
     }
     for raw, label in old.items():
-        _same(i18n.text(stats.REASONS[raw]), label)
+        _same(i18n.text(stats_text.REASONS[raw]), label)

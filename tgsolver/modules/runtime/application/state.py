@@ -5,7 +5,7 @@ Service see the same instance attributes as before.
 """
 
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Protocol
 
 
 class ServiceState:
@@ -28,6 +28,10 @@ class ServiceState:
     tg_lock: Any
     timeout: Callable[..., Any]
     attempts: Any
+    retry: RetryPort
+    stats_port: StatsPort
+    mirror_port: MirrorPort
+    survival_port: SurvivalPort
     backlog: Any
     command: Callable[..., Any]
     count: Callable[..., Any]
@@ -46,3 +50,37 @@ class ServiceState:
     sched_lock: Any
     watch: Any
     workers: Any
+
+
+class RetryPort(Protocol):
+    """The retry queue as the scheduler uses it; the service supplies the SQL implementation."""
+
+    def open_db(self, path: Any) -> Any: ...
+    def record_failure(self, db: Any, key: Any, error: Any, now: Any) -> Any: ...
+    def due(self, db: Any, now: Any) -> Any: ...
+    def mark_done(self, db: Any, key: Any) -> Any: ...
+    def status_of(self, db: Any, key: Any) -> Any: ...
+    def attempts_of(self, db: Any, chat: Any, last_id: Any) -> Any: ...
+    def summary_for_stale(self, db: Any, now: Any) -> Any: ...
+
+
+class StatsPort(Protocol):
+    """Owner statistics: queries and the picture; the service supplies the SQL implementation."""
+
+    def compute(self, *args: Any, **kwargs: Any) -> Any: ...
+    def render(self, *args: Any, **kwargs: Any) -> Any: ...
+
+
+class MirrorPort(Protocol):
+    """The mirror list of the owner's commands; the service supplies the implementation."""
+
+    def add_user(self, *args: Any, **kwargs: Any) -> Any: ...
+    def remove_user(self, *args: Any, **kwargs: Any) -> Any: ...
+    def describe(self, *args: Any, **kwargs: Any) -> Any: ...
+
+
+class SurvivalPort(Protocol):
+    """Message survival checks of the scheduler; the service supplies the SQL implementation."""
+
+    def due(self, *args: Any, **kwargs: Any) -> Any: ...
+    def record(self, *args: Any, **kwargs: Any) -> Any: ...
