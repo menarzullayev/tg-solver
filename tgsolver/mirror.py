@@ -351,8 +351,8 @@ class Mirror:
         wanted = {u["who"]: u for u in users}
         for who in list(self.resolved):
             if who not in wanted:
-                del self.resolved[who]
-                log.info("mirror: %s removed from the live list", who)
+                gone = self.resolved.pop(who) or {}
+                log.info("mirror: user %s removed from the live list", gone.get("user_id"))
         for who, u in wanted.items():
             if self.resolved.get(who):
                 continue
@@ -365,10 +365,12 @@ class Mirror:
                     "user_id": uid,
                     "label": u.get("label") or name,
                 }
-                log.info("mirror: %s added to the live list (id %s)", who, uid)
+                log.info("mirror: user %s added to the live list", uid)
             except Exception as err:  # not found now: tried again on the next tick
                 self.resolved[who] = None
-                log.warning("mirror: cannot resolve %s: %s", who, str(err)[:160])
+                log.warning(
+                    "mirror: a configured user cannot be resolved yet: %s", type(err).__name__
+                )
         self.entries = self.static + [e for e in self.resolved.values() if e]
 
     def resolve(self, server: Any, who: Any) -> Any:
@@ -597,6 +599,6 @@ def start(cfg: Any, data_dir: Any, db_path: Any) -> Any:
     ).start()
     log.info(
         "mirror: started, config entries: %s",
-        ", ".join(f"{e['label']}@{e['server']}" for e in entries) or "none",
+        ", ".join(f"user {e['user_id']}@{e['server']}" for e in entries) or "none",
     )
     return mirror, stop
