@@ -7,7 +7,8 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
-from tgsolver.service import BOT_SENDER, Service
+from tgsolver.modules.telegram.domain.messages import BOT_SENDER
+from tgsolver.service import Service
 
 ROOT = Path(__file__).resolve().parent.parent
 

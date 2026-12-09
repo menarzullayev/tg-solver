@@ -4,6 +4,7 @@ before when the server has no event tools, and fold the newer sender fields back
 import unittest
 
 from tgsolver import service
+from tgsolver.modules.telegram.domain.messages import BOT_SENDER
 from tgsolver.mcp_client import McpError, legacy_senders
 from tgsolver.watch import Watcher
 
@@ -134,9 +135,9 @@ class LegacySenderTest(unittest.TestCase):
 
     def test_the_service_reads_ids_and_bots_from_the_folded_string(self):
         new = {"sender": "Lols Anti Spam", "sender_id": 5367866773, "username": "LolsBot"}
-        self.assertIsNone(service.BOT_SENDER.search(new["sender"]))  # unfolded: a bot looks human
+        self.assertIsNone(BOT_SENDER.search(new["sender"]))  # unfolded: a bot looks human
         folded = legacy_senders({"results": [dict(new)]})["results"][0]
-        self.assertIsNotNone(service.BOT_SENDER.search(folded["sender"]))
+        self.assertIsNotNone(BOT_SENDER.search(folded["sender"]))
         self.assertEqual(service.sender_of(folded)[0], 5367866773)
 
     def test_payloads_without_messages_pass_through(self):
