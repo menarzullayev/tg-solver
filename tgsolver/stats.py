@@ -10,21 +10,22 @@ from typing import Any, cast
 
 from sqlalchemy import desc, distinct, func, select
 
+from . import i18n
 from .store import jobs, messages, sent, usage
 
 OWNERS_KEY = "owner_ids"
 THANKS = re.compile(r"ra[xh]mat|рахмат|raxmat|baraka|spasibo|спасибо", re.I)
 INK, RED, GREY, GRID = "#1d3f8f", "#c62828", "#5f6b7a", "#dde6f3"
 REASONS = {
-    "draft_need_clarification": "aniqlashtirish kerak",
-    "draft_cannot_solve": "yechib bo'lmaydi",
-    "tekshiruv": "tekshiruv o'tmadi",
-    "shart o'zgartirildi": "shart o'zgargan",
-    "kimyo tekshiruvi": "kimyo tekshiruvi",
-    "varaqda formula chizilmadi": "formula chizilmadi",
-    "ishonch past": "ishonch past",
-    "chizma so'ralgan, lekin chizma tekshiruvdan o'tmadi": "chizma o'tmadi",
-    "takroriy e'tiroz": "takroriy e'tiroz",
+    "draft_need_clarification": "stats-reason-clarify",
+    "draft_cannot_solve": "stats-reason-cannot-solve",
+    "tekshiruv": "stats-reason-check",
+    "shart o'zgartirildi": "stats-reason-condition",
+    "kimyo tekshiruvi": "stats-reason-chem",
+    "varaqda formula chizilmadi": "stats-reason-formula",
+    "ishonch past": "stats-reason-low-confidence",
+    "chizma so'ralgan, lekin chizma tekshiruvdan o'tmadi": "stats-reason-figure",
+    "takroriy e'tiroz": "stats-reason-objection",
 }
 
 
@@ -173,7 +174,12 @@ def _compute(tx: Any, since: Any, owners: Any, drafts_chat: Any, live_chats: Any
         key = o if o != "draft" else (d or "").split(":")[0].split("(")[0].strip()
         if key.startswith(("qoralama rejimi", "replay rejimi")):
             continue
-        reasons[REASONS.get(key, key[:24] or "boshqa")] += 1
+        label = (
+            i18n.text(REASONS[key])
+            if key in REASONS
+            else key[:24] or i18n.text("stats-reason-other")
+        )
+        reasons[label] += 1
     stages = q(
         select(
             usage.c.stage,
@@ -233,38 +239,54 @@ def period_text(data: Any) -> Any:
     first = dt.datetime.fromtimestamp(data["first"]).strftime("%Y-%m-%d") if data["first"] else "—"
     now = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
     if data["days"] is None:
-        return f"boshidan ({first}) {now} gacha"
-    return "bugun" if data["days"] == 1 else f"oxirgi {data['days']} kun"
+        return i18n.text("stats-period-since", first=first, now=now)
+    if data["days"] == 1:
+        return i18n.text("stats-period-today")
+    return i18n.text("stats-period-days", days=data["days"])
 
 
 def text(data: Any) -> Any:
     """The summary under the pictures; short enough for an album caption (1024 characters)."""
     t, rows = data["total"], data["rows"]
-    lines = [f"📊 tg-solver statistikasi — {period_text(data)}", ""]
-    lines.append(f"Guruhlar: {data['live']} jonli, {len(rows)} faol")
-    lines.append(f"Xabarlar: {_num(t['msgs'])} · masalalar: {_num(t['tasks'])}")
-    lines.append(f"Javoblar: {_num(t['answers'])} (turibdi {t['alive']}, o'chgan {t['deleted']})")
+    lines = [i18n.text("stats-header", period=period_text(data)), ""]
+    lines.append(i18n.text("stats-groups", live=data["live"], active=len(rows)))
+    lines.append(i18n.text("stats-messages", msgs=_num(t["msgs"]), tasks=_num(t["tasks"])))
     lines.append(
-        f"Qoralama: {t['drafts']} · \"to'g'ri\" tekshiruv: {t['checked']} · chizmali: {data['figures']}"
+        i18n.text(
+            "stats-answers", answers=_num(t["answers"]), alive=t["alive"], deleted=t["deleted"]
+        )
+    )
+    lines.append(
+        i18n.text("stats-drafts", drafts=t["drafts"], checked=t["checked"], figures=data["figures"])
     )
     if t["wait"] is not None:
-        lines.append(f"Javob vaqti (mediana): {t['wait']:.1f} daq".replace(".", ","))
-    lines.append(f'"Rahmat" reply\'lari: {t["thanks"]}')
+        lines.append(i18n.text("stats-wait", wait=f"{t['wait']:.1f}".replace(".", ",")))
+    lines.append(i18n.text("stats-thanks", thanks=t["thanks"]))
     if data["priced"] and t["cost"]:
         lines.append(
-            f"Xarajat: ${t['cost']:.2f} · 1 javob ≈ ${t['cost'] / data['priced']:.2f}".replace(
-                ".", ","
+            i18n.text(
+                "stats-cost",
+                cost=f"{t['cost']:.2f}".replace(".", ","),
+                per=f"{t['cost'] / data['priced']:.2f}".replace(".", ","),
             )
         )
     if data["usage_from"] and (data["days"] is None or _since(data["days"]) < data["usage_from"]):
         lines.append(
-            f"(xarajat {dt.datetime.fromtimestamp(data['usage_from']).strftime('%m-%d')} dan yozilgan)"
+            i18n.text(
+                "stats-usage-from",
+                date=dt.datetime.fromtimestamp(data["usage_from"]).strftime("%m-%d"),
+            )
         )
     if rows:
         top = rows[0]
-        lines.append(f"Eng faol: {top['chat']} ({top['answers']} javob)")
+        lines.append(i18n.text("stats-top", chat=top["chat"], answers=top["answers"]))
     if data["reasons"]:
-        lines.append("Qoralama sabablari: " + ", ".join(f"{k} {v}" for k, v in data["reasons"][:4]))
+        lines.append(
+            i18n.text(
+                "stats-reasons",
+                list=", ".join(f"{k} {v}" for k, v in data["reasons"][:4]),
+            )
+        )
     out = "\n".join(lines)
     return out[:1000]
 
@@ -279,26 +301,26 @@ def render(data: Any, out_dir: Any) -> Any:
 
     paths = []
     head = [
-        "Guruh",
-        "Jonli",
-        "Xabar",
-        "Odam",
-        "Masala",
-        "Javob",
-        "Turibdi",
-        "O'chgan",
-        "Qoralama",
-        "To'g'ri",
-        "Kutish",
-        "Rahmat",
-        "Xarajat",
+        i18n.text("stats-h-group"),
+        i18n.text("stats-h-live"),
+        i18n.text("stats-h-msgs"),
+        i18n.text("stats-h-people"),
+        i18n.text("stats-h-tasks"),
+        i18n.text("stats-h-answers"),
+        i18n.text("stats-h-alive"),
+        i18n.text("stats-h-deleted"),
+        i18n.text("stats-h-drafts"),
+        i18n.text("stats-h-checked"),
+        i18n.text("stats-h-wait"),
+        i18n.text("stats-h-thanks"),
+        i18n.text("stats-h-cost"),
     ]
     body = []
     for r in data["rows"]:
         body.append(
             [
                 r["chat"][:26],
-                "ha" if r["live"] else "—",
+                i18n.text("stats-yes") if r["live"] else "—",
                 _num(r["msgs"]),
                 r["people"],
                 r["tasks"],
@@ -315,7 +337,7 @@ def render(data: Any, out_dir: Any) -> Any:
     t = data["total"]
     body.append(
         [
-            "JAMI",
+            i18n.text("stats-total"),
             data["live"],
             _num(t["msgs"]),
             "",
@@ -360,7 +382,13 @@ def render(data: Any, out_dir: Any) -> Any:
         if j == 0 and i > 0:
             cast(Any, cell.get_text()).set_ha("left")
             cast(Any, cell)._loc = "left"
-    ax.set_title(f"Guruhlar — {period_text(data)}", color=INK, fontsize=14, loc="left", pad=8)
+    ax.set_title(
+        i18n.text("stats-chart-groups", period=period_text(data)),
+        color=INK,
+        fontsize=14,
+        loc="left",
+        pad=8,
+    )
     p = out_dir / "stat_groups.png"
     fig.savefig(p, bbox_inches="tight", facecolor="white")
     plt.close(fig)
@@ -380,7 +408,7 @@ def render(data: Any, out_dir: Any) -> Any:
         ]
         fig, ax = plt.subplots(figsize=(12, 4.6), dpi=150)
         x = range(len(days))
-        bars = ax.bar(x, answers, color=INK, alpha=0.85, label="Javoblar")
+        bars = ax.bar(x, answers, color=INK, alpha=0.85, label=i18n.text("stats-chart-answers"))
         for b, v in zip(bars, answers):
             if v:
                 ax.text(
@@ -392,7 +420,7 @@ def render(data: Any, out_dir: Any) -> Any:
                     fontsize=9,
                     color=INK,
                 )
-        ax.set_ylabel("Javoblar", color=INK)
+        ax.set_ylabel(i18n.text("stats-chart-answers"), color=INK)
         ax.set_xticks(list(x))
         ax.set_xticklabels([d.strftime("%m-%d") for d in days], rotation=45, ha="right", fontsize=9)
         ax.spines[["top", "right"]].set_visible(False)
@@ -407,12 +435,12 @@ def render(data: Any, out_dir: Any) -> Any:
                 color=RED,
                 marker="o",
                 lw=2,
-                label="Xarajat, $",
+                label=i18n.text("stats-chart-cost"),
             )
-            ax2.set_ylabel("Xarajat, $", color=RED)
+            ax2.set_ylabel(i18n.text("stats-chart-cost"), color=RED)
             ax2.spines[["top"]].set_visible(False)
             ax2.set_ylim(bottom=0)
-        ax.set_title("Kunlar bo'yicha (oxirgi 30 kun gacha)", color=INK, fontsize=13, loc="left")
+        ax.set_title(i18n.text("stats-chart-daily"), color=INK, fontsize=13, loc="left")
         fig.tight_layout()
         p = out_dir / "stat_daily.png"
         fig.savefig(p, facecolor="white")
