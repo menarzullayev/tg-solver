@@ -4,7 +4,7 @@ Each expected value is a literal copied from tgsolver/control.py before the move
 with the f-string holes filled as the old code formatted them. A changed character fails here.
 """
 
-from tgsolver import i18n
+from tgsolver import control, i18n
 
 # (key, arguments as the code passes them now, the old Uzbek text)
 CASES = [
@@ -89,3 +89,30 @@ def test_default_language_is_uzbek() -> None:
     # text() has no language argument: it renders the uz bundle, the language the bot answers in
     if i18n._bundle().locales != ["uz"]:
         raise AssertionError(f"bundle locales {i18n._bundle().locales}")
+
+
+# the whole HELP reply, as it was in control.py before the move (master 1f5faa5), byte for byte
+HELP_OLD = (
+    "**tg-solver buyruqlari**\n\nSaved Messages da yoziladi:\n\n`.sta"
+    "tus` — holat va bugungi natijalar\n`.pause` / `.resume` — to'"
+    "xtatish va davom ettirish\n`.live on|off [guruh]` — guruhga y"
+    "uborish yoki faqat qoralama\n`.list` — kuzatilayotgan guruhla"
+    "r\n`.add guruh` / `.del guruh` — guruh qo'shish va olib tashl"
+    "ash\n`.conf [0..1]` — ishonch chegarasi\n`.stat [kun|bugun]` —"
+    " to'liq statistika: guruhlar jadvali va kunlar grafigi\n`.blo"
+    "ck @user` / `.unblock @user` — odamga javob bermaslik\n`.send"
+    " [izoh]` — qoralamaga reply: uni guruhga yuborish\n`.solve ht"
+    "tps://t.me/guruh/123 [ko'rsatma]` — guruhga hech narsa yozma"
+    "sdan, shu xabarni yechish\n`.mirror add @user [nom]` / `.mirr"
+    "or del @user` / `.mirror list` — media nusxalanadigan odamla"
+    "r\n\nGuruhda, xabarga reply qilib yoziladi:\n\n`.solve [ko'rsatm"
+    "a]` — shu masalani yechish\n`.fix izoh` — tizim javobini tuza"
+    "tib, yangisini yuborish\n`.undo` — tizim javobini o'chirish\n\n"
+    "Istalgan kuzatiladigan guruhda reply'siz:\n\n`.stat [kun|bugun"
+    "]` — to'liq statistika shu guruhga"
+)
+
+
+def test_help_reply_is_unchanged() -> None:
+    if control.help_text() != HELP_OLD:
+        raise AssertionError("HELP text changed")
