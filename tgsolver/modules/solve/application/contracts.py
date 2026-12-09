@@ -2,7 +2,7 @@
 
 from typing import Any, cast
 
-from tgsolver import figure
+from tgsolver.modules.drawing.domain.schema import FIGURE_SCHEMA
 
 TRIAGE_SCHEMA = {
     "type": "object",
@@ -51,7 +51,7 @@ SOLVE_SCHEMA = {
         "reading_changed": {"type": "boolean"},
         "disputed": {"type": "boolean"},
         "drawing_only": {"type": "boolean"},
-        "figures": {"type": "array", "items": figure.FIGURE_SCHEMA},
+        "figures": {"type": "array", "items": FIGURE_SCHEMA},
         "status": {
             "type": "string",
             "enum": ["solved", "solution_is_correct", "need_clarification", "cannot_solve"],
@@ -188,7 +188,7 @@ SITUATION_SCHEMA = {
             "items": {
                 "type": "object",
                 "required": ["before", "figure"],
-                "properties": {"before": {"type": "integer"}, "figure": figure.FIGURE_SCHEMA},
+                "properties": {"before": {"type": "integer"}, "figure": FIGURE_SCHEMA},
             },
         }
     },

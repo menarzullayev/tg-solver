@@ -171,7 +171,7 @@ def test_idempotent_on_wide_inputs():
 
 
 def test_blocks_stay_separate_paragraphs_for_the_handwriting_renderer():
-    from tgsolver import handwrite
+    from tgsolver.modules.drawing.infrastructure import handwrite
 
     fixed, _ = autofix(f"$${WIDE}$$")
     kinds_ = [k for k, _ in handwrite.blocks(fixed)]

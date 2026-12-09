@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from tgsolver import figure, scheme
+from tgsolver.modules.drawing.infrastructure import figure, scheme
 
 EMPTY = dict(
     rows=[],
@@ -110,7 +110,7 @@ class RenderTest(unittest.TestCase):
         )["scheme"]
         import matplotlib.pyplot as plt
 
-        from tgsolver import handwrite
+        from tgsolver.modules.drawing.infrastructure import handwrite
 
         for hand in (False, True):
             if hand:

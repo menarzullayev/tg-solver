@@ -9,7 +9,7 @@ tarqatmang!"): a test on 2026-11-09 kept the links in 5 of 13 groups. Only group
 import re
 from typing import Any
 
-from . import handwrite
+from tgsolver.modules.drawing.infrastructure import handwrite
 
 HASHTAG = "#yechimlar"
 # rich Markdown turns a line-leading "#word" into a Heading1 (2026-12-08 review); the escaped form stays a hashtag

@@ -4,7 +4,6 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tgsolver import figure, graph
 from tgsolver.modules.checks.domain.lint import (
     FIGURE_REF,
     figure_ref,
@@ -13,6 +12,7 @@ from tgsolver.modules.checks.domain.lint import (
     place_figure,
     place_figures,
 )
+from tgsolver.modules.drawing.infrastructure import figure, graph
 from tgsolver.modules.telegram.presentation.figures import figures_of, figures_text
 from tgsolver.service import Service
 

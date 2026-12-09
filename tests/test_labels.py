@@ -10,7 +10,7 @@ import matplotlib
 matplotlib.use("Agg")
 from matplotlib.figure import Figure
 
-from tgsolver import figure
+from tgsolver.modules.drawing.infrastructure import figure
 
 SAVED = {}
 _save = Figure.savefig

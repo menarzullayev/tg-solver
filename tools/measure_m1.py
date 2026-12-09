@@ -46,9 +46,9 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tgsolver import figure  # noqa: E402  (pure drawing code, no Telegram)
 from tgsolver.llm import media_type  # noqa: E402
-from tgsolver.plaintext import plain  # noqa: E402
+from tgsolver.modules.drawing.domain.plaintext import plain  # noqa: E402
+from tgsolver.modules.drawing.domain.schema import FIGURE_SCHEMA  # noqa: E402  (pure schema, no Telegram)
 from tgsolver.store import Store  # noqa: E402
 
 HOME = Path.home() / ".tg-solver"
@@ -73,7 +73,7 @@ def load_production():
     contracts = ROOT / "tgsolver" / "modules" / "solve" / "application" / "contracts.py"
     tree = ast.parse(contracts.read_text(encoding="utf-8"))
     want = {"SOLVE_SCHEMA", "VERIFY_SCHEMA", "WRITE_IN", "CHECK_IN"}
-    ns = {"figure": figure}
+    ns = {"FIGURE_SCHEMA": FIGURE_SCHEMA}
     for node in tree.body:
         if (
             isinstance(node, ast.Assign)

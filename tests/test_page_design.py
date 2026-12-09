@@ -6,7 +6,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tgsolver import handwrite as hw, recent
+from tgsolver import recent
+
+from tgsolver.modules.drawing.infrastructure import handwrite as hw
 from tgsolver.disclosure import NOTES
 
 LONG = (

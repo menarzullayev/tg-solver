@@ -11,117 +11,12 @@ from typing import Any
 
 import numpy as np
 
-from . import flow, graph, labels, plan, scheme
+from tgsolver.modules.drawing.domain.schema import FIGURE_SCHEMA as FIGURE_SCHEMA
+from tgsolver.modules.drawing.infrastructure import flow, graph, labels, plan, scheme
 
 MAX_POINTS, MAX_SEGMENTS, MAX_CIRCLES, MAX_FACES, MAX_SURFACES = 40, 80, 10, 12, 6
 MAX_ANGLES = 12
 INK, RED, BLUE = "#1F3864", "#C00000", "#2E75B6"
-
-FIGURE_SCHEMA = {
-    "type": "object",
-    "required": [
-        "needed",
-        "title",
-        "points",
-        "segments",
-        "circles",
-        "faces",
-        "surfaces",
-        "angles",
-        "graph",
-        "flow",
-        "plan",
-        "scheme",
-        "source_image",
-        "source_points",
-    ],
-    "properties": {
-        "needed": {"type": "boolean"},
-        "title": {"type": "string"},
-        "points": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "required": ["name", "x", "y", "z", "show"],
-                "properties": {
-                    "name": {"type": "string"},
-                    "x": {"type": "number"},
-                    "y": {"type": "number"},
-                    "z": {"type": "number"},
-                    "show": {"type": "boolean"},
-                },
-            },
-        },
-        "segments": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "required": ["a", "b", "dashed", "arrow", "label"],
-                "properties": {
-                    "a": {"type": "string"},
-                    "b": {"type": "string"},
-                    "dashed": {"type": "boolean"},
-                    "arrow": {"type": "boolean"},
-                    "label": {"type": "string"},
-                },
-            },
-        },
-        "circles": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "required": ["center", "radius", "normal", "dashed", "sphere"],
-                "properties": {
-                    "center": {"type": "string"},
-                    "radius": {"type": "number"},
-                    "normal": {"type": "array", "items": {"type": "number"}},
-                    "dashed": {"type": "boolean"},
-                    "sphere": {"type": "boolean"},
-                },
-            },
-        },
-        "faces": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}},
-        "surfaces": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "required": ["from", "to"],
-                "properties": {"from": {"type": "string"}, "to": {"type": "string"}},
-            },
-        },
-        "angles": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "required": ["at", "from", "to", "label", "right"],
-                "properties": {
-                    "at": {"type": "string"},
-                    "from": {"type": "string"},
-                    "to": {"type": "string"},
-                    "label": {"type": "string"},
-                    "right": {"type": "boolean"},
-                },
-            },
-        },
-        "graph": graph.GRAPH_SCHEMA,
-        "flow": flow.FLOW_SCHEMA,
-        "plan": plan.PLAN_SCHEMA,
-        "scheme": scheme.SCHEME_SCHEMA,
-        "source_image": {"type": "integer"},
-        "source_points": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "required": ["name", "u", "v"],
-                "properties": {
-                    "name": {"type": "string"},
-                    "u": {"type": "number"},
-                    "v": {"type": "number"},
-                },
-            },
-        },
-    },
-}
 
 
 class FigureError(ValueError):
@@ -522,7 +417,7 @@ def render_hand(spec: dict[str, Any], out_path: Any, image_size: Any = None) -> 
     it is an AutoCAD-style drawing, and a wobbly road is a wrong road."""
     import matplotlib.pyplot as plt
 
-    from . import handwrite
+    from tgsolver.modules.drawing.infrastructure import handwrite
 
     if plan.is_plan(spec):
         return render(spec, out_path, image_size)

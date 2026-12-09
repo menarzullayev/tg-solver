@@ -31,7 +31,8 @@ from matplotlib.patches import Ellipse
 # lacks қ ғ ҳ, which fall through to DejaVu Sans as before. Formulas stay in Segoe Print (2026-11-05):
 # a handwriting t reads as + in a formula. All three are Windows fonts, not bundled: without them the
 # bundled Patrick Hand (SIL OFL, assets/fonts) is used, as it was until 2026-11-10.
-BUNDLED = Path(__file__).resolve().parent.parent / "assets" / "fonts" / "PatrickHand-Regular.ttf"
+# parents[4] is the repository root: this file sits four levels below it
+BUNDLED = Path(__file__).resolve().parents[4] / "assets" / "fonts" / "PatrickHand-Regular.ttf"
 WINDOWS_FONTS = Path(r"C:\Windows\Fonts")
 FONT = WINDOWS_FONTS / "mvboli.ttf"
 CYRILLIC_FONT = WINDOWS_FONTS / "comic.ttf"
@@ -1319,7 +1320,7 @@ def footer_for(markdown: Any) -> Any:
     if not hand():
         yield markdown
         return
-    from .disclosure import FOOTER_NOTES, split_note
+    from tgsolver.disclosure import FOOTER_NOTES, split_note
 
     body, lang = split_note(markdown)
     old = FOOTER_NOTE

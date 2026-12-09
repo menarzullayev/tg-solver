@@ -11,6 +11,8 @@ import itertools
 import math
 from typing import Any
 
+from tgsolver.modules.drawing.domain.schema import FLOW_SCHEMA as FLOW_SCHEMA
+
 from . import labels as paper
 
 MAX_SECTIONS, MAX_PROCESSES = 12, 12
@@ -28,16 +30,6 @@ COLOURS = [
     "#86bcb6",
     "#d37295",
 ]
-
-FLOW_SCHEMA = {
-    "type": "object",
-    "required": ["sections", "durations", "workers"],
-    "properties": {
-        "sections": {"type": "array", "items": {"type": "string"}},
-        "durations": {"type": "array", "items": {"type": "array", "items": {"type": "number"}}},
-        "workers": {"type": "array", "items": {"type": "number"}},
-    },
-}
 
 
 class FlowError(ValueError):

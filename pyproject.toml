@@ -144,17 +144,17 @@ select = ["E", "F", "W", "I", "N", "UP", "B", "A", "C4", "SIM", "S", "ASYNC", "R
 "tests/wiring.py" = ["E501", "RUF012", "UP017"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
 "tgsolver/modules/checks/domain/arith.py" = ["E501", "RUF001"]  # shortcut: long docstring lines and Unicode minus/times in parsed text; reflow when next touched
 "tgsolver/modules/checks/domain/chem.py" = ["E501", "RUF001"]  # shortcut: long docstring lines; Unicode minus/times in parsed text
-"tgsolver/figure.py" = ["E501", "N803", "N806"]  # shortcut: long lines and math names (X, Y, N); reflow when next touched
-"tgsolver/graph.py" = ["B905", "E501", "N803"]  # shortcut: long lines and math names; zip without strict in plotting loops; reflow later
-"tgsolver/scheme.py" = ["B007", "B905", "E501", "E731", "N806"]  # shortcut: long lines, math names, unused loop vars, lambda helper; reflow later
-"tgsolver/handwrite.py" = ["B905", "E501", "E731", "RUF001", "RUF003", "S311", "UP031"]  # shortcut: long TeX/prose lines, lambdas as typed helpers, zip without strict in layout loops, Cyrillic and typographic text as data, random for drawing jitter (not security); reflow later
+"tgsolver/modules/drawing/infrastructure/figure.py" = ["E501", "N803", "N806"]  # shortcut: long lines and math names (X, Y, N); reflow when next touched
+"tgsolver/modules/drawing/infrastructure/graph.py" = ["B905", "E501", "N803"]  # shortcut: long lines and math names; zip without strict in plotting loops; reflow later
+"tgsolver/modules/drawing/infrastructure/scheme.py" = ["B007", "B905", "E501", "E731", "N806"]  # shortcut: long lines, math names, unused loop vars, lambda helper; reflow later
+"tgsolver/modules/drawing/infrastructure/handwrite.py" = ["B905", "E501", "E731", "RUF001", "RUF003", "S311", "UP031"]  # shortcut: long TeX/prose lines, lambdas as typed helpers, zip without strict in layout loops, Cyrillic and typographic text as data, random for drawing jitter (not security); reflow later
 "tgsolver/disclosure.py" = ["E501", "RUF001"]  # data: Uzbek and Unicode text in the disclosure notes; long lines in docstrings. shortcut: reflow when next touched
 "tgsolver/dms.py" = ["E501"]  # shortcut: long lines in the DM helper; reflow when next touched
 "tgsolver/folders.py" = ["E501"]  # shortcut: long lines; reflow when next touched
 "tgsolver/grouprules.py" = ["E501"]  # shortcut: long lines; reflow when next touched
 "tgsolver/housekeeping.py" = ["E501"]  # shortcut: long lines; reflow when next touched
 "tgsolver/lifecycle.py" = ["DTZ006", "E501", "E741", "SIM105", "SIM115"]  # shortcut: local-time formatting of run times, a long-lived crash log handle and a short variable name; reflow later
-"tgsolver/plaintext.py" = ["RUF001", "RUF003"]  # data: Uzbek apostrophe and dash variants are the subject of this module
+"tgsolver/modules/drawing/domain/plaintext.py" = ["RUF001", "RUF003"]  # data: Uzbek apostrophe and dash variants are the subject of this module
 "tgsolver/rejected.py" = ["E501"]  # shortcut: long lines; reflow when next touched
 "tgsolver/retry.py" = ["E501"]  # shortcut: long lines; reflow when next touched
 "tgsolver/survival.py" = ["E501", "S608"]  # shortcut: long lines and a SQL string built from constants only; reflow later
@@ -170,8 +170,8 @@ select = ["E", "F", "W", "I", "N", "UP", "B", "A", "C4", "SIM", "S", "ASYNC", "R
 "tgsolver/modules/checks/domain/bio.py" = ["RUF001"]  # data: Cyrillic DNK/RNK terms in the regex and Telegram text, not lookalikes
 "tgsolver/modules/checks/domain/lint.py" = ["RUF001"]  # data: the Unicode minus sign is the intended text of the hint
 "tgsolver/autofix.py" = ["E501"]  # shortcut: long Uzbek docstrings and one list concatenation; reflow when next touched
-"tgsolver/flow.py" = ["B905", "E501"]  # shortcut: long docstring, zip in plotting loops; reflow later
-"tgsolver/plan.py" = ["B905"]  # shortcut: zip without strict in a fixed-length pair loop; reflow later
+"tgsolver/modules/drawing/infrastructure/flow.py" = ["B905", "E501"]  # shortcut: long docstring, zip in plotting loops; reflow later
+"tgsolver/modules/drawing/infrastructure/plan.py" = ["B905"]  # shortcut: zip without strict in a fixed-length pair loop; reflow later
 "tgsolver/product.py" = ["E501", "T201"]  # data: long prompt strings; T201 print is the CLI output (HANDOFF CLI ruling)
 "tgsolver/reactions.py" = ["E501"]  # data: Uzbek prose docstring
 "tgsolver/mirror.py" = ["DTZ006", "E501"]  # shortcut: long lines and a naive local-time check on the mirror clock; reflow later
@@ -206,6 +206,7 @@ timeout = 60  # 0008.65: a hung test fails instead of stalling the run
 
 [tool.importlinter]
 root_packages = ["tgsolver"]
+include_external_packages = true
 
 # Domain code is pure: it must not import the application, infrastructure or presentation layers,
 # nor the runtime. Forbidden (not layers): each name is checked on its own.
@@ -226,3 +227,10 @@ name = "Application layers do not import infrastructure"
 type = "forbidden"
 source_modules = ["tgsolver.modules.*.application"]
 forbidden_modules = ["tgsolver.modules.*.infrastructure"]
+
+# 0007 L3 PR D: domain code uses no drawing or imaging library (matplotlib, PIL); those live in infrastructure.
+[[tool.importlinter.contracts]]
+name = "Domain code does not use drawing or imaging libraries"
+type = "forbidden"
+source_modules = ["tgsolver.modules.*.domain"]
+forbidden_modules = ["matplotlib", "PIL"]
