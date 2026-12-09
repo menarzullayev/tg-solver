@@ -58,6 +58,7 @@ from .modules.checks.domain.lint import (
     place_figures,
     split_message,
 )
+from .observability.logging_setup import configure_logging
 from .plaintext import plain
 from .store import Store, parse_sender, sender_of
 
@@ -2856,6 +2857,7 @@ def main() -> Any:
         print(f"total ${sum(r['cost'] for r in rows):.3f}")
         return None
 
+    # service.log is JSON lines (the template's chain: masking, context); pythonw has no stdout, so the file stays
     handlers: list[logging.Handler] = [
         RotatingFileHandler(
             svc.data / "service.log", maxBytes=2_000_000, backupCount=3, encoding="utf-8"
@@ -2863,9 +2865,7 @@ def main() -> Any:
     ]
     if sys.stderr is not None:
         handlers.append(logging.StreamHandler())
-    logging.basicConfig(
-        level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", handlers=handlers
-    )
+    configure_logging("INFO", handlers=handlers)
 
     if args.replay:
         return svc.replay(args.replay[0], [int(i) for i in args.replay[1:]])
