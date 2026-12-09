@@ -1,0 +1,11 @@
+service-account-removed = ⚠️ **{ $chat }**: hisobingiz guruhdan chiqarilgan yoki guruh yopilgan. Guruh kuzatuvdan avtomatik olindi, tarix saqlanadi.
+service-account-readd = Qayta qo'shish (yana a'zo bo'lgach): `.add { $chat }`
+service-command-needs-reply = **tg-solver:** `.{ $name }` buyrug'i tegishli xabarga reply qilib yoziladi.
+service-command-link = Buyruq: https://t.me/{ $chat }/{ $id }
+service-stat-usage = Yozilishi: `.stat`, `.stat 7` yoki `.stat bugun`
+service-reply-only = **tg-solver:** `.{ $name }` faqat tizim yuborgan javobga reply qilib yoziladi. Hech narsa o'zgartirilmadi.
+service-message-link = Xabar: https://t.me/{ $chat }/{ $id }
+service-fix-usage = **tg-solver:** `.fix` dan keyin nimani tuzatish kerakligini yozing, masalan `.fix javobni kasr ko'rinishida yoz`
+service-failed-title = **tg-solver: so'rov bajarilmadi**
+service-failed-error = Xato: `{ $error }`
+service-continued = Daftar ko'rinishi, davomi
