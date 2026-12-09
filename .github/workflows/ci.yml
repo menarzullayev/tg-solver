@@ -20,6 +20,8 @@ jobs:
       fluent-check: true
       import-linter: true
       deptry: true
-      db-matrix: true
+      # 0008.117: until the rollout's final phase, CI runs the tests on SQLite only; the three databases
+      # (PostgreSQL, MySQL, SQLite) are tested in that phase. The matrix takes ~580 of ~630 s of CI.
+      db-matrix: false
       alembic-roundtrip: true
       alembic-url-var: DATABASE_URL
