@@ -10,7 +10,7 @@ from tgsolver.disclosure import with_note
 from tgsolver.mcp_client import McpError
 from tgsolver.modules.solve.application.contracts import CHECK_IN, VERIFY_SCHEMA
 from tgsolver.modules.solve.application.prompts import prompt
-from tgsolver.modules.telegram.application.ports import NoMedia, OutboxPort
+from tgsolver.modules.telegram.application.ports import NoMediaError, OutboxPort
 from tgsolver.modules.telegram.presentation.figures import figures_of, figures_text, slideshow
 
 log = logging.getLogger("tgsolver")
@@ -294,7 +294,7 @@ class CommandsMixin(OutboxPort):
                 try:
                     self.download(chat, row["id"])
                     self.store.update(chat, row["id"], media="photo")
-                except NoMedia:
+                except NoMediaError:
                     pass
         log.info("%s/%s command: solve %s, note=%r", chat, cmd["id"], ids, note)
         self.process(self.store.rows(chat, ids), forced=True, owner_note=note, target_id=target)

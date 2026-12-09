@@ -166,7 +166,7 @@ class DeletedPhotoTest(GuardTest):
 
         def download(chat, mid):
             if mid in missing:
-                raise service.NoMedia(f"download of {chat}/{mid} produced no file")
+                raise service.NoMediaError(f"download of {chat}/{mid} produced no file")
             return ok(chat, mid)
 
         self.svc.download = download
@@ -659,7 +659,7 @@ class RemovedPhotoQuestionTest(unittest.TestCase):
 
         def download(chat, mid):
             if mid == 10:
-                raise service.NoMedia(f"download of {chat}/{mid} produced no file")
+                raise service.NoMediaError(f"download of {chat}/{mid} produced no file")
             return ok(chat, mid)
 
         self.g.svc.download = download

@@ -12,7 +12,7 @@ from tgsolver import handwrite, i18n, recent, rejected
 from tgsolver.disclosure import NOTES, REACTION_ASK, language_of
 from tgsolver.mcp_client import McpError
 from tgsolver.modules.checks.domain.lint import split_message
-from tgsolver.modules.telegram.application.ports import NoMedia, OutboxPort
+from tgsolver.modules.telegram.application.ports import NoMediaError, OutboxPort
 from tgsolver.modules.telegram.presentation.figures import figures_text, slideshow
 from tgsolver.store import parse_sender
 
@@ -23,7 +23,7 @@ SLOW_MODE_MARGIN = 5  # seconds added to a group's own slow mode (DECISION-021)
 MAX_RICH_PHOTOS = 10  # pictures one rich message can hold (server limit)
 
 
-class UnrenderedPages(Exception):  # noqa: N818 - the name is part of the API used by the service and tests
+class UnrenderedPagesError(Exception):
     """A pages-only answer whose handwritten pages would show raw LaTeX."""
 
 
@@ -116,7 +116,7 @@ class OutboxMixin(OutboxPort):
                 "download_media", {"chat_id": chat, "message_id": msg_id, "file_path": str(path)}
             )
         if not path.exists():
-            raise NoMedia(f"download of {chat}/{msg_id} produced no file")
+            raise NoMediaError(f"download of {chat}/{msg_id} produced no file")
         try:
             with open(path, "rb") as f:
                 f.read(1)
@@ -316,7 +316,7 @@ class OutboxMixin(OutboxPort):
             if getattr(
                 self, "last_fallbacks", None
             ):  # the pages are all the reader gets: raw LaTeX must not go out
-                raise UnrenderedPages(
+                raise UnrenderedPagesError(
                     f"formula drawn as plain text: {self.last_fallbacks[0][:120]}"
                 )
             note = NOTES[language_of(text)] if self.cfg.get("ai_note", True) else ""

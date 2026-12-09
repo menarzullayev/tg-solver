@@ -6,7 +6,7 @@ from tgsolver.mcp_client import McpError
 from tgsolver.modules.runtime.application.state import ServiceState
 
 
-class NoMedia(McpError):  # noqa: N818 - the name is part of the API used by the service and tests
+class NoMediaError(McpError):
     """The message has no downloadable media."""
 
 

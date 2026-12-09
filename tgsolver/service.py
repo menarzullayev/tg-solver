@@ -87,7 +87,7 @@ from .modules.solve.application.contracts import (
 )
 from .modules.solve.application.prompts import prompt
 from .modules.solve.domain.smalltalk import is_small_talk
-from .modules.telegram.application.ports import NoMedia as NoMedia
+from .modules.telegram.application.ports import NoMediaError as NoMediaError
 from .modules.telegram.domain.messages import is_image, message_ts
 from .modules.telegram.infrastructure.outbox import (
     MAX_RICH_PHOTOS as MAX_RICH_PHOTOS,
@@ -96,7 +96,7 @@ from .modules.telegram.infrastructure.outbox import (
     OutboxMixin,
 )
 from .modules.telegram.infrastructure.outbox import (
-    UnrenderedPages as UnrenderedPages,
+    UnrenderedPagesError as UnrenderedPagesError,
 )
 from .modules.telegram.infrastructure.outbox import (
     jpeg_for as jpeg_for,
@@ -1064,7 +1064,7 @@ class Service(CommandsMixin, OutboxMixin):
         for r in photo_rows[-cfg["max_images"] :]:
             try:
                 images.append((r["id"], self.download(chat, r["id"])))
-            except NoMedia:  # removed from the group (by its sender, an admin or a guard bot)
+            except NoMediaError:  # removed from the group (by its sender, an admin or a guard bot)
                 gone.append(r["id"])
         if gone:
             trace["photos_gone"] = gone
@@ -1595,7 +1595,7 @@ class Service(CommandsMixin, OutboxMixin):
             return done("draft", reason, message)
         try:
             sent = self.send_answer(chat, message, reply_to=target, photos=photos)
-        except UnrenderedPages as e:
+        except UnrenderedPagesError as e:
             reason = f"varaqda formula chizilmadi: {e}"
             self.draft(chat, target, reason, message, batch_ids=ids, photos=photos)
             return done("draft", reason, message)
