@@ -5,13 +5,14 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from tgsolver import control, i18n
+from tgsolver import i18n
 from tgsolver.disclosure import with_note
 from tgsolver.mcp_client import McpError
 from tgsolver.modules.solve.application.contracts import CHECK_IN, VERIFY_SCHEMA
 from tgsolver.modules.solve.application.prompts import prompt
 from tgsolver.modules.storage.domain import stats_text
 from tgsolver.modules.telegram.application.ports import NoMediaError, OutboxPort
+from tgsolver.modules.telegram.domain import control_policy
 from tgsolver.modules.telegram.presentation.figures import figures_of, figures_text, slideshow
 
 log = logging.getLogger("tgsolver")
@@ -39,7 +40,7 @@ class CommandsMixin(OutboxPort):
         """Run one command of the owner: management ones from Saved Messages, the rest from a
         group."""
         chat = cmd["chat"]
-        name, arg = control.parse_command(cmd["text"])
+        name, arg = control_policy.parse_command(cmd["text"])
         if name in ("stat", "stats"):
             self.cmd_stat(cmd, arg)
             self.store.update(chat, cmd["id"], status="me")
@@ -52,7 +53,7 @@ class CommandsMixin(OutboxPort):
             elif name == "mirror":
                 answer = self.cmd_mirror(arg)
             else:
-                answer = control.handle_me(self, cmd, name, arg)
+                answer = self.control_port.handle_me(self, cmd, name, arg)
             self.store.update(chat, cmd["id"], status="me")
             if answer:
                 try:
@@ -248,7 +249,7 @@ class CommandsMixin(OutboxPort):
         """`.solve https://t.me/group/123 [instruction]` written in Saved Messages: the same as
         `.solve` as a reply in the group, without writing anything there (owner request of
         2026-11-20). Only a watched group."""
-        link = control.parse_message_link(arg)
+        link = self.control_port.parse_message_link(arg)
         if link is None:
             return "Yozilishi: `.solve https://t.me/guruh/123 [ko'rsatma]`"
         chat, target, note = link
@@ -306,14 +307,14 @@ class CommandsMixin(OutboxPort):
         owner's own command before touching it. A failed delete never blocks the solving."""
         key = (cmd["chat"], cmd["id"])
         mine = cmd["sender_id"] in self.owners and cmd["status"] == "cmd"
-        parsed = control.parse_command(cmd["text"])
+        parsed = control_policy.parse_command(cmd["text"])
         if (
             not self.cfg.get("delete_command", True)
             or key in self.deleted
             or not mine
             or self.is_me(cmd["chat"])
             or parsed is None
-            or parsed[0] not in control.GROUP_COMMANDS
+            or parsed[0] not in control_policy.GROUP_COMMANDS
         ):
             return
         self.deleted.add(key)

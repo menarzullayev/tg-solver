@@ -35,7 +35,8 @@ class ServiceState:
     backlog: Any
     command: Callable[..., Any]
     count: Callable[..., Any]
-    dms: Any
+    dms: DMPort
+    control_port: ControlPort
     fetch: Callable[..., Any]
     futures: Any
     inflight: Any
@@ -84,3 +85,20 @@ class SurvivalPort(Protocol):
 
     def due(self, *args: Any, **kwargs: Any) -> Any: ...
     def record(self, *args: Any, **kwargs: Any) -> Any: ...
+
+
+class DMPort(Protocol):
+    """Private chats the service may read; the service supplies the DMWatch implementation."""
+
+    active: Any
+
+    def scan(self, *args: Any, **kwargs: Any) -> Any: ...
+    def since(self, *args: Any, **kwargs: Any) -> Any: ...
+    def owner_busy(self, *args: Any, **kwargs: Any) -> Any: ...
+
+
+class ControlPort(Protocol):
+    """The owner's control functions that touch Telegram or the state; the service supplies them."""
+
+    def handle_me(self, *args: Any, **kwargs: Any) -> Any: ...
+    def parse_message_link(self, *args: Any, **kwargs: Any) -> Any: ...

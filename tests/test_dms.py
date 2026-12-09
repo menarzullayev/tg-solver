@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 
 from rawsql import raw
 
-from tgsolver import dms
+from tgsolver.modules.telegram.domain import dm_watch_policy
 from tgsolver.service import Service
 
 ME, STUDENT, FRIEND, BOT = 9, 501, 502, 503
@@ -151,8 +151,8 @@ class DMTest(unittest.TestCase):
             "sin x = 1/2",
             "15-variant javoblari",
         ):
-            self.assertTrue(dms.looks_like_a_task(text, None), text)
-        self.assertTrue(dms.looks_like_a_task("", "photo"))
+            self.assertTrue(dm_watch_policy.looks_like_a_task(text, None), text)
+        self.assertTrue(dm_watch_policy.looks_like_a_task("", "photo"))
         for text in (
             "Salom aka",
             "Ertaga soat 5 da",
@@ -160,10 +160,10 @@ class DMTest(unittest.TestCase):
             "qalaysiz, ishlar yaxshimi",
             "ok",
         ):
-            self.assertFalse(dms.looks_like_a_task(text, None), text)
+            self.assertFalse(dm_watch_policy.looks_like_a_task(text, None), text)
 
     def test_parse_ids(self):
-        self.assertEqual(dms.parse_ids("Contact IDs: 1295, 0, 46438, 0"), {1295, 46438})
+        self.assertEqual(dm_watch_policy.parse_ids("Contact IDs: 1295, 0, 46438, 0"), {1295, 46438})
 
 
 if __name__ == "__main__":

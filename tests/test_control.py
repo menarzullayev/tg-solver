@@ -5,8 +5,9 @@ import unittest
 from datetime import datetime, timezone
 
 from rawsql import raw
-from tgsolver import control
+from tgsolver.modules.telegram.infrastructure import control
 from tgsolver.service import Service
+from tgsolver.modules.telegram.domain import control_policy
 
 ME, ASKER, OTHER, ME2 = 9, 5, 6, 10
 
@@ -58,12 +59,12 @@ class FakeTg:
 
 class ParseTest(unittest.TestCase):
     def test_known_commands(self):
-        self.assertEqual(control.parse_command(".status"), ("status", ""))
-        self.assertEqual(control.parse_command("  .LIVE off  grp "), ("live", "off  grp"))
+        self.assertEqual(control_policy.parse_command(".status"), ("status", ""))
+        self.assertEqual(control_policy.parse_command("  .LIVE off  grp "), ("live", "off  grp"))
         self.assertEqual(
-            control.parse_command(".fix javobni\nkasrda yoz"), ("fix", "javobni\nkasrda yoz")
+            control_policy.parse_command(".fix javobni\nkasrda yoz"), ("fix", "javobni\nkasrda yoz")
         )
-        self.assertEqual(len(control.parse_command(".solve " + "x" * 900)[1]), 500)
+        self.assertEqual(len(control_policy.parse_command(".solve " + "x" * 900)[1]), 500)
 
     def test_unknown_or_ordinary_text_is_not_a_command(self):
         for text in (
@@ -79,7 +80,7 @@ class ParseTest(unittest.TestCase):
             "./x",
         ):
             with self.subTest(text=text):
-                self.assertIsNone(control.parse_command(text))
+                self.assertIsNone(control_policy.parse_command(text))
 
     def test_chat_name(self):
         for name in ("@Grp_1", "t.me/Grp_1", "https://t.me/Grp_1/55", "Grp_1"):
@@ -442,7 +443,7 @@ class WatchListSourceTest(unittest.TestCase):
         self.assertEqual(cfg["chats"], [])
 
     def test_an_existing_runtime_file_wins_over_config(self):
-        from tgsolver.control import Runtime
+        from tgsolver.modules.telegram.infrastructure.control import Runtime
 
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "runtime.json"
@@ -450,7 +451,7 @@ class WatchListSourceTest(unittest.TestCase):
             self.assertEqual(list(Runtime(path, {"chats": ["stale_one"]}).chats), ["a_group"])
 
     def test_a_first_start_without_a_list_watches_nothing(self):
-        from tgsolver.control import Runtime
+        from tgsolver.modules.telegram.infrastructure.control import Runtime
 
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual(Runtime(Path(d) / "runtime.json", {"chats": []}).chats, {})

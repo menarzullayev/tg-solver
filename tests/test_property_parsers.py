@@ -8,9 +8,15 @@ import string
 from hypothesis import given
 from hypothesis import strategies as st
 
-from tgsolver.control import GROUP_COMMANDS, MAX_ARG_CHARS, ME_COMMANDS, chat_name, parse_command
 from tgsolver.modules.storage.domain import stats_text
 from tgsolver.modules.storage.infrastructure.store import parse_sender
+from tgsolver.modules.telegram.domain.control_policy import (
+    GROUP_COMMANDS,
+    MAX_ARG_CHARS,
+    ME_COMMANDS,
+    parse_command,
+)
+from tgsolver.modules.telegram.infrastructure.control import chat_name
 
 KNOWN = GROUP_COMMANDS | ME_COMMANDS
 NAME_RE = st.from_regex(r"[A-Za-z][A-Za-z0-9_]{3,31}", fullmatch=True)
