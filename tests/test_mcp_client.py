@@ -3,7 +3,8 @@ import textwrap
 import time
 import unittest
 
-from tgsolver.mcp_client import McpClient, McpError
+from tgsolver.modules.telegram.domain.mcp_protocol import McpError
+from tgsolver.modules.telegram.infrastructure.mcp_client import McpClient
 
 # A stand-in MCP server: answers initialize and one tool, then hangs on "slow" (like a stuck
 # Telegram call) or exits on "die".

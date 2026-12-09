@@ -46,7 +46,7 @@ class FakeTg:
             return self.raw if hasattr(self, "raw") else "{}"
         if tool == "client_call":
             if getattr(self, "fail_client", False):
-                from tgsolver.mcp_client import McpError
+                from tgsolver.modules.telegram.domain.mcp_protocol import McpError
 
                 raise McpError("client_call boom")
             return {"ok": True}

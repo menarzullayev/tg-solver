@@ -5,8 +5,8 @@ import unittest
 
 from tgsolver import service
 from tgsolver.modules.telegram.domain.messages import BOT_SENDER
-from tgsolver.mcp_client import McpError, legacy_senders
-from tgsolver.watch import Watcher
+from tgsolver.modules.telegram.domain.mcp_protocol import McpError, legacy_senders
+from tgsolver.modules.telegram.infrastructure.watch import Watcher
 
 ME = 1808327630
 IDS = {"grpA": -1001, "grpB": -1002}

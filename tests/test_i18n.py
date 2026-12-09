@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from tgsolver import i18n
+from tgsolver.shared import i18n
 
 LOCALES = Path(__file__).resolve().parent.parent / "locales"
 

@@ -9,7 +9,7 @@ from unittest import mock
 from rawsql import raw
 
 from tgsolver import service
-from tgsolver.mcp_client import McpError
+from tgsolver.modules.telegram.domain.mcp_protocol import McpError
 from tgsolver.service import MAX_RICH_PHOTOS, Service
 
 ROOT = Path(__file__).resolve().parent.parent

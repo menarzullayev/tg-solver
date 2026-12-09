@@ -7,7 +7,7 @@ from alembic import context
 from sqlalchemy import create_engine, pool
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
-from tgsolver.db import database_url
+from tgsolver.shared.db import database_url
 
 url = database_url(os.environ["DATABASE_URL"])  # sqlite+aiosqlite (CI) runs as pysqlite
 

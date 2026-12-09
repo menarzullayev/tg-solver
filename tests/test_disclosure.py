@@ -6,10 +6,17 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tgsolver import disclosure, service
+from tgsolver.modules.telegram.domain import disclosure
+from tgsolver import service
 
 from tgsolver.modules.drawing.infrastructure import handwrite as hw
-from tgsolver.disclosure import FOOTER_NOTES, NOTES, REACTION_ASK, language_of, with_note
+from tgsolver.modules.telegram.domain.disclosure import (
+    FOOTER_NOTES,
+    NOTES,
+    REACTION_ASK,
+    language_of,
+    with_note,
+)
 from tests.test_guards import GROUP, GuardTest
 
 UZ = "# Misol\n\n**Shart.** $2+2$ ni toping.\n\n## Javob\n\n$4$"
@@ -86,7 +93,7 @@ class WarningTest(unittest.TestCase):
     in the reply's own language, before the AI note."""
 
     def test_the_warning_comes_before_the_note(self):
-        from tgsolver.disclosure import WARNINGS, with_note, with_warnings
+        from tgsolver.modules.telegram.domain.disclosure import WARNINGS, with_note, with_warnings
 
         # the reading warning is the solver's own specific sentence (DECISION-013); chem/calc keep their fixed texts
         note = "Rasmda 7 yoki 1 ko'rinadi: 7 olindi."
@@ -98,7 +105,7 @@ class WarningTest(unittest.TestCase):
         self.assertNotIn(WARNINGS["reading"]["uz"], text)
 
     def test_a_reading_warning_without_a_note_adds_nothing(self):
-        from tgsolver.disclosure import with_warnings
+        from tgsolver.modules.telegram.domain.disclosure import with_warnings
 
         self.assertEqual(with_warnings("**Shart.** 2+2.", ["reading"]), "**Shart.** 2+2.")
         self.assertEqual(
@@ -106,7 +113,7 @@ class WarningTest(unittest.TestCase):
         )
 
     def test_each_language_gets_its_own_warning_once(self):
-        from tgsolver.disclosure import WARNINGS, with_warnings
+        from tgsolver.modules.telegram.domain.disclosure import WARNINGS, with_warnings
 
         for lang, reply in (
             ("uz_cyr", "**Шарт.** 2+2.\n\n## Жавоб\n\n4"),
@@ -117,6 +124,6 @@ class WarningTest(unittest.TestCase):
             self.assertNotIn(WARNINGS["chem"]["uz"], out)
 
     def test_no_kinds_no_warning(self):
-        from tgsolver.disclosure import with_warnings
+        from tgsolver.modules.telegram.domain.disclosure import with_warnings
 
         self.assertEqual(with_warnings("x", []), "x")

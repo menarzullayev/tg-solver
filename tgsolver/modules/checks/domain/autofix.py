@@ -12,7 +12,7 @@ Never touched: code fences, headings, Markdown/HTML table rows, matrices, text w
 import re
 from typing import Any, cast
 
-from .modules.checks.domain.lint import INLINE, MATRIX, MAX_FORMULA_CHARS, visible_len
+from tgsolver.modules.checks.domain.lint import INLINE, MATRIX, MAX_FORMULA_CHARS, visible_len
 
 REL = (r"\Longrightarrow", r"\Rightarrow", r"\approx", r"\equiv", r"\Leftrightarrow", r"\iff", r"=")
 OPEN, CLOSE = "{([", "})]"

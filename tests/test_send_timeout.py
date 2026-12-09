@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from unittest import mock
 
 from test_control import ControlTest
-from tgsolver.mcp_client import McpError
+from tgsolver.modules.telegram.domain.mcp_protocol import McpError
 from tgsolver.service import Service
 
 

@@ -7,7 +7,7 @@ from http.client import HTTPConnection
 
 import pytest
 
-from tgsolver import ops
+from tgsolver.modules.runtime.infrastructure import ops
 
 
 def _expect(actual: object, expected: object) -> None:

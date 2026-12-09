@@ -5,15 +5,15 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from tgsolver import i18n
-from tgsolver.disclosure import with_note
-from tgsolver.mcp_client import McpError
 from tgsolver.modules.solve.application.contracts import CHECK_IN, VERIFY_SCHEMA
 from tgsolver.modules.solve.application.prompts import prompt
 from tgsolver.modules.storage.domain import stats_text
 from tgsolver.modules.telegram.application.ports import NoMediaError, OutboxPort
 from tgsolver.modules.telegram.domain import control_policy
+from tgsolver.modules.telegram.domain.disclosure import with_note
+from tgsolver.modules.telegram.domain.mcp_protocol import McpError
 from tgsolver.modules.telegram.presentation.figures import figures_of, figures_text, slideshow
+from tgsolver.shared import i18n
 
 log = logging.getLogger("tgsolver")
 

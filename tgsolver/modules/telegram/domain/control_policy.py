@@ -3,7 +3,7 @@
 import re
 from typing import Any
 
-from tgsolver.i18n import text
+from tgsolver.shared.i18n import text
 
 GROUP_COMMANDS = {"solve", "fix", "undo", "stat", "stats"}
 ME_COMMANDS = {

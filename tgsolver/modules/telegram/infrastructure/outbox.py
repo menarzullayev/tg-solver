@@ -8,14 +8,15 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, cast
 
-from tgsolver import i18n, recent, rejected
-from tgsolver.disclosure import NOTES, REACTION_ASK, language_of
-from tgsolver.mcp_client import McpError
+from tgsolver import recent, rejected
 from tgsolver.modules.checks.domain.lint import split_message
 from tgsolver.modules.drawing.infrastructure import handwrite
 from tgsolver.modules.storage.infrastructure.store import parse_sender
 from tgsolver.modules.telegram.application.ports import NoMediaError, OutboxPort
+from tgsolver.modules.telegram.domain.disclosure import NOTES, REACTION_ASK, language_of
+from tgsolver.modules.telegram.domain.mcp_protocol import McpError
 from tgsolver.modules.telegram.presentation.figures import figures_text, slideshow
+from tgsolver.shared import i18n
 
 log = logging.getLogger("tgsolver")
 

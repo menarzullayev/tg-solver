@@ -3,9 +3,9 @@ banner keeps the finding and drops the invitation (the footer invites)."""
 
 import unittest
 
-from tgsolver import disclosure
 from tgsolver.modules.checks.domain import chem
 from tgsolver.modules.drawing.infrastructure import handwrite
+from tgsolver.modules.telegram.domain import disclosure
 
 
 def check(tex):

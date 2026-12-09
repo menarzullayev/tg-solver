@@ -8,8 +8,8 @@ from pathlib import Path
 from unittest import mock
 
 from tgsolver import recent
-from tgsolver.disclosure import NOTES, REACTION_ASK
 from tgsolver.modules.storage.infrastructure.store import Store
+from tgsolver.modules.telegram.domain.disclosure import NOTES, REACTION_ASK
 from tgsolver.service import Service
 
 ROOT = Path(__file__).resolve().parent.parent

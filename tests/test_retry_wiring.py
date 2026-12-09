@@ -7,7 +7,7 @@ from unittest import mock
 from tgsolver import llm, service
 from tgsolver.modules.storage.infrastructure import retry
 from tgsolver.modules.storage.domain import retry_policy
-from tgsolver.mcp_client import McpError
+from tgsolver.modules.telegram.domain.mcp_protocol import McpError
 from tgsolver.service import Service
 from wiring import FakeLLM, FakeTg, GOOD_UZ, Base, make_config
 

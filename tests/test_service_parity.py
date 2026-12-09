@@ -2,7 +2,7 @@
 (0007 PR3c, service slice). Each old text is the f-string the code used on master 01968b2, with the
 same arguments, composed the same way; a changed character fails here."""
 
-from tgsolver import i18n
+from tgsolver.shared import i18n
 
 
 def _same(new: str, old: str) -> None:

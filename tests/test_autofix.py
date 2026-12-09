@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from tgsolver.autofix import (
+from tgsolver.modules.checks.domain.autofix import (
     _norm,
     autofix,
     autofix_stats,
