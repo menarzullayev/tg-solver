@@ -29,7 +29,9 @@ class RetryBase(Base):
     def setUp(self):
         super().setUp()
         self.clock = Clock()
-        p = mock.patch.object(service, "time", self.clock)
+        from tgsolver.modules.scheduler.application import jobs
+
+        p = mock.patch.object(jobs, "time", self.clock)
         p.start()
         self.addCleanup(p.stop)
 

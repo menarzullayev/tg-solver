@@ -153,7 +153,8 @@ def report(svc: Any) -> Any:
 
 def main() -> Any:
     from .modules.solve.domain.smalltalk import is_small_talk
-    from .service import BOT_SENDER, ROOT, Service
+    from .modules.telegram.domain.messages import BOT_SENDER
+    from .service import ROOT, Service
 
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter

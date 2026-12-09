@@ -27,3 +27,22 @@ class ServiceState:
     tg: Any
     tg_lock: Any
     timeout: Callable[..., Any]
+    attempts: Any
+    backlog: Any
+    command: Callable[..., Any]
+    count: Callable[..., Any]
+    dms: Any
+    fetch: Callable[..., Any]
+    futures: Any
+    inflight: Any
+    pool: Any
+    pre: Any
+    pre_lock: Any
+    pre_pool: Any
+    pre_started: Any
+    reacting: Any
+    reactions: Any
+    report_failure: Callable[..., Any]
+    sched_lock: Any
+    watch: Any
+    workers: Any

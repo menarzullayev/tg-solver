@@ -9,7 +9,8 @@ from pathlib import Path
 from unittest import mock
 
 from tgsolver import llm, service
-from tgsolver.service import FIRST_LOOK_SCHEMA, TRIAGE_SCHEMA, Service, is_small_talk
+from tgsolver.modules.solve.domain.smalltalk import is_small_talk
+from tgsolver.service import FIRST_LOOK_SCHEMA, TRIAGE_SCHEMA, Service
 
 ROOT = Path(__file__).resolve().parent.parent
 GROUP, HER, ME = "grp", 7, 1808327630
