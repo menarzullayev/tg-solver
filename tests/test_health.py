@@ -8,8 +8,9 @@ import sqlite3
 import pytest
 from rawsql import raw
 
-from tgsolver import health
-from tgsolver.health import TASHKENT, Thresholds
+from tgsolver.modules.runtime.domain import health_rules
+from tgsolver.modules.runtime.domain.health_rules import TASHKENT, Thresholds
+from tgsolver.modules.runtime.infrastructure import health
 from tgsolver.modules.storage.infrastructure.store import Store
 
 NOW = dt.datetime(2026, 11, 17, 12, 0, tzinfo=TASHKENT).timestamp()
@@ -112,7 +113,7 @@ def sig_for(env, now=NOW, th=TH):
 
 
 def test_parse_log_line_good_and_malformed():
-    assert health.parse_log_line(log_line(NOW, "hello"))[1:] == ("WARNING", "hello")
+    assert health_rules.parse_log_line(log_line(NOW, "hello"))[1:] == ("WARNING", "hello")
     for bad in [
         "",
         "Traceback (most recent call last):",
@@ -120,7 +121,7 @@ def test_parse_log_line_good_and_malformed():
         "2026-13-45 99:99:99,1 INFO x",
         "\x00\x01",
     ]:
-        assert health.parse_log_line(bad) is None
+        assert health_rules.parse_log_line(bad) is None
 
 
 def test_infra_classes_and_levels():
@@ -133,7 +134,7 @@ def test_infra_classes_and_levels():
         log_line(NOW - 60, "task not readable without them", level="INFO"),  # INFO never counts
         "garbage line without a timestamp: server closed the connection",
     ]
-    got = health.infra_errors(lines, NOW - 600)
+    got = health_rules.infra_errors(lines, NOW - 600)
     assert got == collections.Counter(
         connection_closed=1, timeout=1, rate_limit=1, not_readable=1, flood=1
     )
@@ -145,27 +146,27 @@ def test_infra_classes_and_levels():
 def test_loop_silent_boundary(env):
     data, _ = env
     write_run(data, NOW - 600)  # exactly 10 min: not yet
-    c = health.conditions(sig_for(env), TH)
+    c = health_rules.conditions(sig_for(env), TH)
     assert c["loop_silent"][0] is False
     write_run(data, NOW - 601)
-    assert health.conditions(sig_for(env), TH)["loop_silent"][0] is True
+    assert health_rules.conditions(sig_for(env), TH)["loop_silent"][0] is True
 
 
 def test_loop_silent_unknown_without_run_json_or_with_garbage(env):
     data, _ = env
-    assert health.conditions(sig_for(env), TH)["loop_silent"][0] is False  # missing
+    assert health_rules.conditions(sig_for(env), TH)["loop_silent"][0] is False  # missing
     for junk in ["", "not json", "[]", '{"pid": 1}', '{"alive": "soon"}']:
         (data / "run.json").write_text(junk)
-        assert health.conditions(sig_for(env), TH)["loop_silent"][0] is False
+        assert health_rules.conditions(sig_for(env), TH)["loop_silent"][0] is False
 
 
 def test_loop_silent_planned_stop_is_not_an_alert(env):
     data, _ = env
     write_run(data, NOW - 3000, pid=77)
     (data / "stop.request").write_text(json.dumps({"pid": 77, "at": NOW - 2999, "by": "stop.ps1"}))
-    assert health.conditions(sig_for(env), TH)["loop_silent"][0] is False
+    assert health_rules.conditions(sig_for(env), TH)["loop_silent"][0] is False
     (data / "stop.request").write_text(json.dumps({"pid": 5}))  # someone else's stop
-    assert health.conditions(sig_for(env), TH)["loop_silent"][0] is True
+    assert health_rules.conditions(sig_for(env), TH)["loop_silent"][0] is True
 
 
 def test_infra_burst_boundary(env):
@@ -175,52 +176,52 @@ def test_infra_burst_boundary(env):
         for i in range(n)
     ]
     write_log(data, mk(2))
-    assert health.conditions(sig_for(env), TH)["infra_burst"][0] is False
+    assert health_rules.conditions(sig_for(env), TH)["infra_burst"][0] is False
     write_log(data, mk(3))
-    assert health.conditions(sig_for(env), TH)["infra_burst"][0] is True
+    assert health_rules.conditions(sig_for(env), TH)["infra_burst"][0] is True
     write_log(data, mk(3, age=601))  # older than 10 min
-    assert health.conditions(sig_for(env), TH)["infra_burst"][0] is False
+    assert health_rules.conditions(sig_for(env), TH)["infra_burst"][0] is False
 
 
 def test_daily_cost_boundary_uses_tashkent_day(env):
     _, db = env
     add_cost(db, NOW - 3600, 20.0)
-    assert health.conditions(sig_for(env), TH)["daily_cost"][0] is False  # exactly $20
+    assert health_rules.conditions(sig_for(env), TH)["daily_cost"][0] is False  # exactly $20
     add_cost(db, NOW - 1800, 0.01)
-    assert health.conditions(sig_for(env), TH)["daily_cost"][0] is True
+    assert health_rules.conditions(sig_for(env), TH)["daily_cost"][0] is True
     # yesterday (Tashkent) does not count: 23:30 on the 16th is before the day start
-    start, _ = health.day_bounds(dt.date(2026, 11, 17))
+    start, _ = health_rules.day_bounds(dt.date(2026, 11, 17))
     sql(db, "DELETE FROM usage")
     add_cost(db, start - 1800, 50.0)
-    assert health.conditions(sig_for(env), TH)["daily_cost"][0] is False
+    assert health_rules.conditions(sig_for(env), TH)["daily_cost"][0] is False
     add_cost(db, start + 60, 25.0)
-    assert health.conditions(sig_for(env), TH)["daily_cost"][0] is True
+    assert health_rules.conditions(sig_for(env), TH)["daily_cost"][0] is True
 
 
 def test_cost_threshold_configurable(env):
     _, db = env
     add_cost(db, NOW - 60, 6.0)
     th = Thresholds(daily_cost_usd=5.0, check_every_s=0)
-    assert health.conditions(sig_for(env, th=th), th)["daily_cost"][0] is True
+    assert health_rules.conditions(sig_for(env, th=th), th)["daily_cost"][0] is True
 
 
 def test_no_replies_needs_history_and_ignores_drafts_chat(env):
     _, db = env
     assert sig_for(env).replies_24h is None  # empty db: unknown, no alert
-    assert health.conditions(sig_for(env), TH)["no_replies_24h"][0] is False
+    assert health_rules.conditions(sig_for(env), TH)["no_replies_24h"][0] is False
     add_job(db, NOW - 3 * 3600)  # only 3 h of history
-    assert health.conditions(sig_for(env), TH)["no_replies_24h"][0] is False
+    assert health_rules.conditions(sig_for(env), TH)["no_replies_24h"][0] is False
     sql(db, "DELETE FROM jobs")
     add_job(db, NOW - 30 * 3600)
     assert (
-        health.conditions(sig_for(env), TH)["no_replies_24h"][0] is True
+        health_rules.conditions(sig_for(env), TH)["no_replies_24h"][0] is True
     )  # 30 h of history, no replies
     add_reply(db, NOW - 25 * 3600, 1)  # older than 24 h
-    assert health.conditions(sig_for(env), TH)["no_replies_24h"][0] is True
+    assert health_rules.conditions(sig_for(env), TH)["no_replies_24h"][0] is True
     add_reply(db, NOW - 3600, 2, chat="me")  # a draft chat reply is not a group reply
-    assert health.conditions(sig_for(env), TH)["no_replies_24h"][0] is True
+    assert health_rules.conditions(sig_for(env), TH)["no_replies_24h"][0] is True
     add_reply(db, NOW - 3600, 3)
-    assert health.conditions(sig_for(env), TH)["no_replies_24h"][0] is False
+    assert health_rules.conditions(sig_for(env), TH)["no_replies_24h"][0] is False
 
 
 # ---------------------------------------------------------------- restart detection
@@ -234,11 +235,11 @@ def test_find_restarts_planned_vs_not():
     lines = (
         crash_text((1, NOW - 9000), (2, NOW - 5000), (3, NOW - 100)) + "Fatal Python error: x\n"
     ).splitlines()
-    r = health.find_restarts(lines, planned={1})
+    r = health_rules.find_restarts(lines, planned={1})
     assert [(x.pid, x.prev_pid, x.planned) for x in r] == [(2, 1, True), (3, 2, False)]
-    assert health.find_restarts([], set()) == []
+    assert health_rules.find_restarts([], set()) == []
     assert (
-        health.find_restarts(crash_text((1, NOW)).splitlines(), set()) == []
+        health_rules.find_restarts(crash_text((1, NOW)).splitlines(), set()) == []
     )  # the first run is no restart
 
 
@@ -247,7 +248,7 @@ def test_unplanned_restart_signal_and_window(env):
     (data / "crash.log").write_text(crash_text((1, NOW - 9000), (2, NOW - 600)))
     sig = sig_for(env)
     assert [r.pid for r in sig.unplanned] == [2]
-    assert health.conditions(sig, TH)["unplanned_restart"][0] is True
+    assert health_rules.conditions(sig, TH)["unplanned_restart"][0] is True
     # the next start logged "previous run pid=1 was stopped by stop.ps1": planned
     write_log(
         data,
@@ -259,19 +260,19 @@ def test_unplanned_restart_signal_and_window(env):
             )
         ],
     )
-    assert health.conditions(sig_for(env), TH)["unplanned_restart"][0] is False
+    assert health_rules.conditions(sig_for(env), TH)["unplanned_restart"][0] is False
     # planned via the durable jsonl written by stop.ps1
     (data / "service.log").unlink()
-    (data / health.PLANNED_FILE).write_text(
+    (data / health_rules.PLANNED_FILE).write_text(
         json.dumps({"pid": 1, "at": NOW - 601, "by": "stop.ps1"}) + "\n"
     )
-    assert health.conditions(sig_for(env), TH)["unplanned_restart"][0] is False
+    assert health_rules.conditions(sig_for(env), TH)["unplanned_restart"][0] is False
 
 
 def test_old_unplanned_restart_is_outside_window(env):
     data, _ = env
     (data / "crash.log").write_text(crash_text((1, NOW - 9000), (2, NOW - 1801)))
-    assert health.conditions(sig_for(env), TH)["unplanned_restart"][0] is False
+    assert health_rules.conditions(sig_for(env), TH)["unplanned_restart"][0] is False
 
 
 def test_missing_and_malformed_crash_log(env):
@@ -287,7 +288,7 @@ def test_missing_and_malformed_crash_log(env):
 
 
 def active_sig(**kw):
-    s = health.Signals(now=NOW)
+    s = health_rules.Signals(now=NOW)
     for k, v in kw.items():
         setattr(s, k, v)
     return s
@@ -295,7 +296,7 @@ def active_sig(**kw):
 
 def run_engine(db, sig, now):
     conn = Store(db)
-    eng = health.AlertEngine(conn, TH)
+    eng = health_rules.AlertEngine(conn, TH)
     sent = eng.step(sig, now)
     for p in sent:
         eng.commit(p)
@@ -406,7 +407,7 @@ def test_tick_never_raises_on_empty_dir_and_db(tmp_path):
 def test_daily_report_once_per_day_at_nine(env):
     data, db = env
     day = dt.date(2026, 11, 16)
-    s, _ = health.day_bounds(day)
+    s, _ = health_rules.day_bounds(day)
     add_job(db, s + 100)
     nine = dt.datetime(2026, 11, 17, 9, 0, tzinfo=TASHKENT).timestamp()
     mon = health.Monitor(data, db, TH)
@@ -422,7 +423,7 @@ def test_daily_report_once_per_day_at_nine(env):
 
 def report_db(db):
     day = dt.date(2026, 11, 16)
-    s, e = health.day_bounds(day)
+    s, e = health_rules.day_bounds(day)
     for i, o in enumerate(
         ["ignored"] * 5 + ["replied"] * 3 + ["draft", "draft_cannot_solve", "failed"]
     ):
@@ -449,7 +450,7 @@ def test_report_numbers(env):
         db,
         day,
         infra=collections.Counter(timeout=4, flood=1),
-        restarts=[health.Restart(2, 1, NOW, True), health.Restart(3, 2, NOW, False)],
+        restarts=[health_rules.Restart(2, 1, NOW, True), health_rules.Restart(3, 2, NOW, False)],
     )
     lines = text.splitlines()
     assert lines[0] == "## tg-solver kunlik hisobot: 2026-11-16 (Toshkent)"
@@ -471,7 +472,7 @@ def test_report_has_no_message_text_or_names(env):
     sql(
         db,
         "INSERT INTO messages VALUES ('alpha', 1, 5, 'Secret Person', ?, 'private words', NULL, NULL, 'done')",
-        health.day_bounds(day)[0] + 5,
+        health_rules.day_bounds(day)[0] + 5,
     )
     text = health.build_daily_report(db, day)
     assert (

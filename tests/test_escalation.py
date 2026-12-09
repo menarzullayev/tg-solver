@@ -4,7 +4,8 @@ cannot solve, the same request runs again with models.escalate (opus); the secon
 from unittest import mock
 
 from rawsql import raw
-from tgsolver import llm, service
+from tgsolver.modules.solve.infrastructure import llm
+from tgsolver import service
 from wiring import Base
 
 C_MODELS = {"triage": "haiku", "solve": "sonnet", "verify": "opus", "escalate": "opus"}

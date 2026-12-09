@@ -7,7 +7,8 @@ from pathlib import Path
 
 from PIL import Image
 
-from tgsolver import llm
+from tgsolver.modules.solve.domain import llm_errors
+from tgsolver.modules.solve.infrastructure import llm
 
 
 def save(size, name):
@@ -20,8 +21,8 @@ class ImageBytesTest(unittest.TestCase):
     def test_a_huge_image_is_scaled_under_the_limit(self):
         data = llm.image_bytes(save((9000, 1200), "a.png"))
         with Image.open(io.BytesIO(data)) as im:
-            self.assertLessEqual(max(im.size), llm.MAX_SIDE)
-        self.assertEqual(llm.media_type(data, ".png"), "image/jpeg")
+            self.assertLessEqual(max(im.size), llm_errors.MAX_SIDE)
+        self.assertEqual(llm_errors.media_type(data, ".png"), "image/jpeg")
 
     def test_a_normal_image_is_sent_untouched(self):
         path = save((1200, 900), "b.png")

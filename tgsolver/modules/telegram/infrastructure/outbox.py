@@ -8,13 +8,15 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, cast
 
-from tgsolver import recent, rejected
+from tgsolver import rejected
 from tgsolver.modules.checks.domain.lint import split_message
 from tgsolver.modules.drawing.infrastructure import handwrite
 from tgsolver.modules.storage.infrastructure.store import parse_sender
 from tgsolver.modules.telegram.application.ports import NoMediaError, OutboxPort
+from tgsolver.modules.telegram.domain import recent_format
 from tgsolver.modules.telegram.domain.disclosure import NOTES, REACTION_ASK, language_of
 from tgsolver.modules.telegram.domain.mcp_protocol import McpError
+from tgsolver.modules.telegram.infrastructure import recent
 from tgsolver.modules.telegram.presentation.figures import figures_text, slideshow
 from tgsolver.shared import i18n
 
@@ -312,7 +314,7 @@ class OutboxMixin(OutboxPort):
         # the list of recent problems lives only where links survive (tests of 2026-11-09); the
         # other groups
         # get the hashtag alone under a rich answer (DECISION-021)
-        with_recent = group and recent.links_ok(self.cfg, chat)
+        with_recent = group and recent_format.links_ok(self.cfg, chat)
         ids = recent.pick(self.store, chat) if with_recent else []
         if str(chat) in map(str, self.cfg.get("pages_only", [])):
             if getattr(
@@ -332,7 +334,7 @@ class OutboxMixin(OutboxPort):
             elif ask:
                 note = f"{note}" + chr(10) * 2 + ask if note else ask
             return self.send_pages_only(chat, pages, reply_to, caption=note)
-        text = recent.unmark(text)
+        text = recent_format.unmark(text)
         inline = pages[: max(0, MAX_RICH_PHOTOS - len(photos))]
         rest = pages[len(inline) :]
         # with the pages on top, the message shows the answer and keeps the full text collapsed
@@ -347,8 +349,8 @@ class OutboxMixin(OutboxPort):
             text, shown = recent.with_block(text, block), recent.with_block(shown, block)
         elif group:
             text, shown = (
-                recent.with_block(text, recent.RICH_HASHTAG),
-                recent.with_block(shown, recent.RICH_HASHTAG),
+                recent.with_block(text, recent_format.RICH_HASHTAG),
+                recent.with_block(shown, recent_format.RICH_HASHTAG),
             )
         if (
             not self.is_me(chat)

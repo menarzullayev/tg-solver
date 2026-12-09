@@ -7,7 +7,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
-from tgsolver import llm
+from tgsolver.modules.solve.domain import llm_errors
 from tgsolver.modules.solve.domain.smalltalk import is_small_talk
 from tgsolver.modules.storage.domain import retry_policy as policy
 from tgsolver.modules.storage.domain import survival_policy
@@ -185,7 +185,7 @@ class SchedulerMixin(OutboxPort):
         old bounded tries, then 'failed')."""
         chat, ids = batch[0]["chat"], [r["id"] for r in batch]
         key = (chat, ids[-1])
-        expected = isinstance(error, (llm.LLMError, McpError))
+        expected = isinstance(error, (llm_errors.LLMError, McpError))
         if not self.cfg.get("retry_queue", True):  # the pre-R1 behaviour, in memory
             self.attempts[key] = self.attempts.get(key, 0) + 1
             log.log(

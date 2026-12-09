@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from tgsolver.lifecycle import Lifecycle
+from tgsolver.modules.runtime.infrastructure.lifecycle import Lifecycle
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -95,7 +95,7 @@ def test_a_real_process_killed_hard_is_reported(tmp_path):
     """End to end: a child process that is terminated (as Stop-Process and a closing job do) leaves run.json."""
     code = (
         "import sys, time; sys.path.insert(0, {root!r}); from pathlib import Path; "
-        "from tgsolver.lifecycle import Lifecycle; l = Lifecycle(Path({d!r})); l.begin(); l.install(); "
+        "from tgsolver.modules.runtime.infrastructure.lifecycle import Lifecycle; l = Lifecycle(Path({d!r})); l.begin(); l.install(); "
         "import os; print('up', os.getpid(), flush=True); time.sleep(60)"
     ).format(root=str(ROOT), d=str(tmp_path))
     p = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
@@ -115,7 +115,7 @@ def test_a_real_process_killed_hard_is_reported(tmp_path):
 def test_a_real_process_that_exits_normally_cleans_up(tmp_path):
     code = (
         "import sys; sys.path.insert(0, {root!r}); from pathlib import Path; "
-        "from tgsolver.lifecycle import Lifecycle; l = Lifecycle(Path({d!r})); l.begin(); l.install()"
+        "from tgsolver.modules.runtime.infrastructure.lifecycle import Lifecycle; l = Lifecycle(Path({d!r})); l.begin(); l.install()"
     ).format(root=str(ROOT), d=str(tmp_path))
     subprocess.run([sys.executable, "-c", code], check=True, timeout=30)
     assert not (tmp_path / "run.json").exists()  # NEGATIVE: atexit removed it
@@ -139,7 +139,7 @@ def test_a_kill_after_the_boot_is_not_blamed_on_a_restart(tmp_path, records):
 
 def test_boot_time_is_in_the_past():
     import time
-    from tgsolver.lifecycle import boot_time
+    from tgsolver.modules.runtime.infrastructure.lifecycle import boot_time
 
     b = boot_time()
     assert b is not None and 0 < time.time() - b < 400 * 86400
@@ -200,7 +200,7 @@ def test_install_in_a_child_records_an_uncaught_error_and_a_signal(tmp_path):
     code = (
         "import logging, signal, sys\n"
         "from pathlib import Path\n"
-        "from tgsolver.lifecycle import Lifecycle\n"
+        "from tgsolver.modules.runtime.infrastructure.lifecycle import Lifecycle\n"
         "logging.basicConfig(level=logging.INFO)\n"
         f"lc = Lifecycle(Path({str(tmp_path)!r}), pid=None)\n"
         "lc.begin()\n"

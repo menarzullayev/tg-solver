@@ -4,14 +4,16 @@ import time as real_time
 import unittest
 from unittest import mock
 
-from tgsolver import llm, service
+from tgsolver.modules.solve.infrastructure import llm
+from tgsolver import service
 from tgsolver.modules.storage.infrastructure import retry
 from tgsolver.modules.storage.domain import retry_policy
 from tgsolver.modules.telegram.domain.mcp_protocol import McpError
 from tgsolver.service import Service
 from wiring import FakeLLM, FakeTg, GOOD_UZ, Base, make_config
+from tgsolver.modules.solve.domain import llm_errors
 
-INFRA = llm.LLMError("claude: the shared server restarted; retry the call")
+INFRA = llm_errors.LLMError("claude: the shared server restarted; retry the call")
 
 
 class Clock:
@@ -172,14 +174,14 @@ class ContentAndPermanentTest(RetryBase):
     def test_an_llm_timeout_is_retried_once_then_failed_and_reported_once(self):
         """DECISION-006: a call that ran into its time limit usually does it again; one retry, then give up."""
         self.add(11)
-        self.llm.error = llm.LLMError("opus: timeout after 300s")
+        self.llm.error = llm_errors.LLMError("opus: timeout after 300s")
         self.svc.cycle()
         self.assertEqual(self.state(), "pending")  # first failure: waits for the retry
         self.assertEqual(self.outcomes(), [])
         self.svc.cycle()  # not due yet: skipped
         self.assertEqual(self.svc.retry_attempts("grp", 11), 1)
         self.clock.sleep(retry_policy.LLM_TIMEOUT_DELAY + 1)
-        self.llm.error = llm.LLMError(
+        self.llm.error = llm_errors.LLMError(
             "opus: timeout after 300s"
         )  # the fake's error is one-shot: the retry times out too
         self.svc.cycle()  # the one retry fails again
@@ -194,7 +196,7 @@ class ContentAndPermanentTest(RetryBase):
     def test_a_budget_stop_is_dropped_at_once_reported_once_and_never_retried(self):
         """The cap exists so a task cannot burn money; retrying it would burn the same cap again (M1: $1.15, then $1.43)."""
         self.add(11)
-        self.llm.error = llm.LLMError(
+        self.llm.error = llm_errors.LLMError(
             "opus: budget exceeded (error_max_budget_usd): Reached maximum budget ($1)"
         )
         self.svc.cycle()

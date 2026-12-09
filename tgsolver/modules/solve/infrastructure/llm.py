@@ -14,30 +14,17 @@ import threading
 from pathlib import Path
 from typing import Any, cast
 
-MEDIA_TYPES = {
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".png": "image/png",
-    ".webp": "image/webp",
-}
+from tgsolver.modules.solve.domain.llm_errors import EFFORTS, MAX_SIDE, LLMError, media_type
 
-
-def media_type(data: bytes, suffix: str) -> str:
-    """By content first: a PNG sent as a document is saved under a .jpg name."""
-    if data[:4] == bytes([0x89]) + b"PNG":
-        return "image/png"
-    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-        return "image/webp"
-    if data[:2] == bytes([0xFF, 0xD8]):
-        return "image/jpeg"
-    return MEDIA_TYPES.get(suffix.lower(), "image/jpeg")
-
-
-# What the last run() spent. `last_usage` is kept for single-threaded callers (product.py, tools/); the service runs
+# What the last run() spent. `last_usage` is kept for single-threaded callers (product.py, tools/);
+# the service runs
 # jobs on several threads (DECISION-006 T6) and reads `usage_here()`, which is per thread.
 last_usage = None
 _tls = threading.local()
-EFFORTS = ("low", "medium", "high", "xhigh", "max")  # `claude --help` of 2.1.318
+# "cli" (claude -p, the default) or "api" (Messages API, DECISION-008). Set by configure() from
+# config.json.
+MODE = "cli"
+FALLBACK_CLI = False
 
 
 def record_usage(used: Any) -> Any:
@@ -52,25 +39,18 @@ def usage_here() -> Any:
     return getattr(_tls, "usage", None)
 
 
-class LLMError(RuntimeError):
-    pass
-
-
-# "cli" (claude -p, the default) or "api" (Messages API, DECISION-008). Set by configure() from config.json.
-MODE = "cli"
-FALLBACK_CLI = False
-
-
 def configure(cfg: Any, data_dir: Any) -> Any:
-    """config.json "llm": "cli"|"api"; "llm_fallback_cli": try claude -p when the API call fails; "api_key_file";
-    "api_daily_budget_usd" (default 15). Called by Service.__init__, so tests and tools stay on the CLI by default."""
+    """config.json "llm": "cli"|"api"; "llm_fallback_cli": try claude -p when the API call fails;
+    "api_key_file";
+    "api_daily_budget_usd" (default 15). Called by Service.__init__, so tests and tools stay on the
+    CLI by default."""
     global MODE, FALLBACK_CLI
     MODE = cfg.get("llm", "cli")
     if MODE not in ("cli", "api"):
         raise LLMError(f"config llm must be 'cli' or 'api', got {MODE!r}")
     FALLBACK_CLI = bool(cfg.get("llm_fallback_cli", False))
     if MODE == "api":
-        from . import llm_api
+        from tgsolver.modules.solve.infrastructure import llm_api
 
         llm_api.configure(data_dir, cfg.get("api_key_file"), cfg.get("api_daily_budget_usd"))
 
@@ -85,11 +65,13 @@ def run(
     effort: str | None = None,
     max_budget_usd: float | None = None,
 ) -> dict[str, Any]:
-    """effort: low|medium|high|xhigh|max -> `--effort`; max_budget_usd -> `--max-budget-usd` (run-away guards,
-    DECISION-006 T1; both flags exist in `claude` 2.1.318). A budget stop or a timeout raises LLMError whose text
+    """effort: low|medium|high|xhigh|max -> `--effort`; max_budget_usd -> `--max-budget-usd`
+    (run-away guards,
+    DECISION-006 T1; both flags exist in `claude` 2.1.318). A budget stop or a timeout raises
+    LLMError whose text
     retry.classify_error reads as an infrastructure failure ("budget exceeded", "timeout after")."""
     if MODE == "api":
-        from . import llm_api
+        from tgsolver.modules.solve.infrastructure import llm_api
 
         try:
             return cast(
@@ -102,11 +84,9 @@ def run(
     return run_cli(model, system, text, schema, images, timeout, effort, max_budget_usd)
 
 
-MAX_SIDE = 4000  # the API rejects images over 8000 px a side; 4000 keeps handwriting readable
-
-
 def image_bytes(path: Any) -> Any:
-    """Bytes of an image for the API: a side over MAX_SIDE is scaled down (long photos, scans); others are untouched."""
+    """Bytes of an image for the API: a side over MAX_SIDE is scaled down (long photos, scans);
+    others are untouched."""
     path = Path(path)
     data = path.read_bytes()
     try:

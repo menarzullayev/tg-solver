@@ -5,8 +5,8 @@ import time
 import unittest
 
 from rawsql import raw
-from tgsolver import llm
 from wiring import GOOD_UZ, QUESTION, Base
+from tgsolver.modules.solve.domain import llm_errors
 
 TAXMIN_MSG = GOOD_UZ  # DECISION-013: no Taxmin line any more; the reading sits in the Shart section
 
@@ -111,7 +111,7 @@ class GuardRailsTest(AssumeBase):
 
     def test_a_failed_assumption_call_falls_back_to_the_question(self):
         self.unclear()
-        self.llm.solve_assumed = [llm.LLMError("opus: timeout after 300s")]
+        self.llm.solve_assumed = [llm_errors.LLMError("opus: timeout after 300s")]
         self.process()
         self.assertEqual(self.job()["outcome"], "asked")
         self.assertEqual(self.svc.counters["assumed_failed"], 1)

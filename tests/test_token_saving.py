@@ -8,8 +8,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
-from tgsolver import llm, service
+from tgsolver import service
+from tgsolver.modules.solve.domain import llm_errors
 from tgsolver.modules.solve.domain.smalltalk import is_small_talk
+from tgsolver.modules.solve.infrastructure import llm
 from tgsolver.service import FIRST_LOOK_SCHEMA, TRIAGE_SCHEMA, Service
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -217,11 +219,11 @@ class FirstLookTest(WithService):
 
         def stop_after_triage(model, system, user, schema, images=(), timeout=0, **kw):
             calls.append((schema, list(images)))
-            raise llm.LLMError("stop here")
+            raise llm_errors.LLMError("stop here")
 
         with (
             mock.patch.object(service.llm, "run", stop_after_triage),
-            self.assertRaises(llm.LLMError),
+            self.assertRaises(llm_errors.LLMError),
         ):
             self.svc.process(self.svc.store.rows(GROUP, [11]), forced=True)
         self.assertEqual(calls, [(TRIAGE_SCHEMA, [self.photo])])
@@ -233,11 +235,11 @@ class CountingTest(WithService):
             llm.record_usage(
                 {"input": 1, "cache_create": 2, "cache_read": 3, "output": 4, "cost": 0.25}
             )
-            raise llm.LLMError("no")
+            raise llm_errors.LLMError("no")
 
         with (
             mock.patch.object(service.llm, "run", spends_then_fails),
-            self.assertRaises(llm.LLMError),
+            self.assertRaises(llm_errors.LLMError),
         ):
             self.svc.ask(GROUP, 11, "solve", "opus", "s", "t", {}, (), 1)
         r = self.svc.store.usage_report()[0]
