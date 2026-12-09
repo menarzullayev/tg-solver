@@ -582,7 +582,7 @@ class Service(CommandsMixin, OutboxMixin, SchedulerMixin):
 
         if not to_saved and not forced:
             # R1: a request that is waiting in the retry queue (infra errors) may be older than max_age_minutes:
-            # its own window is 2 h from the first failure (policy.STALE_AFTER), so the age gate must not end it earlier
+            # its own window is 2 h from the first failure (retry_policy.STALE_AFTER), so the age gate must not end it earlier
             retrying = (
                 cfg.get("retry_queue", True) and self.retry_status(chat, ids[-1]) == policy.PENDING
             )

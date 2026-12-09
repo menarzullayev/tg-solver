@@ -136,9 +136,9 @@ class SchedulerMixin(OutboxPort):
     # ---------- retry queue (R1) ----------
     @contextlib.contextmanager
     def retry_db(self) -> Any:
-        """The persistent retry queue (data_dir/policy.db), opened for one operation: no handle
+        """The persistent retry queue (data_dir/retry.db), opened for one operation: no handle
         stays open."""
-        db = self.retry.open_db(self.data / "policy.db")
+        db = self.retry.open_db(self.data / "retry.db")
         try:
             yield db
         finally:
