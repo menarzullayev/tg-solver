@@ -191,7 +191,7 @@ def test_strict_schema_closes_objects_and_drops_unsupported_keywords():
 
 def test_every_service_schema_is_accepted_in_shape():
     from tgsolver import service
-    from tgsolver.langcheck import LANG_FIX_SCHEMA
+    from tgsolver.modules.solve.domain.langcheck_rules import LANG_FIX_SCHEMA
 
     for sch in (
         service.TRIAGE_SCHEMA,

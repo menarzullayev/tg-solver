@@ -9,8 +9,8 @@ from rawsql import raw
 
 from tests.test_dms import STUDENT, DMTest
 from tests.wiring import GROUP, HER, ME, Base, FakeTg
-from tgsolver.mcp_client import McpError
 from tgsolver.modules.telegram.domain import dm_copy_policy
+from tgsolver.modules.telegram.domain.mcp_protocol import McpError
 from tgsolver.modules.telegram.infrastructure import dmcopy
 
 

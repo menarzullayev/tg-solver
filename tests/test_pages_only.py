@@ -7,8 +7,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tgsolver.disclosure import NOTES, REACTION_ASK
-from tgsolver.mcp_client import McpError
+from tgsolver.modules.telegram.domain.disclosure import NOTES, REACTION_ASK
+from tgsolver.modules.telegram.domain.mcp_protocol import McpError
 from tgsolver.service import Service
 
 ROOT = Path(__file__).resolve().parent.parent

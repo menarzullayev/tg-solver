@@ -4,8 +4,8 @@ Each expected value is a literal copied from tgsolver/control.py before the move
 with the f-string holes filled as the old code formatted them. A changed character fails here.
 """
 
-from tgsolver import i18n
 from tgsolver.modules.telegram.domain import control_policy
+from tgsolver.shared import i18n
 
 # (key, arguments as the code passes them now, the old Uzbek text)
 CASES = [

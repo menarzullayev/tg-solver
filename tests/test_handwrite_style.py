@@ -393,7 +393,7 @@ class FooterTest(unittest.TestCase):
         return written
 
     def noted(self, lang="uz"):
-        from tgsolver.disclosure import NOTES
+        from tgsolver.modules.telegram.domain.disclosure import NOTES
 
         body = {
             "uz": SHORT,
@@ -403,7 +403,7 @@ class FooterTest(unittest.TestCase):
         return body + "\n> " + NOTES[lang] + "\n"
 
     def test_the_note_moves_into_the_footer_line_of_a_hand_drawn_page(self):
-        from tgsolver.disclosure import FOOTER_NOTES, NOTES
+        from tgsolver.modules.telegram.domain.disclosure import FOOTER_NOTES, NOTES
 
         written = self.texts(self.noted(), STYLE="sepia")[0]
         footer = [t for t in written if FOOTER_NOTES["uz"] in t]
@@ -411,21 +411,21 @@ class FooterTest(unittest.TestCase):
         self.assertTrue(footer[0].endswith(hw.SIGNATURE))
 
     def test_the_footer_follows_the_language_and_fits_the_page(self):
-        from tgsolver.disclosure import FOOTER_NOTES
+        from tgsolver.modules.telegram.domain.disclosure import FOOTER_NOTES
 
         for lang in ("uz_cyr", "ru"):
             written = self.texts(self.noted(lang), STYLE="sepia")[0]
             self.assertTrue(any(FOOTER_NOTES[lang] in t for t in written), lang)
 
     def test_the_plain_style_keeps_the_closing_quote_and_has_no_footer_note(self):
-        from tgsolver.disclosure import FOOTER_NOTES, NOTES
+        from tgsolver.modules.telegram.domain.disclosure import FOOTER_NOTES, NOTES
 
         written = self.texts(self.noted(), STYLE="grid")[0]
         self.assertIn("topsangiz", " ".join(written))  # the closing quote is drawn word by word
         self.assertFalse(any(FOOTER_NOTES["uz"] in t for t in written))
 
     def test_a_text_without_the_note_gets_only_the_signature(self):
-        from tgsolver.disclosure import FOOTER_NOTES
+        from tgsolver.modules.telegram.domain.disclosure import FOOTER_NOTES
 
         written = self.texts(SHORT, STYLE="sepia")[0]
         self.assertFalse(any(FOOTER_NOTES["uz"] in t for t in written))
@@ -443,7 +443,7 @@ class FooterTest(unittest.TestCase):
                 self.assertTrue(any("/" in t and t.split("/")[0].isdigit() for t in total_text))
 
     def test_split_note_leaves_other_texts_alone(self):
-        from tgsolver.disclosure import NOTES, split_note
+        from tgsolver.modules.telegram.domain.disclosure import NOTES, split_note
 
         body, lang = split_note(self.noted("ru"))
         self.assertEqual(lang, "ru")

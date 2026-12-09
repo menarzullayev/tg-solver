@@ -2,8 +2,8 @@
 
 from typing import Any
 
-from tgsolver.mcp_client import McpError
 from tgsolver.modules.runtime.application.state import ServiceState
+from tgsolver.modules.telegram.domain.mcp_protocol import McpError
 
 
 class NoMediaError(McpError):

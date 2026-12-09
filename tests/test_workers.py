@@ -11,7 +11,7 @@ import unittest
 
 from rawsql import raw
 from tgsolver import llm, service
-from tgsolver.mcp_client import McpClient
+from tgsolver.modules.telegram.infrastructure.mcp_client import McpClient
 from tgsolver.modules.storage.infrastructure.store import Store
 from wiring import GROUP, HER, ME, Base, FakeTg, make_config
 

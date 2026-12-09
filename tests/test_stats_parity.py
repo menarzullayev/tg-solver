@@ -2,8 +2,8 @@
 The expected values are the f-strings the code used on master 724935c, with the same numbers, so a
 changed character fails here."""
 
-from tgsolver import i18n
 from tgsolver.modules.storage.domain import stats_text
+from tgsolver.shared import i18n
 
 DATA = {
     "first": None,

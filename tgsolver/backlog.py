@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import llm
+from tgsolver import llm
 
 log = logging.getLogger("tgsolver")
 NEIGHBOUR_SECONDS = 180  # one person's messages closer than this belong to one request

@@ -9,7 +9,6 @@ from typing import Any, cast
 
 from sqlalchemy import desc, distinct, func, select
 
-from tgsolver import i18n
 from tgsolver.modules.storage.domain.stats_text import (
     REASONS,
     THANKS,
@@ -18,6 +17,7 @@ from tgsolver.modules.storage.domain.stats_text import (
     period_text,
 )
 from tgsolver.modules.storage.infrastructure.tables import jobs, messages, sent, usage
+from tgsolver.shared import i18n
 
 OWNERS_KEY = "owner_ids"
 INK, RED, GREY, GRID = "#1d3f8f", "#c62828", "#5f6b7a", "#dde6f3"

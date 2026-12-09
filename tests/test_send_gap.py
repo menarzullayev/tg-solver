@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tgsolver.mcp_client import McpError
+from tgsolver.modules.telegram.domain.mcp_protocol import McpError
 from tgsolver.modules.telegram.infrastructure import outbox
 from tgsolver.service import Service
 

@@ -12,9 +12,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from tgsolver.i18n import text
 from tgsolver.modules.telegram.domain.control_policy import help_text
 from tgsolver.modules.telegram.infrastructure import folders
+from tgsolver.shared.i18n import text
 
 _LINK = re.compile(
     r"^(?:https?://)?(?:t\.me/)?@?([A-Za-z][A-Za-z0-9_]{2,31})[/\s]+(\d+)\S*\s*(.*)\Z", re.S | re.I

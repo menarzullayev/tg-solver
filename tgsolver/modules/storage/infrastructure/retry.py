@@ -46,8 +46,8 @@ from sqlalchemy import (
     update,
 )
 
-from tgsolver.db import Database
 from tgsolver.modules.storage.domain import retry_policy as policy
+from tgsolver.shared.db import Database
 
 metadata = MetaData()
 retry_queue = Table(

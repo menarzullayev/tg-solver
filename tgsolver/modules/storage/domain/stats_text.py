@@ -4,7 +4,7 @@ import datetime as dt
 import re
 from typing import Any
 
-from tgsolver import i18n
+from tgsolver.shared import i18n
 
 THANKS = re.compile(r"ra[xh]mat|рахмат|raxmat|baraka|spasibo|спасибо", re.I)
 REASONS = {

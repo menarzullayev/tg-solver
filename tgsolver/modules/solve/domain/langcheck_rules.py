@@ -14,7 +14,6 @@ Group config `languages` (config.json) values: "uz" / "auto" / missing = follow 
 """
 
 import re
-import threading
 from collections.abc import Iterable
 from typing import NamedTuple
 
@@ -22,13 +21,11 @@ LANGUAGES = ("uz-latn", "uz-cyrl", "ru", "en")
 EXPECTED = (*LANGUAGES, "cyrl")
 UNKNOWN = "unknown"
 AUTO = ("", "uz", "auto", "person", None)
-
 MIN_LETTERS = 8  # fewer prose letters than this: no verdict (unknown)
 MIN_LINT_LETTERS = 15  # a reply with less prose than this is not judged
 MIN_CONFIDENCE = 0.6  # below this a detection is not used as an expectation
 CYR_SHARE_MIN = 0.6  # Cyrillic share of a Cyrillic reply
 CYR_SHARE_MAX_LATN = 0.2  # Cyrillic share allowed in a Latin reply
-
 _CYR = re.compile(r"[Ѐ-ӿ]")
 _LAT = re.compile(r"[A-Za-z]")
 _WORD = re.compile(r"[^\W\d_]+(?:['‘’ʻʼ`][^\W\d_]+)?", re.U)
@@ -267,7 +264,6 @@ _MATH_WORDS = {
     "gcd",
     "lcm",
 }
-
 _PROSE_STRIP = [
     re.compile(p, re.S)
     for p in (
@@ -513,38 +509,3 @@ COUNTER_NAMES = (
     "fix_failed",
     "unverified",
 )
-
-
-class Counters:
-    """Thread-safe in-memory counters for the language gate; the caller decides when to log snapshot()."""
-
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._n: dict[str, int] = dict.fromkeys(COUNTER_NAMES, 0)
-
-    def bump(self, name: str, by: int = 1) -> None:
-        with self._lock:
-            self._n[name] = self._n.get(name, 0) + by
-
-    def snapshot(self) -> dict[str, int]:
-        with self._lock:
-            return dict(self._n)
-
-    def note_resolved(self, r: Resolved) -> None:
-        self.bump(
-            {"override": "expected_override", "detected": "expected_detected"}.get(
-                r.source, "expected_none"
-            )
-        )
-        if r.lang:
-            self.bump("lang_" + r.lang.replace("-", "_"))
-
-    def note_lint(self, problems: Iterable[object]) -> None:
-        self.bump("lint_problem" if problems else "lint_ok")
-        for c in problem_codes(problems):
-            self.bump("problem_" + c)
-
-    def line(self) -> str:
-        """One log line: only non-zero counters, e.g. 'langcheck lint_ok=12 lint_problem=1 fix_ok=1'."""
-        s = self.snapshot()
-        return "langcheck " + " ".join(f"{k}={v}" for k, v in sorted(s.items()) if v)

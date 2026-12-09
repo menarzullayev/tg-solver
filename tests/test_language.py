@@ -12,9 +12,9 @@ from matplotlib import font_manager
 from rawsql import raw
 
 from tgsolver import service
-from tgsolver.langcheck import LANG_FIX_SCHEMA
 from tgsolver.modules.checks.domain.lint import lint_reply
 from tgsolver.modules.drawing.infrastructure import handwrite as hw
+from tgsolver.modules.solve.domain.langcheck_rules import LANG_FIX_SCHEMA
 from tgsolver.service import REPAIR_SCHEMA, SOLVE_SCHEMA, TRIAGE_SCHEMA, VERIFY_SCHEMA, Service
 
 ROOT = Path(__file__).resolve().parent.parent

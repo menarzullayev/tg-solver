@@ -20,55 +20,25 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any, cast
 
-from tgsolver import (
-    autofix,
-    backlog,
-    grouprules,
-    health,
-    housekeeping,
-    i18n,
-    langcheck,
-    lifecycle,
-    llm,
-    ops,
-    watch,
-)
+from tgsolver import backlog, grouprules, health, housekeeping, lifecycle, llm
+from tgsolver.grouprules import GroupRules
+from tgsolver.modules.checks.domain import arith, autofix, bio, chem
+from tgsolver.modules.checks.domain.lint import lint_reply, place_figure, place_figures
+from tgsolver.modules.commands.application.owner import CommandsMixin
+from tgsolver.modules.commands.application.owner import command_note as command_note
 from tgsolver.modules.drawing.domain.plaintext import plain
 from tgsolver.modules.drawing.infrastructure import figure, handwrite
-from tgsolver.modules.storage.domain import retry_policy as policy
-from tgsolver.modules.storage.infrastructure import mirror
-from tgsolver.modules.storage.infrastructure.mirror import SqlMirror
-from tgsolver.modules.storage.infrastructure.retry import SqlRetryQueue
-from tgsolver.modules.storage.infrastructure.stats import SqlStats
-from tgsolver.modules.storage.infrastructure.store import Store, sender_of
-from tgsolver.modules.storage.infrastructure.survival import SqlSurvival
-from tgsolver.modules.telegram.infrastructure import control, dmcopy, dms, reactions
-
-from .disclosure import with_note, with_warnings
-from .grouprules import GroupRules
-from .mcp_client import McpClient, McpError
-from .modules.checks.domain import arith, bio, chem
-from .modules.checks.domain.lint import (
-    lint_reply,
-    place_figure,
-    place_figures,
-)
-from .modules.commands.application.owner import (
-    CommandsMixin,
-)
-from .modules.commands.application.owner import (
-    command_note as command_note,
-)
-from .modules.scheduler.application.jobs import PreDoneError as PreDoneError
-from .modules.scheduler.application.jobs import SchedulerMixin
-from .modules.solve.application.answers import (
+from tgsolver.modules.runtime.infrastructure import ops
+from tgsolver.modules.scheduler.application.jobs import PreDoneError as PreDoneError
+from tgsolver.modules.scheduler.application.jobs import SchedulerMixin
+from tgsolver.modules.solve.application.answers import (
     chain_only,
     clean_question,
     cosmetic_difference,
     unwrap_json_message,
     with_situation,
 )
-from .modules.solve.application.contracts import (
+from tgsolver.modules.solve.application.contracts import (
     ASSUME_DIRECTIVE,
     ASSUMED_NOTE,
     CHECK_IN,
@@ -87,23 +57,31 @@ from .modules.solve.application.contracts import (
     VERIFY_SCHEMA,
     WRITE_IN,
 )
-from .modules.solve.application.prompts import prompt
-from .modules.telegram.application.ports import NoMediaError as NoMediaError
-from .modules.telegram.domain.messages import is_image
-from .modules.telegram.infrastructure.outbox import (
-    MAX_RICH_PHOTOS as MAX_RICH_PHOTOS,
-)
-from .modules.telegram.infrastructure.outbox import (
-    OutboxMixin,
-)
-from .modules.telegram.infrastructure.outbox import (
+from tgsolver.modules.solve.application.prompts import prompt
+from tgsolver.modules.solve.domain import langcheck_rules
+from tgsolver.modules.solve.infrastructure import langcheck
+from tgsolver.modules.storage.domain import retry_policy as policy
+from tgsolver.modules.storage.infrastructure import mirror
+from tgsolver.modules.storage.infrastructure.mirror import SqlMirror
+from tgsolver.modules.storage.infrastructure.retry import SqlRetryQueue
+from tgsolver.modules.storage.infrastructure.stats import SqlStats
+from tgsolver.modules.storage.infrastructure.store import Store, sender_of
+from tgsolver.modules.storage.infrastructure.survival import SqlSurvival
+from tgsolver.modules.telegram.application.ports import NoMediaError as NoMediaError
+from tgsolver.modules.telegram.domain.disclosure import with_note, with_warnings
+from tgsolver.modules.telegram.domain.mcp_protocol import McpError
+from tgsolver.modules.telegram.domain.messages import is_image
+from tgsolver.modules.telegram.infrastructure import control, dmcopy, dms, reactions, watch
+from tgsolver.modules.telegram.infrastructure.mcp_client import McpClient
+from tgsolver.modules.telegram.infrastructure.outbox import MAX_RICH_PHOTOS as MAX_RICH_PHOTOS
+from tgsolver.modules.telegram.infrastructure.outbox import OutboxMixin
+from tgsolver.modules.telegram.infrastructure.outbox import (
     UnrenderedPagesError as UnrenderedPagesError,
 )
-from .modules.telegram.infrastructure.outbox import (
-    jpeg_for as jpeg_for,
-)
-from .modules.telegram.presentation.figures import figures_text
-from .observability.logging_setup import configure_logging
+from tgsolver.modules.telegram.infrastructure.outbox import jpeg_for as jpeg_for
+from tgsolver.modules.telegram.presentation.figures import figures_text
+from tgsolver.observability.logging_setup import configure_logging
+from tgsolver.shared import i18n
 
 ROOT = Path(__file__).resolve().parent.parent
 log = logging.getLogger("tgsolver")
@@ -712,13 +690,13 @@ class Service(CommandsMixin, OutboxMixin, SchedulerMixin):
         if cfg.get("langcheck", True):
             # T7: the language directive goes in the USER turn, so the cached system prompt is the same for
             # every language; a forced language from config "languages" overrides what the person wrote
-            res = langcheck.resolve_language(
+            res = langcheck_rules.resolve_language(
                 cfg.get("languages", {}).get(str(chat)), [r["text"] for r in batch if r["text"]]
             )
             expected = res.lang
             if not pre:  # a look ahead must not count twice in the language statistics
                 self.lang.note_resolved(res)
-            directive = langcheck.language_directive(expected)
+            directive = langcheck_rules.language_directive(expected)
             if directive:
                 if not pre:
                     self.lang.bump("directive_added")
@@ -909,7 +887,7 @@ class Service(CommandsMixin, OutboxMixin, SchedulerMixin):
         # T7: the reply must be in the language and script the person (or the group's config) asked for
         lang_reason = ""
         if expected:
-            lp = langcheck.lint_language(message, expected)
+            lp = langcheck_rules.lint_language(message, expected)
             self.lang.note_lint(lp)
             if lp:
                 self.lang.bump("fix_called")
@@ -917,16 +895,16 @@ class Service(CommandsMixin, OutboxMixin, SchedulerMixin):
                     candidate = ask(
                         "lang_fix",
                         models.get("lang_fix", "sonnet"),
-                        langcheck.lang_fix_system(expected),
-                        langcheck.lang_fix_user(lp, message),
-                        langcheck.LANG_FIX_SCHEMA,
+                        langcheck_rules.lang_fix_system(expected),
+                        langcheck_rules.lang_fix_user(lp, message),
+                        langcheck_rules.LANG_FIX_SCHEMA,
                         (),
                         self.timeout("lang_fix"),
                     )["message"]
                 except llm.LLMError as e:
                     log.warning("%s/%s: lang_fix failed: %s", chat, ids, e)
                     candidate = None
-                lp = langcheck.lint_language(candidate, expected) if candidate else lp
+                lp = langcheck_rules.lint_language(candidate, expected) if candidate else lp
                 if candidate and not lp:
                     message = candidate
                     self.lang.bump("fix_ok")

@@ -17,10 +17,10 @@ import time
 from pathlib import Path
 from typing import Any, cast
 
-from . import llm
-from .modules.checks.domain import arith, bio, chem
-from .modules.checks.domain.lint import lint_reply
-from .modules.solve.application.contracts import REPAIR_SCHEMA, SOLVE_SCHEMA, VERIFY_SCHEMA
+from tgsolver import llm
+from tgsolver.modules.checks.domain import arith, bio, chem
+from tgsolver.modules.checks.domain.lint import lint_reply
+from tgsolver.modules.solve.application.contracts import REPAIR_SCHEMA, SOLVE_SCHEMA, VERIFY_SCHEMA
 
 ROOT = Path(__file__).resolve().parent.parent
 MIN_CONFIDENCE = 0.5

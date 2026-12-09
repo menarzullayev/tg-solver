@@ -5,8 +5,8 @@ from pathlib import Path
 
 from rawsql import raw
 
-from tgsolver.mcp_client import McpError
 from tgsolver.modules.checks.domain.lint import FIGURE_MARK, FIGURE_REF, lint, place_figure
+from tgsolver.modules.telegram.domain.mcp_protocol import McpError
 from tgsolver.service import Service
 
 TEXT = "# 1-misol\n\n**Shart.** Uchburchak.\n\n{{figure}}\n\n## Yechim\n\n$$a=5$$"

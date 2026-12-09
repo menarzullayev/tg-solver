@@ -7,7 +7,7 @@ import sentry_sdk
 from sentry_sdk.envelope import Envelope
 from sentry_sdk.transport import Transport
 
-from tgsolver import ops
+from tgsolver.modules.runtime.infrastructure import ops
 
 DSN = "https://public@o0.ingest.sentry.io/1"
 

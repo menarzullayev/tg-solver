@@ -12,7 +12,8 @@ from fluent.runtime import FluentBundle, FluentResource, resolver
 # fluent.runtime refuses arguments over 2500 characters: a long list would get no reply
 resolver.MAX_PART_LENGTH = 1_000_000
 
-LOCALES = Path(__file__).resolve().parent.parent / "locales"
+# the repository root: this file sits two levels below it
+LOCALES = Path(__file__).resolve().parents[2] / "locales"
 
 
 @cache

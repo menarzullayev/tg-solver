@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 
-from tgsolver.mcp_client import McpError
+from tgsolver.modules.telegram.domain.mcp_protocol import McpError
 from tgsolver.service import Service, command_note
 
 T0 = datetime(2026, 10, 1, 14, 53, tzinfo=timezone.utc)

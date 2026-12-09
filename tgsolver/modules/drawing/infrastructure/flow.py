@@ -12,8 +12,7 @@ import math
 from typing import Any
 
 from tgsolver.modules.drawing.domain.schema import FLOW_SCHEMA as FLOW_SCHEMA
-
-from . import labels as paper
+from tgsolver.modules.drawing.infrastructure import labels as paper
 
 MAX_SECTIONS, MAX_PROCESSES = 12, 12
 COLOURS = [

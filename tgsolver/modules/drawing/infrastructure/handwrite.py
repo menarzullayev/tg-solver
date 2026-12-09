@@ -1320,7 +1320,7 @@ def footer_for(markdown: Any) -> Any:
     if not hand():
         yield markdown
         return
-    from tgsolver.disclosure import FOOTER_NOTES, split_note
+    from tgsolver.modules.telegram.domain.disclosure import FOOTER_NOTES, split_note
 
     body, lang = split_note(markdown)
     old = FOOTER_NOTE

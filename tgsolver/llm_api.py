@@ -21,8 +21,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from . import llm
-from .llm import LLMError
+from tgsolver import llm
+from tgsolver.llm import LLMError
 
 log = logging.getLogger("tgsolver")
 

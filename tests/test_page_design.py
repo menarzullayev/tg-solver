@@ -9,7 +9,7 @@ from unittest import mock
 from tgsolver import recent
 
 from tgsolver.modules.drawing.infrastructure import handwrite as hw
-from tgsolver.disclosure import NOTES
+from tgsolver.modules.telegram.domain.disclosure import NOTES
 
 LONG = (
     "# Devorga tiralgan narvon\n\n**Shart.** Narvon devorga tiralgan.\n\n"

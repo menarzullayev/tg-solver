@@ -8,7 +8,7 @@ import unittest
 
 from tests.wiring import GROUP, HER, Base
 from rawsql import raw
-from tgsolver import watch
+from tgsolver.modules.telegram.infrastructure import watch
 
 
 class Look(Base):

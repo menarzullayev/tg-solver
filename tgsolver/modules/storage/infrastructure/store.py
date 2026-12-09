@@ -15,7 +15,6 @@ from sqlalchemy import (
     update,
 )
 
-from tgsolver.db import Database, Tx
 from tgsolver.modules.storage.infrastructure.tables import (
     dm_optout as dm_optout,
 )
@@ -52,6 +51,7 @@ from tgsolver.modules.telegram.domain.messages import (
 from tgsolver.modules.telegram.domain.messages import (
     sender_of as sender_of,
 )
+from tgsolver.shared.db import Database, Tx
 
 # Prebuilt statements for the hot paths: a new statement object costs ~0.1 ms of cache-key work per call.
 _LAST_ID = select(func.max(messages.c.id)).where(messages.c.chat == bindparam("chat"))

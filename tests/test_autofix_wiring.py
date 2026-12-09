@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 from tgsolver.modules.drawing.infrastructure import handwrite as hw
-from tgsolver.autofix import autofix
+from tgsolver.modules.checks.domain.autofix import autofix
 from tgsolver.modules.checks.domain.lint import lint_reply
 from wiring import Base
 

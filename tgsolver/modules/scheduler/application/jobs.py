@@ -8,12 +8,12 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from tgsolver import llm
-from tgsolver.mcp_client import McpError
 from tgsolver.modules.solve.domain.smalltalk import is_small_talk
 from tgsolver.modules.storage.domain import retry_policy as policy
 from tgsolver.modules.storage.domain import survival_policy
 from tgsolver.modules.telegram.application.ports import OutboxPort
 from tgsolver.modules.telegram.domain import control_policy, dm_copy_policy, dm_watch_policy
+from tgsolver.modules.telegram.domain.mcp_protocol import McpError
 from tgsolver.modules.telegram.domain.messages import BOT_SENDER, message_ts, sender_of
 
 log = logging.getLogger("tgsolver")
