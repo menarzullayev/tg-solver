@@ -17,7 +17,7 @@ jobs:
       coverage-source: tgsolver
       diff-cover-min: 0
       required-files: false
-      fluent-check: false
+      fluent-check: true
       import-linter: true
       deptry: true
       db-matrix: true

@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from . import folders
+from .i18n import text
 
 GROUP_COMMANDS = {"solve", "fix", "undo", "stat", "stats"}
 ME_COMMANDS = {
@@ -172,7 +173,11 @@ def summary(svc: Any, days: Any = 1, chat: Any = None) -> Any:
 
 
 def _mode(svc: Any, chat: Any) -> Any:
-    return "jonli" if svc.rt.is_live(chat) else "qoralama"
+    return text("control-mode-live" if svc.rt.is_live(chat) else "control-mode-draft")
+
+
+def _when(ts: Any) -> str:
+    return datetime.fromtimestamp(ts).strftime("%d.%m %H:%M") if ts else text("control-none")
 
 
 def handle_me(svc: Any, cmd: Any, name: Any, arg: Any) -> Any:
@@ -183,11 +188,11 @@ def handle_me(svc: Any, cmd: Any, name: Any, arg: Any) -> Any:
     if name == "pause":
         rt.paused = True
         rt.save()
-        return "To'xtatildi. Yangi xabarlar eslab qolinadi, lekin yechilmaydi. Davom ettirish: `.resume`"
+        return text("control-paused")
     if name == "resume":
         rt.paused = False
         rt.save()
-        return f"Davom etdi. Navbatda {svc.store.pending_count()} ta xabar."
+        return text("control-resumed", count=svc.store.pending_count())
     if name == "conf":
         if arg:
             try:
@@ -195,104 +200,112 @@ def handle_me(svc: Any, cmd: Any, name: Any, arg: Any) -> Any:
             except ValueError:
                 value = -1
             if not 0 <= value <= 1:
-                return "Chegara 0 dan 1 gacha son bo'lishi kerak, masalan `.conf 0.7`"
+                return text("control-conf-range")
             rt.min_confidence = value
             rt.save()
-        return f"Ishonch chegarasi: {rt.min_confidence}"
+        return text("control-conf", value=rt.min_confidence)
     if name == "live":
         parts = arg.split()
         if not parts or parts[0].lower() not in ("on", "off"):
-            return "Yozilishi: `.live on` yoki `.live off`, guruh uchun `.live off guruh`"
+            return text("control-live-usage")
         on = parts[0].lower() == "on"
         if len(parts) > 1:
             chat = rt.find_chat(parts[1])
             if not chat:
-                return f"Bunday guruh kuzatuvda yo'q: {parts[1]}"
+                return text("control-unknown-group", chat=parts[1])
             rt.chats[chat]["live"] = on
             rt.save()
-            return f"{chat}: {_mode(svc, chat)}" + (
-                "" if rt.live or not on else " (umumiy rejim o'chiq: `.live on`)"
-            )
+            answer = text("control-chat-mode", chat=chat, mode=_mode(svc, chat))
+            return answer if rt.live or not on else answer + " " + text("control-global-off")
         rt.live = on
         rt.save()
-        return (
-            "Jonli rejim: javoblar guruhga ketadi."
-            if on
-            else "Qoralama rejimi: javoblar faqat sizga keladi."
-        )
+        return text("control-live-on" if on else "control-live-off")
     if name == "list":
         if not rt.chats:
-            return "Kuzatuvda guruh yo'q. Qo'shish: `.add guruh`"
+            return text("control-list-empty")
         lines = []
         for chat in rt.chats:
             counts, _ = summary(svc, 1, chat)
-            last = svc.store.last_activity(chat)
-            when = datetime.fromtimestamp(last).strftime("%d.%m %H:%M") if last else "yo'q"
             lines.append(
-                f"`{chat}` — {_mode(svc, chat)}, bugun {counts['replied']} javob, oxirgi xabar {when}"
+                text(
+                    "control-list-line",
+                    chat=chat,
+                    mode=_mode(svc, chat),
+                    replied=counts["replied"],
+                    when=_when(svc.store.last_activity(chat)),
+                )
             )
-        return "**Guruhlar**\n\n" + "\n\n".join(lines)
+        return text("control-list-title") + "\n\n" + "\n\n".join(lines)
     if name == "add":
         chat = chat_name(arg)
         if not chat:
-            return (
-                "Yozilishi: `.add guruh` (username yoki t.me havolasi; taklif havolasi ishlamaydi)"
-            )
+            return text("control-add-usage")
         if rt.find_chat(chat):
-            return f"{rt.find_chat(chat)} allaqachon kuzatuvda."
+            return text("control-already", chat=rt.find_chat(chat))
         if not svc.fetch(chat, 1):
-            return f"{chat} topilmadi yoki o'qib bo'lmadi."
+            return text("control-not-found", chat=chat)
         rt.chats[chat] = {
             "live": True,
             "added": time.time(),
         }  # older messages are context, not requests
         rt.save()
-        text = f"{chat} qo'shildi ({_mode(svc, chat)}). Javob faqat shu paytdan keyingi xabarlarga beriladi."
+        out = text("control-added", chat=chat, mode=_mode(svc, chat))
         if svc.cfg.get("watch_folder"):
             try:
-                text += "\n\n" + folders.place(svc.tg, chat, svc.cfg["watch_folder"])
+                out += "\n\n" + folders.place(svc.tg, chat, svc.cfg["watch_folder"])
             except Exception as e:  # the group is watched either way; only the folder step failed
-                text += f"\n\nFolder: bajarilmadi ({str(e)[:80]})"
-        return text
+                out += "\n\n" + text("control-folder-failed", error=str(e)[:80])
+        return out
     if name == "del":
         chat = rt.find_chat(arg)
         if not chat:
-            return f"Bunday guruh kuzatuvda yo'q: {arg or '?'}"
+            return text("control-unknown-group", chat=arg or "?")
         del rt.chats[chat]
         rt.save()
-        return f"{chat} kuzatuvdan olindi. Tarix saqlanadi."
+        return text("control-removed", chat=chat)
     if name in ("block", "unblock"):
         if not arg:
-            names = ", ".join(rt.blocked.values()) or "bo'sh"
-            return f"Bloklanganlar: {names}"
+            names = ", ".join(rt.blocked.values()) or text("control-empty")
+            return text("control-blocked-list", names=names)
         who = svc.store.find_sender(arg.lstrip("@"))
         if who is None:
-            return f"{arg} topilmadi: u kuzatilayotgan guruhlarda hali yozmagan. ID raqamini ham yozish mumkin."
+            return text("control-not-seen", arg=arg)
         sid, label = who
         if name == "block":
             if sid in svc.owners:
-                return "O'zingizni bloklab bo'lmaydi."
+                return text("control-self-block")
             rt.blocked[str(sid)] = label
+            key = "control-blocked"
         else:
             rt.blocked.pop(str(sid), None)
+            key = "control-unblocked"
         rt.save()
-        return f"{label}: " + (
-            "endi avtomatik javob berilmaydi." if name == "block" else "blokdan chiqarildi."
-        )
+        return text(key, label=label)
     if name == "status":
         counts, _ = summary(svc, 1)
-        last = svc.store.last_job()
-        when = datetime.fromtimestamp(last).strftime("%d.%m %H:%M") if last else "yo'q"
-        groups = ", ".join(f"{c} ({_mode(svc, c)})" for c in rt.chats) or "yo'q"
-        return (
-            "**tg-solver holati**\n\n"
-            f"Holat: {'pauzada' if rt.paused else 'ishlayapti'}\n\n"
-            f"Rejim: {'jonli' if rt.live else 'qoralama'}\n\n"
-            f"Guruhlar: {groups}\n\n"
-            f"Bugun: {counts['replied']} javob, {counts['draft']} qoralama, {counts['ignored']} e'tiborsiz, "
-            f"{counts['failed']} xato\n\n"
-            f"Oxirgi so'rov: {when}\n\n"
-            f"Ishonch chegarasi: {rt.min_confidence}\n\n"
-            f"Navbatda: {svc.store.pending_count()} ta xabar"
+        groups = ", ".join(f"{c} ({_mode(svc, c)})" for c in rt.chats) or text("control-none")
+        return "\n\n".join(
+            [
+                text("control-status-title"),
+                text(
+                    "control-status-state",
+                    state=text("control-state-paused" if rt.paused else "control-state-running"),
+                ),
+                text(
+                    "control-status-mode",
+                    mode=text("control-mode-live" if rt.live else "control-mode-draft"),
+                ),
+                text("control-status-groups", groups=groups),
+                text(
+                    "control-status-today",
+                    replied=counts["replied"],
+                    draft=counts["draft"],
+                    ignored=counts["ignored"],
+                    failed=counts["failed"],
+                ),
+                text("control-status-last", when=_when(svc.store.last_job())),
+                text("control-status-conf", value=rt.min_confidence),
+                text("control-status-queue", count=svc.store.pending_count()),
+            ]
         )
     return None
