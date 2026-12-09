@@ -13,7 +13,8 @@ from tgsolver.modules.checks.domain.lint import (
     place_figure,
     place_figures,
 )
-from tgsolver.service import Service, figures_of, figures_text
+from tgsolver.modules.telegram.presentation.figures import figures_of, figures_text
+from tgsolver.service import Service
 
 MSG = "# 1-misol\n\n**Shart.** $x^2=4$ tenglamani yeching.\n\n## Yechim\n\n$$x=\\pm2$$"
 TWO = "# T\n\n**Shart.** ikki masala\n\n## 5\n\n{{figure 1}}\n\nyechim 5\n\n## 6\n\n{{figure 2}}\n\nyechim 6"

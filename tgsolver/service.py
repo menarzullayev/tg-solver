@@ -40,14 +40,11 @@ from . import (
     mirror,
     ops,
     reactions,
-    recent,
-    rejected,
     retry,
-    stats,
     survival,
     watch,
 )
-from .disclosure import NOTES, REACTION_ASK, language_of, with_note, with_warnings
+from .disclosure import with_note, with_warnings
 from .grouprules import GroupRules
 from .mcp_client import McpClient, McpError
 from .modules.checks.domain import arith, bio, chem
@@ -55,7 +52,12 @@ from .modules.checks.domain.lint import (
     lint_reply,
     place_figure,
     place_figures,
-    split_message,
+)
+from .modules.commands.application.owner import (
+    CommandsMixin,
+)
+from .modules.commands.application.owner import (
+    command_note as command_note,
 )
 from .modules.solve.application.answers import (
     chain_only,
@@ -85,22 +87,29 @@ from .modules.solve.application.contracts import (
 )
 from .modules.solve.application.prompts import prompt
 from .modules.solve.domain.smalltalk import is_small_talk
+from .modules.telegram.application.ports import NoMedia as NoMedia
 from .modules.telegram.domain.messages import is_image, message_ts
-from .modules.telegram.presentation.figures import figures_of, figures_text, slideshow
+from .modules.telegram.infrastructure.outbox import (
+    MAX_RICH_PHOTOS as MAX_RICH_PHOTOS,
+)
+from .modules.telegram.infrastructure.outbox import (
+    OutboxMixin,
+)
+from .modules.telegram.infrastructure.outbox import (
+    UnrenderedPages as UnrenderedPages,
+)
+from .modules.telegram.infrastructure.outbox import (
+    jpeg_for as jpeg_for,
+)
+from .modules.telegram.presentation.figures import figures_text
 from .observability.logging_setup import configure_logging
 from .plaintext import plain
-from .store import Store, parse_sender, sender_of
+from .store import Store, sender_of
 
 ROOT = Path(__file__).resolve().parent.parent
 log = logging.getLogger("tgsolver")
 
-SLOW_MODE_MARGIN = 5  # seconds added to a group's own slow mode (DECISION-021)
-MAX_RICH_PHOTOS = 10  # pictures one rich message can hold (server limit)
 BOT_SENDER = re.compile(r"\(@\w*bot\)", re.I)  # Telegram requires a bot's username to end in "bot"
-
-
-class UnrenderedPages(Exception):
-    """A pages-only answer whose handwritten pages would show raw LaTeX."""
 
 
 class PreDone(Exception):
@@ -108,50 +117,7 @@ class PreDone(Exception):
     writes nothing a real job writes (no job file, no store.finish, no reaction, no counters)."""
 
 
-COMMAND = ".solve"  # the owner replies with this to an old message to have it solved
-COMMAND_NEIGHBOUR_SECONDS = 180
-MAX_NOTE_CHARS = 500
-
-
-def command_note(text: Any) -> Any:
-    """The owner's extra instruction after `.solve`, or None when the text is not the command."""
-    text = (text or "").strip()
-    head, _, rest = text.partition(" ")
-    if head.lower() != COMMAND and not text.lower().startswith(COMMAND + "\n"):
-        return None
-    return (rest if head.lower() == COMMAND else text[len(COMMAND) :]).strip()[:MAX_NOTE_CHARS]
-
-
-class NoMedia(McpError):
-    """The message has no downloadable media."""
-
-
-def jpeg_for(path: Any) -> Any:
-    """A PNG page as a JPEG next to it, for Telegram. Since 2026-11-21 ~21:13 the server answers IMAGE_PROCESS_FAILED
-    to these PNG pages (rich messages, albums and single photos alike) while the same picture as a JPEG goes
-    through; any other path, a missing file or a failed conversion is returned unchanged."""
-    p = Path(str(path))
-    if p.suffix.lower() != ".png" or not p.is_file():
-        return str(path)
-    out = p.with_suffix(".jpg")
-    try:
-        if not out.is_file() or out.stat().st_mtime < p.stat().st_mtime:
-            from PIL import Image
-
-            with Image.open(p) as im:
-                if im.mode in ("RGBA", "LA", "P"):
-                    im = cast(Any, im).convert("RGBA")
-                    flat = Image.new("RGB", im.size, (255, 255, 255))
-                    flat.paste(im, mask=im.getchannel("A"))
-                    im = cast(Any, flat)
-                im.convert("RGB").save(out, "JPEG", quality=92, subsampling=0)
-        return str(out)
-    except Exception as e:  # the PNG still goes out as before
-        log.warning("jpeg_for %s: %s", p.name, e)
-        return str(path)
-
-
-class Service:
+class Service(CommandsMixin, OutboxMixin):
     def __init__(self, cfg: Any) -> None:
         self.cfg = cfg
         self.data = Path(cfg["data_dir"]).expanduser()
@@ -369,138 +335,7 @@ class Service:
         log.info("%s/%s situation drawings added before %s", chat, target, sorted(new))
         return with_situation(specs, new, message)
 
-    # ---------- Telegram ----------
-    def fetch(self, chat: Any, limit: Any) -> Any:
-        res = self.tg.call("list_messages", {"chat_id": chat, "limit": limit})
-        if isinstance(res, dict):
-            return res.get("results", [])
-        self.check_access(chat, res)
-        return []
-
     FORBIDDEN = ("ChannelForbidden", "ChatForbidden")
-
-    def is_me(self, chat: Any) -> Any:
-        """True for the drafts chat. The config may hold a numeric supergroup id (an int) while the database
-        and the commands read from it carry chat ids as text, so `chat == self.me` was always false there
-        (2026-11-16: `.send` raised KeyError('send') in the owner's drafts group)."""
-        return str(chat) == str(self.me)
-
-    def check_access(self, chat: Any, error: Any) -> Any:
-        """A watched group that cannot be read: if Telegram says the account was removed (or the group is
-        gone), stop watching it and tell the owner (owner decision of 2026-11-09: the account had been
-        removed from Kimyo_Sertifikat_Chat for a day before anyone noticed). Any other error, such as a
-        network fault, leaves the group watched."""
-        if self.is_me(chat) or chat not in self.rt.chats:
-            return
-        checked = getattr(self, "access_checked", {})
-        self.access_checked = checked
-        if time.time() - checked.get(chat, 0) < 300:  # at most one look every five minutes
-            return
-        checked[chat] = time.time()
-        try:
-            info = self.tg.call("get_chat", {"chat_id": chat})
-        except McpError as e:
-            log.warning(
-                "%s: unreadable (%s) and its state is unknown: %s", chat, str(error)[:80], e
-            )
-            return
-        kind = info.get("type") if isinstance(info, dict) else None
-        if kind not in self.FORBIDDEN:
-            log.warning(
-                "%s: unreadable (%s), but the chat is %s: kept", chat, str(error)[:80], kind
-            )
-            return
-        del self.rt.chats[chat]
-        self.rt.save()
-        log.warning("%s: the account was removed (%s): no longer watched", chat, kind)
-        try:
-            self.send(
-                self.me,
-                i18n.text("service-account-removed", chat=chat)
-                + "\n\n"
-                + i18n.text("service-account-readd", chat=chat),
-            )
-        except McpError as e:
-            log.warning("%s: removal notice not sent: %s", chat, e)
-
-    def download(self, chat: Any, msg_id: Any) -> Any:
-        path = self.data / "media" / f"{chat}_{msg_id}.jpg"
-        if not path.exists():
-            self.tg.call(
-                "download_media", {"chat_id": chat, "message_id": msg_id, "file_path": str(path)}
-            )
-        if not path.exists():
-            raise NoMedia(f"download of {chat}/{msg_id} produced no file")
-        try:
-            with open(path, "rb") as f:
-                f.read(1)
-        except PermissionError:
-            # Written by a Telegram server process that runs with higher privileges than this
-            # service (it was started from an elevated session). Drop the file so a server
-            # started normally can fetch it again.
-            try:
-                path.unlink()
-            except OSError:
-                pass
-            raise McpError(
-                f"downloaded file is not readable by this service: {path.name}; "
-                "the shared Telegram server runs elevated, restart it"
-            ) from None
-        return path
-
-    def send(
-        self,
-        chat: Any,
-        text: Any,
-        reply_to: Any = None,
-        photo: Any = None,
-        photos: Any = None,
-        reply_chat: Any = None,
-    ) -> Any:
-        """Send rich text, with each drawing embedded where the text refers to it.
-
-        photos: {figure number: png}; `photo` is figure 1. In each part the figures it shows are
-        renumbered p1, p2 ... in the order they appear, as the server numbers the uploads.
-        The server reports failures as plain text, not as errors, so anything that is not an
-        explicit {"sent": true} counts as a failure.
-        """
-        photos = dict(photos or {})
-        if photo:
-            photos.setdefault(1, photo)
-        ids = []
-        for part in split_message(text):
-            shown = [
-                n
-                for n in dict.fromkeys(int(x) for x in re.findall(r"tg://photo\?id=f(\d+)", part))
-                if n in photos
-            ]
-            for k, n in enumerate(shown, 1):
-                part = part.replace(f"tg://photo?id=f{n})", f"tg://photo?id=p{k})")
-            part = re.sub(
-                r"!\[[^\]]*\]\(tg://photo\?id=f\d+\)\n*", "", part
-            )  # a picture we do not have
-            args = {"chat_id": chat, "text": part, "photos": [str(photos[n]) for n in shown]}
-            if reply_to:
-                args["reply_to"] = reply_to
-                if (
-                    reply_chat is not None
-                ):  # DM copy: a reply to a message of the group (Quote&Reply)
-                    args["reply_chat_id"] = reply_chat
-            res = self.post(chat, "send_rich_message", args)
-            if not (isinstance(res, dict) and res.get("sent") is True):
-                raise McpError(f"not sent: {str(res)[:300]}")
-            if args["photos"] and res.get("photos") != len(args["photos"]):
-                log.warning(
-                    "%s: %s drawings uploaded but Telegram embedded %s",
-                    chat,
-                    len(args["photos"]),
-                    res.get("photos"),
-                )
-            log.info(
-                "%s: sent message %s, blocks=%s", chat, res.get("message_id"), res.get("blocks")
-            )
-            ids.append(res.get("message_id"))
-        return ids
 
     def group_rules(self, chat: Any) -> Any:
         """Slow mode and reaction permission of a watched group; no limits for anything else."""
@@ -508,339 +343,6 @@ class Service:
             self.rules.get(chat)
             if chat in self.rt.chats and not self.is_me(chat)
             else grouprules.NO_LIMITS
-        )
-
-    def send_gap(self, chat: Any) -> Any:
-        """Seconds between two messages to `chat`: config "send_gap_seconds" wins over the group's slow mode."""
-        configured = self.cfg.get("send_gap_seconds", {})
-        if str(chat) in configured:
-            return configured[str(chat)]
-        slow = self.group_rules(chat)["slow"]
-        return slow + SLOW_MODE_MARGIN if slow else 0
-
-    def post(self, chat: Any, tool: Any, args: Any, **kw: Any) -> Any:
-        """One message to a chat, no sooner than the chat's send_gap() after the
-        last attempt: a failed send may still have reached Telegram, so it starts the gap too."""
-        gap = self.send_gap(chat)
-        original = args
-        if tool in ("send_rich_message", "send_album", "send_file") and self.cfg.get(
-            "jpeg_pages", True
-        ):
-            args = dict(args)
-            for key in ("photos", "file_paths"):
-                if args.get(key):
-                    args[key] = [jpeg_for(x) for x in args[key]]
-            if args.get("file_path"):
-                args["file_path"] = jpeg_for(args["file_path"])
-        while True:
-            with self.tg_lock:  # one send at a time, whatever the group
-                wait = self.last_send.get(chat, 0) + gap - time.time()
-                if wait <= 0:
-                    try:
-                        res = self.tg.call(tool, args, **kw)
-                        if (
-                            isinstance(res, str) and rejected.MARK in res
-                        ):  # DECISION-020: observe, change nothing
-                            rejected.keep(self.data, chat, tool, original, args, res)
-                        return res
-                    except McpError as e:
-                        if rejected.MARK in str(e):
-                            rejected.keep(self.data, chat, tool, original, args, e)
-                        raise
-                    finally:
-                        self.last_send[chat] = time.time()
-            time.sleep(wait)  # the gap is waited outside the lock: other groups keep sending
-
-    def send_files(self, chat: Any, photos: Any) -> Any:
-        """After an answer: the DXF of every site plan in it, as files AutoCAD opens."""
-        for n, png in sorted((photos or {}).items()):
-            dxf = Path(png).with_suffix(".dxf")
-            if dxf.exists():
-                res = self.post(
-                    chat,
-                    "send_file",
-                    {
-                        "chat_id": chat,
-                        "file_path": str(dxf),
-                        "caption": "AutoCAD uchun DXF: yo'llar alohida qatlamlarda "
-                        "(YOL_OQI, YOL, TROTUAR), 1 birlik = 1 m",
-                    },
-                )
-                log.info("%s: sent DXF %s: %s", chat, dxf.name, str(res)[:120])
-
-    @staticmethod
-    def page_figures(photos: Any) -> Any:
-        """The pictures for the notebook pages: the pencil version of a figure where there is one."""
-        out = {}
-        for n, p in (photos or {}).items():
-            hand = Path(p).with_name(Path(p).stem + "_hand.png")
-            out[n] = hand if hand.exists() else p
-        return out
-
-    def handwritten_pages(self, chat: Any, text: Any, photos: Any = None, key: Any = None) -> Any:
-        """The answer as handwritten notebook pages (PNG paths); [] when switched off or on any error."""
-        self.last_fallbacks = []
-        if not self.cfg.get("handwrite"):
-            return []
-        try:
-            stem = (
-                self.data / "handwrite" / f"{str(chat).lstrip('@-')}_{key or 0}_{int(time.time())}"
-            )
-            stem.parent.mkdir(exist_ok=True)
-            with self.render_lock:  # handwrite.FALLBACKS and matplotlib are shared, not thread-safe
-                known = len(handwrite.FALLBACKS)
-                pages = handwrite.render(
-                    text,
-                    stem,
-                    date=datetime.now().strftime("%d.%m.%Y"),
-                    figures=self.page_figures(photos),
-                    seed=int(key or 0) % 97,
-                )
-                self.last_fallbacks = handwrite.FALLBACKS[known:]
-            for raw in self.last_fallbacks:
-                log.warning(
-                    "%s/%s: handwritten page shows a formula as plain text: %s",
-                    chat,
-                    key,
-                    raw[:120],
-                )
-            return pages
-        except Exception as e:
-            log.warning("%s/%s: no handwritten pages: %s", chat, key, e)
-            return []
-
-    def send_answer(
-        self,
-        chat: Any,
-        text: Any,
-        reply_to: Any = None,
-        photos: Any = None,
-        prefix: Any = "",
-        key: Any = None,
-        reply_chat: Any = None,
-    ) -> Any:
-        """A rich answer opening with its handwritten pages as a carousel (decisions of 2026-11-04 and
-        2026-11-05). A rich message holds at most MAX_RICH_PHOTOS pictures, drawings included: pages
-        that do not fit follow in a reply. If the message with pages fails, the answer is sent again
-        without them, so it is never lost."""
-        photos = dict(photos or {})
-        pages = self.handwritten_pages(chat, text, photos, key or reply_to)
-        # the group's last solved problems under every group answer (2026-11-09); not in drafts or DMs
-        group = (
-            not self.is_me(chat) and chat in self.rt.chats and self.cfg.get("recent_block", True)
-        )
-        # the list of recent problems lives only where links survive (tests of 2026-11-09); the other groups
-        # get the hashtag alone under a rich answer (DECISION-021)
-        with_recent = group and recent.links_ok(self.cfg, chat)
-        ids = recent.pick(self.store, chat) if with_recent else []
-        if str(chat) in map(str, self.cfg.get("pages_only", [])):
-            if getattr(
-                self, "last_fallbacks", None
-            ):  # the pages are all the reader gets: raw LaTeX must not go out
-                raise UnrenderedPages(
-                    f"formula drawn as plain text: {self.last_fallbacks[0][:120]}"
-                )
-            note = NOTES[language_of(text)] if self.cfg.get("ai_note", True) else ""
-            ask = (
-                REACTION_ASK[language_of(text)]
-                if note and self.cfg.get("reaction_ask", False)
-                else ""
-            )  # DECISION-010
-            if group:
-                note = recent.caption(self.cfg, chat, text, ids, note, ask)
-            elif ask:
-                note = f"{note}" + chr(10) * 2 + ask if note else ask
-            return self.send_pages_only(chat, pages, reply_to, caption=note)
-        text = recent.unmark(text)
-        inline = pages[: max(0, MAX_RICH_PHOTOS - len(photos))]
-        rest = pages[len(inline) :]
-        # with the pages on top, the message shows the answer and keeps the full text collapsed
-        # (owner decision of 2026-11-09); a draft in Saved Messages stays whole for review
-        shown = (
-            recent.short_answer(text)
-            if inline and not self.is_me(chat) and self.cfg.get("short_answers", True)
-            else text
-        )
-        if with_recent:
-            block = recent.rich_block(self.cfg, chat, ids)
-            text, shown = recent.with_block(text, block), recent.with_block(shown, block)
-        elif group:
-            text, shown = (
-                recent.with_block(text, recent.RICH_HASHTAG),
-                recent.with_block(shown, recent.RICH_HASHTAG),
-            )
-        if (
-            not self.is_me(chat)
-            and self.cfg.get("reaction_ask", False)
-            and NOTES[language_of(text)] in text
-        ):
-            # DECISION-010: a rich answer closes with the invitation too (after the AI note, so the note is
-            # still the last quote that short_answer and with_block look for; not in drafts)
-            ask = "\n\n" + REACTION_ASK[language_of(text)]
-            text, shown = text.rstrip() + ask, shown.rstrip() + ask
-        sent = None
-        extra = (
-            {} if reply_chat is None else {"reply_chat": reply_chat}
-        )  # DM copies only: the group path is unchanged
-        if inline:
-            base = max(photos, default=0)
-            marks = slideshow(base + 1, len(inline))
-            try:
-                sent = self.send(
-                    chat,
-                    f"{prefix}{marks}\n\n{shown}",
-                    reply_to=reply_to,
-                    photos={**photos, **{base + i: p for i, p in enumerate(inline, 1)}},
-                    **extra,
-                )
-            except McpError as e:
-                if reply_chat is not None:
-                    raise  # a DM copy is never sent twice: the failed call may have arrived
-                # a call that timed out may still have been delivered (kimyodan_masalalar_guruh 2643860, 2026-11-20):
-                # sending the fallback then hit the group's slowmode, failed the whole job and solved the task a second time
-                sent = self.find_sent(chat, reply_to)
-                if sent:
-                    log.warning(
-                        "%s/%s: the send failed (%s) but the answer is in the chat: %s",
-                        chat,
-                        reply_to,
-                        e,
-                        sent,
-                    )
-                else:
-                    log.warning(
-                        "%s/%s: answer with handwritten pages failed, sending it without them: %s",
-                        chat,
-                        reply_to,
-                        e,
-                    )
-                    rest = pages
-        if sent is None:
-            sent = self.send(chat, f"{prefix}{text}", reply_to=reply_to, photos=photos, **extra)
-        if rest:
-            self.send_pages(chat, rest, reply_to=sent[0] if sent and sent[0] else reply_to)
-        return sent
-
-    def find_sent(self, chat: Any, reply_to: Any, window: Any = 240) -> Any:
-        """[id] of our own message in `chat` that replies to `reply_to` and is at most `window` seconds old, else None:
-        what a send that timed out left behind. Any failure to look is "not found"."""
-        if not reply_to:
-            return None
-        try:
-            res = self.tg.call("list_messages", {"chat_id": chat, "limit": 15})
-            found = res.get("results", []) if isinstance(res, dict) else []
-        except Exception:
-            return None
-        for m in found:
-            try:
-                age = time.time() - datetime.fromisoformat(m["date"]).timestamp()
-            except KeyError, ValueError, TypeError:
-                continue
-            if m.get("out") and m.get("reply_to") == reply_to and 0 <= age <= window:
-                return [m["id"]]
-        return None
-
-    def send_pages_only(
-        self, chat: Any, pages: Any, reply_to: Any = None, caption: Any = ""
-    ) -> Any:
-        """For groups whose guard bot removes rich messages: the pages as albums and nothing else.
-        The tools do not return album ids, so ours are read back from the chat."""
-        if not pages:
-            raise McpError(
-                f"{chat}: no handwritten pages and rich answers are removed here, nothing sent"
-            )
-        if self.cfg.get("combine_pages", True) and not handwrite.SPREAD:
-            # every photo of an album counts as a message for flood guards: fewer, tiled pictures
-            # (an open notebook is already two pages in one picture)
-            with self.render_lock:
-                pages = handwrite.combine(pages)
-        listed: Callable[[], Any] = lambda: self.tg.call(
-            "list_messages", {"chat_id": chat, "limit": 30}
-        ).get("results", [])
-        known = {m["id"] for m in listed()}
-        for k in range(0, len(pages), 10):
-            chunk = [str(p) for p in pages[k : k + 10]]
-            args = {"chat_id": chat}
-            if caption and k == 0:
-                # the AI note under the first album, readable without opening the pages (2026-11-08)
-                args["caption"] = caption
-            if reply_to:
-                args["topic_id"] = reply_to  # the server sends it as a reply to this message
-            res = (
-                self.post(chat, "send_file", {**args, "file_path": chunk[0]}, timeout=300)
-                if len(chunk) == 1
-                else self.post(chat, "send_album", {**args, "file_paths": chunk}, timeout=300)
-            )
-            if not str(res).startswith(
-                ("File sent", "Album sent")
-            ):  # failures come back as plain text
-                raise McpError(f"{chat}: pages not sent: {str(res)[:200]}")
-        mine = f"[id={self.cfg['my_user_id']}]"
-        sent = sorted(
-            m["id"] for m in listed() if m["id"] not in known and mine in m.get("sender", "")
-        )
-        log.info("%s/%s: sent %s pages as albums, messages %s", chat, reply_to, len(pages), sent)
-        return sent
-
-    def send_pages(self, chat: Any, pages: Any, reply_to: Any = None) -> Any:
-        """Handwritten pages replying to `reply_to`: a carousel per 10 pictures, an album if that fails."""
-        sent = 0
-        for k in range(0, len(pages), 10):
-            chunk = pages[k : k + 10]
-            try:
-                self.send(
-                    chat,
-                    f"{slideshow(1, len(chunk))}\n\n{i18n.text('service-continued')}",
-                    reply_to=reply_to,
-                    photos={i: p for i, p in enumerate(chunk, 1)},
-                )
-                sent += len(chunk)
-                continue
-            except McpError as e:
-                log.warning("%s/%s: carousel failed, sending an album: %s", chat, reply_to, e)
-            args = {"chat_id": chat, "caption": "Daftar ko'rinishi, davomi"}
-            if reply_to:
-                args["topic_id"] = reply_to  # the server sends it as a reply to this message
-            try:
-                if len(chunk) == 1:
-                    res = self.post(
-                        chat, "send_file", {**args, "file_path": str(chunk[0])}, timeout=300
-                    )
-                else:
-                    res = self.post(
-                        chat,
-                        "send_album",
-                        {**args, "file_paths": [str(p) for p in chunk]},
-                        timeout=300,
-                    )
-            except McpError as e:
-                log.warning("%s/%s: handwritten pages not sent: %s", chat, reply_to, e)
-                break
-            if not str(res).startswith(
-                ("File sent", "Album sent")
-            ):  # failures come back as plain text
-                log.warning("%s/%s: handwritten pages not sent: %s", chat, reply_to, str(res)[:200])
-                break
-            sent += len(chunk)
-        log.info("%s/%s: sent %s of %s handwritten pages", chat, reply_to, sent, len(pages))
-        return sent
-
-    def draft_card(self, chat: Any, msg_id: Any, reason: Any) -> Any:
-        """The head of a draft in Saved Messages (owner decision of 2026-11-09): where and from whom in one
-        line, the reason as a quote, the original as a hidden link, and the one command that sends it."""
-        dm = str(chat).lstrip("-").isdigit()
-        link = (
-            f"tg://openmessage?user_id={chat}&message_id={msg_id}"
-            if dm
-            else f"https://t.me/{chat}/{msg_id}"
-        )
-        row = self.store.rows(chat, [msg_id])
-        who = parse_sender(row[0]["sender"])[1] if row else ""
-        where = "lichka" if dm else chat
-        head = f"📝 **Qoralama** · {where}" + (f" · {who[:40]}" if who else "")
-        return (
-            f"{head}\n\n> {reason}\n\n[Asl xabar]({link}) · yuborish: shu xabarga `.send` deb reply qiling, "
-            f"izoh bilan tuzatish: `.send izoh`\n\n"
         )
 
     UNSOLVED = {"cannot_solve": "yechib bo'lmadi", "need_clarification": "aniqlashtirish kerak"}
@@ -862,28 +364,6 @@ class Service:
         if excerpt:
             note += f"\n\n> {excerpt}"
         self.send(self.me, f"{note}\n\n[Asl xabar]({link}) · qayta yechish: `.solve izoh`")
-
-    def draft(
-        self,
-        chat: Any,
-        msg_id: Any,
-        reason: Any,
-        text: Any,
-        photo: Any = None,
-        batch_ids: Any = (),
-        photos: Any = None,
-    ) -> Any:
-        photos = dict(photos or {})
-        if photo:
-            photos.setdefault(1, photo)
-        sent = self.send_answer(
-            self.me, text, photos=photos, key=msg_id, prefix=self.draft_card(chat, msg_id, reason)
-        )
-        # kept so that `.send` can post exactly this answer later (the pages are drawn again then)
-        self.store.record_sent(
-            self.me, sent, "draft", chat, msg_id, batch_ids or [msg_id], text, figures_text(photos)
-        )
-        self.send_files(self.me, photos)
 
     # ---------- polling ----------
     def poll(self) -> Any:
@@ -1266,292 +746,6 @@ class Service:
         if mine:
             self.run_jobs(self.me, mine)
         self.dispatch(groups, wait)
-
-    def command(self, cmd: Any) -> Any:
-        """Run one command of the owner: management ones from Saved Messages, the rest from a group."""
-        chat = cmd["chat"]
-        name, arg = control.parse_command(cmd["text"])
-        if name in ("stat", "stats"):
-            self.cmd_stat(cmd, arg)
-            self.store.update(chat, cmd["id"], status="me")
-            return
-        if self.is_me(chat):
-            if name == "send":
-                answer = self.cmd_send(cmd, arg)
-            elif name == "solve":
-                answer = self.cmd_solve_link(arg)
-            elif name == "mirror":
-                answer = self.cmd_mirror(arg)
-            else:
-                answer = control.handle_me(self, cmd, name, arg)
-            self.store.update(chat, cmd["id"], status="me")
-            if answer:
-                try:
-                    self.send(self.me, answer, reply_to=cmd["id"])
-                except (
-                    McpError
-                ) as e:  # the command has run: a failed confirmation must not run it again
-                    log.warning("command .%s: the answer could not be sent: %s", name, e)
-            log.info(
-                "command .%s %s -> %s",
-                name,
-                arg[:60],
-                " ".join((answer or "(no answer)").split())[:400],
-            )
-            return
-        self.delete_command(cmd)
-        if not cmd["reply_to"]:
-            self.store.update(chat, cmd["id"], status="me")
-            self.send(
-                self.me,
-                i18n.text("service-command-needs-reply", name=name)
-                + "\n\n"
-                + i18n.text("service-command-link", chat=chat, id=cmd["id"]),
-            )
-            return
-        {"solve": self.cmd_solve, "fix": self.cmd_fix, "undo": self.cmd_undo}[name](cmd, arg)
-        self.store.update(chat, cmd["id"], status="me")
-
-    def cmd_stat(self, cmd: Any, arg: Any) -> Any:
-        """`.stat [N|bugun]` in Saved Messages or any watched group: the full statistics where it was
-        written (owner decision of 2026-11-09), a short text and two pictures. In a group the command
-        message is removed; in a page-only group the text goes as the album's caption."""
-        mine = self.is_me(cmd["chat"])
-        chat = (
-            self.me if mine else cmd["chat"]
-        )  # the drafts chat goes out as the config writes it (an int)
-        if not mine:
-            self.delete_command(cmd)
-        try:
-            days = stats.parse_period(arg)
-        except ValueError:
-            self.send(
-                self.me,
-                i18n.text("service-stat-usage"),
-                reply_to=cmd["id"] if mine else None,
-            )
-            return
-        data = stats.compute(self.store, self.cfg, list(self.rt.chats), days)
-        out = self.data / "stats"
-        out.mkdir(exist_ok=True)
-        with self.render_lock:
-            pictures = stats.render(data, out)
-        text = stats.text(data)
-        reply_to = cmd["id"] if mine else None
-        if str(chat) in map(str, self.cfg.get("pages_only", [])):
-            args = {"chat_id": chat, "file_paths": [str(p) for p in pictures], "caption": text}
-            if len(pictures) > 1:
-                res = self.post(chat, "send_album", args, timeout=300)
-            else:
-                res = self.post(
-                    chat,
-                    "send_file",
-                    {"chat_id": chat, "file_path": str(pictures[0]), "caption": text},
-                    timeout=300,
-                )
-            if not str(res).startswith(("File sent", "Album sent")):
-                raise McpError(f"{chat}: statistics not sent: {str(res)[:200]}")
-        else:
-            self.send(
-                chat,
-                f"{slideshow(1, len(pictures))}\n\n{text}",
-                reply_to=reply_to,
-                photos={i: p for i, p in enumerate(pictures, 1)},
-            )
-        log.info("%s: statistics sent (%s)", chat, "all" if days is None else f"{days} days")
-
-    def own_reply(self, cmd: Any, name: Any) -> Any:
-        """The service's own answer that the command replies to, or [] after telling the owner."""
-        parts = self.store.sent(cmd["chat"], cmd["reply_to"], "reply")
-        if not parts:
-            self.send(
-                self.me,
-                i18n.text("service-reply-only", name=name)
-                + "\n\n"
-                + i18n.text("service-message-link", chat=cmd["chat"], id=cmd["reply_to"]),
-            )
-        return parts
-
-    def correction(self, previous: Any, remark: Any) -> Any:
-        return (
-            f"this is a correction of your earlier reply. Fix what the remark says and keep what was right. "
-            f"The owner's remark: {remark}\n<earlier_reply>\n{previous}\n</earlier_reply>"
-        )
-
-    def cmd_fix(self, cmd: Any, arg: Any) -> Any:
-        """`.fix remark` as a reply to the service's answer: solve again with the remark, post a new answer."""
-        parts = self.own_reply(cmd, "fix")
-        if not parts:
-            return
-        if not arg:
-            self.send(
-                self.me,
-                i18n.text("service-fix-usage"),
-            )
-            return
-        first = parts[0]
-        batch = self.store.rows(
-            first["origin_chat"], [int(i) for i in first["batch_ids"].split(",")]
-        )
-        log.info("%s/%s command: fix reply %s", cmd["chat"], cmd["id"], first["msg_id"])
-        self.process(
-            batch,
-            forced=True,
-            owner_note=self.correction(first["text"], arg),
-            target_id=first["target_id"],
-        )
-
-    def cmd_undo(self, cmd: Any, arg: Any) -> Any:
-        """`.undo` as a reply to the service's answer: delete that answer, and nothing else."""
-        for part in self.own_reply(cmd, "undo"):
-            res = self.locked_call(
-                "delete_message", {"chat_id": part["chat"], "message_id": part["msg_id"]}
-            )
-            if "error" in str(res).lower():
-                raise McpError(
-                    f"could not delete {part['chat']}/{part['msg_id']}: {str(res)[:160]}"
-                )
-            self.store.mark_deleted(part["chat"], part["msg_id"])
-            log.info("%s/%s own reply deleted on command", part["chat"], part["msg_id"])
-
-    def cmd_send(self, cmd: Any, arg: Any) -> Any:
-        """`.send [remark]` as a reply to a draft in Saved Messages: post that answer in the group."""
-        parts = self.store.sent(self.me, cmd["reply_to"], "draft") if cmd["reply_to"] else []
-        if not parts:
-            return "`.send` qoralama xabariga reply qilib yoziladi."
-        d = parts[0]
-        chat, target = d["origin_chat"], d["target_id"]
-        ids = [int(i) for i in d["batch_ids"].split(",")]
-        # a draft of an older build that is only the model's "nothing to solve" explanation, or has no text at
-        # all, is not an answer: it must never reach a group (owner decision of 2026-11-17)
-        outcome = self.store.last_outcome(chat, d["batch_ids"])
-        if not (d["text"] or "").strip() or outcome in (
-            "draft_cannot_solve",
-            "draft_need_clarification",
-        ):
-            return (
-                "Bu qoralama javob emas (yechib bo'lmadi yoki aniqlashtirish matni), guruhga yuborilmaydi. "
-                "Qayta yechish: asl xabarga `.solve izoh` deb reply qiling."
-            )
-        if arg:
-            self.process(
-                self.store.rows(chat, ids),
-                forced=True,
-                owner_note=self.correction(d["text"], arg),
-                target_id=target,
-            )
-            return "Izoh bo'yicha qayta yechildi; natija tekshiruvdan o'tsa guruhga ketdi, aks holda yangi qoralama keldi."
-        photos = {n: p for n, p in figures_of(d["figure"]).items() if Path(p).exists()}
-        sent = self.send_answer(chat, d["text"], reply_to=target, photos=photos)
-        self.store.record_sent(
-            chat, sent, "reply", chat, target, ids, d["text"], figures_text(photos)
-        )
-        self.store.finish(chat, 0, ids, "replied", "sent from a draft on command", d["text"])
-        return f"Guruhga yuborildi: https://t.me/{chat}/{target}"
-
-    def cmd_mirror(self, arg: Any) -> Any:
-        """`.mirror add @user [label]`, `.mirror del @user`, `.mirror list`: the live mirror list (no restart)."""
-        word, _, rest = (arg or "").strip().partition(" ")
-        who, _, label = rest.strip().partition(" ")
-        if word.lower() == "add" and who:
-            return mirror.add_user(self.data, who, label)
-        if word.lower() in ("del", "rm") and who:
-            return mirror.remove_user(self.data, who)
-        if word.lower() in ("list", ""):
-            return (
-                "**Media nusxalanadigan odamlar:**"
-                + "\n\n"
-                + mirror.describe(self.data, self.cfg.get("mirror") or [])
-            )
-        return "Yozilishi: `.mirror add @user [nom]`, `.mirror del @user`, `.mirror list`"
-
-    def cmd_solve_link(self, arg: Any) -> Any:
-        """`.solve https://t.me/group/123 [instruction]` written in Saved Messages: the same as `.solve` as a reply in the
-        group, without writing anything there (owner request of 2026-11-20). Only a watched group."""
-        link = control.parse_message_link(arg)
-        if link is None:
-            return "Yozilishi: `.solve https://t.me/guruh/123 [ko'rsatma]`"
-        chat, target, note = link
-        watched = {str(c).lower(): c for c in self.rt.chats}
-        if chat.lower() not in watched:
-            return f"`{chat}` kuzatiladigan guruhlar ro'yxatida yo'q (`.list`)."
-        chat = watched[chat.lower()]
-        log.info("%s/%s command from Saved: solve, note=%r", chat, target, note)
-        self.cmd_solve({"chat": chat, "id": 0, "reply_to": target}, note)
-        return (
-            f"Yechish bajarildi: https://t.me/{chat}/{target}. Natija tekshiruvdan o'tsa guruhga ketdi, "
-            f"aks holda qoralama sifatida shu yerga keladi."
-        )
-
-    def cmd_solve(self, cmd: Any, note: Any) -> Any:
-        """`.solve [instruction]` written by the owner as a reply: solve the replied-to message now."""
-        chat, target = cmd["chat"], cmd["reply_to"]
-        res = self.tg.call(
-            "get_message_context", {"chat_id": chat, "message_id": target, "context_size": 6}
-        )
-        found = res.get("results", []) if isinstance(res, dict) else []
-        centre = next((m for m in found if m.get("id") == target), None)
-        if centre is None:
-            raise McpError(f"message {chat}/{target} not found: {str(res)[:200]}")
-        when = datetime.fromisoformat(centre["date"]).timestamp()
-        ids = []
-        for m in found:
-            raw = dict(m, sender=f"{m.get('sender', '')} [id={m.get('sender_id', 0)}]")
-            self.store.add(
-                chat, raw, self.cfg["my_user_id"], status="done"
-            )  # keeps rows already known
-            near = (
-                abs(datetime.fromisoformat(m["date"]).timestamp() - when)
-                <= COMMAND_NEIGHBOUR_SECONDS
-            )
-            if m["id"] == target or (
-                m.get("sender_id") == centre.get("sender_id") and near and m["id"] != cmd["id"]
-            ):
-                ids.append(m["id"])
-        for row in self.store.rows(chat, ids):  # old messages come without a media label
-            if row["media"] is None:
-                try:
-                    self.download(chat, row["id"])
-                    self.store.update(chat, row["id"], media="photo")
-                except NoMedia:
-                    pass
-        log.info("%s/%s command: solve %s, note=%r", chat, cmd["id"], ids, note)
-        self.process(self.store.rows(chat, ids), forced=True, owner_note=note, target_id=target)
-
-    def delete_command(self, cmd: Any) -> Any:
-        """Remove the owner's `.solve` message from the group once it has been picked up.
-
-        This is the only thing the service ever deletes, so it re-checks that the message is
-        the owner's own command before touching it. A failed delete never blocks the solving.
-        """
-        key = (cmd["chat"], cmd["id"])
-        mine = cmd["sender_id"] in self.owners and cmd["status"] == "cmd"
-        parsed = control.parse_command(cmd["text"])
-        if (
-            not self.cfg.get("delete_command", True)
-            or key in self.deleted
-            or not mine
-            or self.is_me(cmd["chat"])
-            or parsed is None
-            or parsed[0] not in control.GROUP_COMMANDS
-        ):
-            return
-        self.deleted.add(key)
-        try:
-            res = self.locked_call(
-                "delete_message", {"chat_id": cmd["chat"], "message_id": cmd["id"]}
-            )
-            failed = "error" in str(res).lower()  # the server reports failures as text
-            log.log(
-                logging.WARNING if failed else logging.INFO,
-                "%s/%s command message %s: %s",
-                cmd["chat"],
-                cmd["id"],
-                "NOT deleted" if failed else "deleted",
-                str(res)[:160],
-            )
-        except McpError as e:
-            log.warning("%s/%s command message not deleted: %s", cmd["chat"], cmd["id"], e)
 
     def check_survival(self, now: Any = None) -> Any:
         """Owner, 2026-12-08: is each answer in a "survival_check" chat still there 10 minutes later? A removed one
@@ -2471,57 +1665,6 @@ class Service:
             self.count("assumed_failed")
             return None
         return alt
-
-    def confirm(
-        self,
-        chat: Any,
-        target: Any,
-        ids: Any,
-        text: Any,
-        solved: Any,
-        done: Any,
-        ask: Any,
-        chat_text: Any,
-        paths: Any,
-        language: Any,
-        to_saved: Any,
-    ) -> Any:
-        """The person asked whether their solution is right and it is (decision of 2026-11-08): a short
-        confirmation goes out as plain text, but only after the checker agrees the solution is correct."""
-        cfg = self.cfg
-        verdict = ask(
-            "verify",
-            cfg["models"]["verify"],
-            prompt("verify") + CHECK_IN.get(language, ""),
-            f"{chat_text}\n\nMode: confirm\n<solution>\nTask as read: {solved['problem_statement']}\n"
-            f"Final answer: {solved['final_answer']}\n\n{text}\n</solution>\n\n"
-            "No drawing accompanies this reply; set figure_ok to true and bad_figures to [].",
-            VERIFY_SCHEMA,
-            paths,
-            self.timeout("verify"),
-        )
-        if solved.get("reading_changed"):
-            reason = "shart o'zgartirildi: model rasmdagi yozuvni boshqacha o'qib tekshirdi"
-        elif verdict["verdict"] != "correct" or not verdict.get("statement_matches", True):
-            reason = f"tasdiq tekshiruvdan o'tmadi: {verdict['verdict']}. {verdict['issues']}"
-        elif "<earlier_answer>" in chat_text and verdict.get("contradicts_earlier"):
-            reason = f"guruhdagi oldingi javobga zid: {verdict['issues']}"
-        elif solved["confidence"] < self.rt.min_confidence:
-            reason = f"ishonch past: {solved['confidence']} (chegara {self.rt.min_confidence})"
-        elif to_saved:
-            reason = "replay rejimi (tasdiq tekshiruvdan o'tdi)"
-        elif not self.rt.is_live(chat):
-            reason = "qoralama rejimi (tasdiq tekshiruvdan o'tdi)"
-        else:
-            reason = ""
-        if cfg.get("ai_note", True):
-            text = with_note(text)
-        if reason:
-            self.draft(chat, target, reason, text, batch_ids=ids)
-            return done("draft", reason, text)
-        sent = self.send(chat, text, reply_to=target)
-        self.store.record_sent(chat, sent, "reply", chat, target, ids, text, None)
-        return done("confirmed", solved["final_answer"], text)
 
     def health_tick(self, now: Any = None) -> Any:
         """R2: once per poll. Alerts and the 09:00 (Tashkent) report go to drafts_chat as plain notices; a failure
