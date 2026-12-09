@@ -10,7 +10,7 @@ from rawsql import raw
 
 from tgsolver import health
 from tgsolver.health import TASHKENT, Thresholds
-from tgsolver.store import Store
+from tgsolver.modules.storage.infrastructure.store import Store
 
 NOW = dt.datetime(2026, 11, 17, 12, 0, tzinfo=TASHKENT).timestamp()
 TH = Thresholds(check_every_s=0)

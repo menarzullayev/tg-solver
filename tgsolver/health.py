@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .store import Store
+from tgsolver.modules.storage.infrastructure.store import Store
 
 TASHKENT = dt.timezone(dt.timedelta(hours=5))  # no daylight saving in Uzbekistan
 ALERT_TYPES = ("loop_silent", "infra_burst", "unplanned_restart", "daily_cost", "no_replies_24h")

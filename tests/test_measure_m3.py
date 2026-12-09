@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from rawsql import raw
 
 from tgsolver import service
-from tgsolver.store import Store
+from tgsolver.modules.storage.infrastructure.store import Store
 from tools import measure_m3 as m3
 
 SRC = Path(m3.__file__).read_text(encoding="utf-8")

@@ -13,8 +13,9 @@ import pytest
 import time_machine
 from wiring import GROUP, Base
 
-from tgsolver import retry, survival
+from tgsolver import survival
 from tgsolver.mcp_client import McpError
+from tgsolver.modules.storage.application import retry
 
 NOW = dt.datetime(2026, 12, 9, 12, 0, 0, tzinfo=dt.UTC)
 

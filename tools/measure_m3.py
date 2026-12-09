@@ -38,7 +38,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from tgsolver.modules.drawing.domain.plaintext import plain  # noqa: E402  (pure text helper)
-from tgsolver.store import Store  # noqa: E402  (sqlite only)
+from tgsolver.modules.storage.infrastructure.store import Store  # noqa: E402  (sqlite only)
 
 DATA = Path.home() / ".tg-solver"
 OUT = DATA / "eval-m3"

@@ -11,7 +11,7 @@ from typing import Any
 
 from sqlalchemy import delete, insert, select
 
-from .store import sent, survival
+from tgsolver.modules.storage.application.tables import sent, survival
 
 SURVIVAL_DELAY = 600  # 10 minutes, as decided
 SURVIVAL_WINDOW = (

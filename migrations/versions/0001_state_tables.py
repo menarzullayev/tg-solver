@@ -10,7 +10,9 @@ The downgrade is a no-op on purpose: removing the state tables would destroy the
 
 from alembic import op
 
-from tgsolver import mirror, retry, store
+from tgsolver import mirror
+from tgsolver.modules.storage.application import retry
+from tgsolver.modules.storage.infrastructure import store
 
 revision = "0001"
 down_revision = None

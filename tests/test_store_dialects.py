@@ -13,7 +13,7 @@ import pytest
 from sqlalchemy import insert
 from sqlalchemy.schema import DropTable
 
-from tgsolver.store import Store, messages, metadata
+from tgsolver.modules.storage.infrastructure.store import Store, messages, metadata
 
 URL = os.environ.get("DATABASE_URL", "")
 LIVE = URL.startswith(("postgresql", "mysql"))

@@ -8,8 +8,9 @@ import anthropic
 import httpx2 as httpx
 import pytest
 
-from tgsolver import llm, llm_api, retry
+from tgsolver import llm, llm_api
 from tgsolver.llm import LLMError
+from tgsolver.modules.storage.application import retry
 
 SCHEMA = {
     "type": "object",

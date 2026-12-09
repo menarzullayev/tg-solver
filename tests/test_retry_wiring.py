@@ -4,7 +4,8 @@ import time as real_time
 import unittest
 from unittest import mock
 
-from tgsolver import llm, retry, service
+from tgsolver import llm, service
+from tgsolver.modules.storage.application import retry
 from tgsolver.mcp_client import McpError
 from tgsolver.service import Service
 from wiring import FakeLLM, FakeTg, GOOD_UZ, Base, make_config

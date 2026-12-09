@@ -2,8 +2,8 @@ import threading
 
 import pytest
 
-from tgsolver import retry
-from tgsolver.retry import (
+from tgsolver.modules.storage.application import retry
+from tgsolver.modules.storage.application.retry import (
     classify_error,
     record_failure,
     due,
@@ -258,7 +258,7 @@ def test_budget_messages_are_their_own_class_never_infra(text):
 
 
 def test_a_budget_failure_is_dropped_at_once_and_never_retried(tmp_path):
-    from tgsolver import retry
+    from tgsolver.modules.storage.application import retry
 
     db = retry.open_db(tmp_path / "r.db")
     key = ("grp", 7)
@@ -297,7 +297,7 @@ def test_transport_timeouts_stay_infra(text):
 
 
 def test_an_llm_timeout_gets_one_retry_after_three_minutes_then_is_dropped(tmp_path):
-    from tgsolver import retry
+    from tgsolver.modules.storage.application import retry
 
     db = retry.open_db(tmp_path / "t.db")
     key = ("grp", 7)
@@ -316,7 +316,7 @@ def test_an_llm_timeout_gets_one_retry_after_three_minutes_then_is_dropped(tmp_p
 
 
 def test_a_timeout_after_an_infra_failure_starts_its_own_count(tmp_path):
-    from tgsolver import retry
+    from tgsolver.modules.storage.application import retry
 
     db = retry.open_db(tmp_path / "t.db")
     key = ("grp", 9)

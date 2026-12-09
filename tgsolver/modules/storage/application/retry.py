@@ -48,7 +48,7 @@ from sqlalchemy import (
     update,
 )
 
-from .db import Database
+from tgsolver.db import Database
 
 INFRA, CONTENT, PERMANENT, BUDGET, TIMEOUT = "infra", "content", "permanent", "budget", "timeout"
 

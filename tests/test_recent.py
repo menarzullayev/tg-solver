@@ -9,8 +9,8 @@ from unittest import mock
 
 from tgsolver import recent
 from tgsolver.disclosure import NOTES, REACTION_ASK
+from tgsolver.modules.storage.infrastructure.store import Store
 from tgsolver.service import Service
-from tgsolver.store import Store
 
 ROOT = Path(__file__).resolve().parent.parent
 ANSWER = (

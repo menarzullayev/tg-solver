@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from tgsolver.modules.checks.domain.lint import lint, split_message, visible_len
-from tgsolver.store import Store, parse_sender
+from tgsolver.modules.storage.infrastructure.store import Store, parse_sender
 
 ROOT = Path(__file__).resolve().parent.parent
 APPROVED = (ROOT / "tests" / "approved_mobile.md").read_text(encoding="utf-8")

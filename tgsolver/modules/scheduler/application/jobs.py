@@ -7,12 +7,12 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
-from tgsolver import control, dmcopy, dms, llm, retry, survival
+from tgsolver import control, dmcopy, dms, llm, survival
 from tgsolver.mcp_client import McpError
 from tgsolver.modules.solve.domain.smalltalk import is_small_talk
+from tgsolver.modules.storage.application import retry
 from tgsolver.modules.telegram.application.ports import OutboxPort
-from tgsolver.modules.telegram.domain.messages import BOT_SENDER, message_ts
-from tgsolver.store import sender_of
+from tgsolver.modules.telegram.domain.messages import BOT_SENDER, message_ts, sender_of
 
 log = logging.getLogger("tgsolver")
 

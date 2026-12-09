@@ -7,7 +7,7 @@ from pathlib import Path
 from rawsql import raw
 
 from tgsolver import survival
-from tgsolver.store import Store
+from tgsolver.modules.storage.infrastructure.store import Store
 
 T0 = 1_000_000.0
 

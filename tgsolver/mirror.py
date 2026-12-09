@@ -38,9 +38,10 @@ from sqlalchemy import (
     update,
 )
 
+from tgsolver.modules.telegram.domain.messages import sender_of
+
 from .db import Database
 from .mcp_client import McpClient, McpError
-from .store import sender_of
 from .watch import Watcher
 
 log = logging.getLogger("tg-solver.mirror")

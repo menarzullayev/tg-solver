@@ -13,9 +13,9 @@ from tgsolver.disclosure import NOTES, REACTION_ASK, language_of
 from tgsolver.mcp_client import McpError
 from tgsolver.modules.checks.domain.lint import split_message
 from tgsolver.modules.drawing.infrastructure import handwrite
+from tgsolver.modules.storage.infrastructure.store import parse_sender
 from tgsolver.modules.telegram.application.ports import NoMediaError, OutboxPort
 from tgsolver.modules.telegram.presentation.figures import figures_text, slideshow
-from tgsolver.store import parse_sender
 
 log = logging.getLogger("tgsolver")
 

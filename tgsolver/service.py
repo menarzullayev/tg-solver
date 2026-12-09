@@ -20,10 +20,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any, cast
 
-from tgsolver.modules.drawing.domain.plaintext import plain
-from tgsolver.modules.drawing.infrastructure import figure, handwrite
-
-from . import (
+from tgsolver import (
     autofix,
     backlog,
     control,
@@ -39,9 +36,13 @@ from . import (
     mirror,
     ops,
     reactions,
-    retry,
     watch,
 )
+from tgsolver.modules.drawing.domain.plaintext import plain
+from tgsolver.modules.drawing.infrastructure import figure, handwrite
+from tgsolver.modules.storage.application import retry
+from tgsolver.modules.storage.infrastructure.store import Store, sender_of
+
 from .disclosure import with_note, with_warnings
 from .grouprules import GroupRules
 from .mcp_client import McpClient, McpError
@@ -102,7 +103,6 @@ from .modules.telegram.infrastructure.outbox import (
 )
 from .modules.telegram.presentation.figures import figures_text
 from .observability.logging_setup import configure_logging
-from .store import Store, sender_of
 
 ROOT = Path(__file__).resolve().parent.parent
 log = logging.getLogger("tgsolver")

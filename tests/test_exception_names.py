@@ -1,6 +1,6 @@
 """The renamed exceptions still classify as content: retry matches type(e).__name__ (0007 PR B)."""
 
-from tgsolver import retry
+from tgsolver.modules.storage.application import retry
 from tgsolver.service import NoMediaError, UnrenderedPagesError
 
 

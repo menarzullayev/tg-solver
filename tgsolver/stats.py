@@ -10,8 +10,9 @@ from typing import Any, cast
 
 from sqlalchemy import desc, distinct, func, select
 
+from tgsolver.modules.storage.application.tables import jobs, messages, sent, usage
+
 from . import i18n
-from .store import jobs, messages, sent, usage
 
 OWNERS_KEY = "owner_ids"
 THANKS = re.compile(r"ra[xh]mat|рахмат|raxmat|baraka|spasibo|спасибо", re.I)

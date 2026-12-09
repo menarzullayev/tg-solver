@@ -5,7 +5,8 @@ import subprocess
 import unittest
 from unittest import mock
 
-from tgsolver import llm, retry, service
+from tgsolver import llm, service
+from tgsolver.modules.storage.application import retry
 from wiring import Base
 
 OK = json.dumps(
