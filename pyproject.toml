@@ -9,6 +9,7 @@ dependencies = [
     "ezdxf>=1.4.5",
     "sqlalchemy[asyncio]==2.1.10",
     "sentry-sdk>=3.0.2",
+    "alembic>=1.20.1",
 ]
 
 [project.optional-dependencies]

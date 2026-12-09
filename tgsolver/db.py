@@ -26,6 +26,9 @@ def database_url(target: Any, read_only: bool = False) -> str:
     """A DATABASE_URL of any dialect, or a plain path, which means the SQLite file at that path.
     `read_only` opens an existing SQLite file without write access (reports and measurements)."""
     s = str(target)
+    # the only SQLite driver is the synchronous pysqlite one: +aiosqlite (CI's form) runs as sqlite
+    if s.startswith("sqlite+aiosqlite:"):
+        s = "sqlite:" + s[len("sqlite+aiosqlite:") :]
     if "://" not in s:
         posix = Path(s).as_posix()
         return f"sqlite:///file:{posix}?mode=ro&uri=true" if read_only else f"sqlite:///{posix}"

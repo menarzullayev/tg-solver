@@ -123,8 +123,10 @@ retry_queue = Table(
     Column("attempts", Integer),
     Column("next_attempt", Float),
     Column("last_error_class", Text),
-    Column("status", Text),
-    Column("last_error", Text, server_default=""),
+    Column("status", String(32)),
+    Column(
+        "last_error", Text
+    ),  # no default: MySQL forbids defaults on TEXT; record_failure always sets it
     Column("summarized", Integer, server_default="0"),
 )
 Index("retry_queue_status", retry_queue.c.status, retry_queue.c.next_attempt)
