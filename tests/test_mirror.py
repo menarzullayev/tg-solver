@@ -6,6 +6,8 @@ import unittest
 from datetime import datetime
 from pathlib import Path
 
+from rawsql import raw
+
 from tgsolver import mirror
 
 USER, ME = 8333682330, 1396503733
@@ -204,7 +206,7 @@ class MirrorTest(unittest.TestCase):
         for _ in range(5):
             self.m.tick()
         self.assertEqual(len(self.tg.sends()), mirror.MAX_TRIES)
-        row = self.m.db.execute("SELECT status, tries FROM mirror WHERE id=3").fetchone()
+        row = raw(self.m, "SELECT status, tries FROM mirror WHERE id=3").fetchone()
         self.assertEqual(row, ("failed", mirror.MAX_TRIES))
 
     def test_a_failed_download_sends_nothing(self):

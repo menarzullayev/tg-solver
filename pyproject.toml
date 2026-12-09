@@ -7,6 +7,7 @@ dependencies = [
     "numpy>=2.5.5",
     "pillow>=13.0.0",
     "ezdxf>=1.4.5",
+    "sqlalchemy[asyncio]==2.1.10",
 ]
 
 [project.optional-dependencies]

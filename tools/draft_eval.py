@@ -16,7 +16,6 @@ writes to state.db. tests/test_draft_eval.py enforces that by reading this file.
 import argparse
 import json
 import re
-import sqlite3
 import sys
 from collections import Counter, defaultdict
 from datetime import datetime
@@ -27,6 +26,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from tgsolver import llm  # noqa: E402
+from tgsolver.store import Store  # noqa: E402
 from tgsolver.service import is_image, prompt as load_prompt  # noqa: E402
 from tools.verify_eval import BLIND_SCHEMA, chat_text, wilson  # noqa: E402
 
@@ -97,10 +97,7 @@ def photos(db, chat, batch, conf):
     """The photos the service would send: the author's recent ones, the batch's own, and those the
     batch replies to (whoever posted them), newest last, at most max_images."""
     ids = [r["id"] for r in batch]
-    context = db.execute(
-        "SELECT * FROM messages WHERE chat=? AND id<? ORDER BY id DESC LIMIT ?",
-        (chat, min(ids), conf["context_messages"]),
-    ).fetchall()[::-1]
+    context = db.context(chat, min(ids), conf["context_messages"])
     recent = max(r["ts"] for r in batch) - conf["context_image_minutes"] * 60
     rows = [
         r
@@ -111,14 +108,7 @@ def photos(db, chat, batch, conf):
     have = {r["id"] for r in rows}
     targets = [r["reply_to"] for r in batch if r["reply_to"] and r["reply_to"] not in have]
     if targets:
-        q = ",".join("?" * len(targets))
-        rows = [
-            r
-            for r in db.execute(
-                f"SELECT * FROM messages WHERE chat=? AND id IN ({q})", (chat, *targets)
-            )
-            if is_image(r["media"])
-        ] + rows
+        rows = [r for r in db.rows(chat, targets) if is_image(r["media"])] + rows
     return context, rows[-conf["max_images"] :]
 
 
@@ -129,15 +119,11 @@ def media_path(data, chat, msg_id):
 
 def load_cases(data=DATA, conf=None):
     conf = conf or json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
-    db = sqlite3.connect(f"file:{(data / 'state.db').as_posix()}?mode=ro", uri=True)
-    db.row_factory = sqlite3.Row
+    db = Store(data / "state.db", read_only=True)
     cases, skipped = [], []
-    for job in db.execute("SELECT * FROM jobs WHERE outcome='draft' ORDER BY job"):
+    for job in db.jobs_with_outcomes(["draft"]):
         chat, ids = job["chat"], [int(i) for i in job["msg_ids"].split(",") if i.isdigit()]
-        q = ",".join("?" * len(ids))
-        batch = db.execute(
-            f"SELECT * FROM messages WHERE chat=? AND id IN ({q}) ORDER BY id", (chat, *ids)
-        ).fetchall()
+        batch = db.rows(chat, ids)
         if not batch or not job["answer"]:
             skipped.append((job["job"], "no batch or no drafted answer"))
             continue
@@ -146,10 +132,7 @@ def load_cases(data=DATA, conf=None):
         if any(p is None for p in paths):
             skipped.append((job["job"], "photo not cached"))
             continue
-        questions = {
-            r[0]
-            for r in db.execute("SELECT msg_id FROM sent WHERE chat=? AND kind='question'", (chat,))
-        }
+        questions = db.question_ids(chat)
         cases.append(
             {
                 "case": job["job"],

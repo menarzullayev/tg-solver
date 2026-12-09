@@ -33,7 +33,6 @@ import os
 import random
 import re
 import shutil
-import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -402,7 +401,7 @@ def load_candidates(conf=None, db_path=DB_COPY, media_dirs=None):
     media_dirs = media_dirs or [HOME / "media", FROZEN]
     store = Store(db_path)
     out = []
-    for job in store.db.execute("SELECT * FROM jobs WHERE outcome='replied' ORDER BY job"):
+    for job in store.jobs_with_outcomes(["replied"]):
         ids = [int(i) for i in job["msg_ids"].split(",") if i.strip().isdigit()]
         f = HOME / "jobs" / f"{job['chat']}_{ids[-1]}.json"
         try:
@@ -458,11 +457,7 @@ def earlier_before(store, chat, msg_ids, before, own_ids=()):
     want = {int(i) for i in msg_ids}
     own = {int(i) for i in own_ids}
     rows = []
-    for r in store.db.execute(
-        "SELECT batch_ids, target_id, text, created FROM sent WHERE chat=? AND kind='reply' "
-        "AND deleted=0 AND msg_id=first_id AND created<=? ORDER BY first_id",
-        (chat, before),
-    ):
+    for r in store.reply_texts(chat, before):
         asked = {int(i) for i in (r["batch_ids"] or "").split(",") if i.strip().isdigit()}
         if (asked | {r["target_id"]}) & want:
             rows.append((asked, r))

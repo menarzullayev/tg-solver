@@ -4,6 +4,7 @@ visible `**Taxmin.**` line, is posted to the group (outcome replied_assumed). Gu
 import time
 import unittest
 
+from rawsql import raw
 from tgsolver import llm
 from wiring import GOOD_UZ, QUESTION, Base
 
@@ -76,7 +77,8 @@ class GuardRailsTest(AssumeBase):
         self.assertEqual(self.job()["outcome"], "asked")
 
     def test_old_assumed_posts_do_not_count(self):
-        self.svc.store.db.execute(
+        raw(
+            self.svc.store,
             "INSERT INTO jobs (chat, sender_id, msg_ids, created, outcome) VALUES (?,?,?,?,?)",
             ("grp", HER, "100", time.time() - 7200, "replied_assumed"),
         )

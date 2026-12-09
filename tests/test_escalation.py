@@ -3,6 +3,7 @@ cannot solve, the same request runs again with models.escalate (opus); the secon
 
 from unittest import mock
 
+from rawsql import raw
 from tgsolver import llm, service
 from wiring import Base
 
@@ -118,7 +119,7 @@ class EscalationTest(Base):
         self.addCleanup(p.stop)
         self.llm.verify_queue = [BAD]
         self.process()
-        stages = [r[0] for r in self.svc.store.db.execute("SELECT stage FROM usage ORDER BY rowid")]
+        stages = [r[0] for r in raw(self.svc.store, "SELECT stage FROM usage ORDER BY rowid")]
         self.assertEqual(stages.count("solve"), 2)
         self.assertEqual(stages.count("verify"), 2)
 

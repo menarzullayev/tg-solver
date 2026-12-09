@@ -6,6 +6,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from rawsql import raw
+
 from tgsolver import service
 from tgsolver.mcp_client import McpError
 from tgsolver.service import MAX_RICH_PHOTOS, Service
@@ -138,9 +140,7 @@ class SendAnswerTest(Base):
         self.assertIn("> sinov", rich["text"])  # the reason as a quote
         self.assertIn("[Asl xabar](https://t.me/grp/42)", rich["text"])
         self.assertLess(rich["text"].index("tg://photo"), rich["text"].index("# 1-misol"))
-        row = self.svc.store.db.execute(
-            "SELECT text, figure FROM sent WHERE kind='draft'"
-        ).fetchone()
+        row = raw(self.svc.store, "SELECT text, figure FROM sent WHERE kind='draft'").fetchone()
         self.assertEqual(
             (row["text"], row["figure"]), (SHORT, None)
         )  # `.send` draws the pages again

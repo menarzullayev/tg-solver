@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from datetime import datetime, timezone
 
+from rawsql import raw
 from tgsolver import control
 from tgsolver.service import Service
 
@@ -81,10 +82,10 @@ class ParseTest(unittest.TestCase):
                 self.assertIsNone(control.parse_command(text))
 
     def test_chat_name(self):
-        for raw in ("@Grp_1", "t.me/Grp_1", "https://t.me/Grp_1/55", "Grp_1"):
-            self.assertEqual(control.chat_name(raw), "Grp_1")
-        for raw in ("", "ab", "https://t.me/+AbCdEf123", "two words", "1abc", None):
-            self.assertIsNone(control.chat_name(raw))
+        for name in ("@Grp_1", "t.me/Grp_1", "https://t.me/Grp_1/55", "Grp_1"):
+            self.assertEqual(control.chat_name(name), "Grp_1")
+        for name in ("", "ab", "https://t.me/+AbCdEf123", "two words", "1abc", None):
+            self.assertIsNone(control.chat_name(name))
 
 
 class ControlTest(unittest.TestCase):
@@ -224,8 +225,8 @@ class ControlTest(unittest.TestCase):
         self.svc.cycle()
         self.assertEqual(self.processed, [])
         self.assertEqual(
-            self.svc.store.db.execute(
-                "select count(*) from jobs where msg_ids=?", (str(away),)
+            raw(
+                self.svc.store, "select count(*) from jobs where msg_ids=?", (str(away),)
             ).fetchone()[0],
             0,
         )

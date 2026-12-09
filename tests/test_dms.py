@@ -6,6 +6,8 @@ import time
 import unittest
 from datetime import datetime, timezone
 
+from rawsql import raw
+
 from tgsolver import dms
 from tgsolver.service import Service
 
@@ -128,8 +130,8 @@ class DMTest(unittest.TestCase):
         self.say(STUDENT, STUDENT, "Salom aka, qalaysiz? Ertaga uchrashamizmi")
         self.say(STUDENT, ME, "Ha, soat 5 da")
         self.svc.poll()
-        rows = self.svc.store.db.execute(
-            "SELECT text FROM messages WHERE chat=?", (str(STUDENT),)
+        rows = raw(
+            self.svc.store, "SELECT text FROM messages WHERE chat=?", (str(STUDENT),)
         ).fetchall()
         self.assertEqual([r[0] for r in rows], [""])  # only the owner's message, without its text
         self.assertEqual(self.batches(), [])

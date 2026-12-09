@@ -17,7 +17,6 @@ chat is still read on the first tick, after a server restart, an event gap or an
 import json
 import logging
 import re
-import sqlite3
 import threading
 import time
 from collections import defaultdict
@@ -25,17 +24,29 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, cast
 
+from sqlalchemy import Column, Float, Integer, MetaData, Table, Text, func, insert, select, update
+
+from .db import Database
 from .mcp_client import McpClient, McpError
 from .store import sender_of
 from .watch import Watcher
 
 log = logging.getLogger("tg-solver.mirror")
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS mirror (
-  server TEXT, chat TEXT, id INTEGER, ts REAL, media TEXT, text TEXT, status TEXT,
-  tries INTEGER DEFAULT 0, detail TEXT, PRIMARY KEY (server, chat, id));
-"""
+metadata = MetaData()
+mirror_rows = Table(
+    "mirror",
+    metadata,
+    Column("server", Text, primary_key=True),
+    Column("chat", Text, primary_key=True),
+    Column("id", Integer, primary_key=True, autoincrement=False),
+    Column("ts", Float),
+    Column("media", Text),
+    Column("text", Text),
+    Column("status", Text),
+    Column("tries", Integer, server_default="0"),
+    Column("detail", Text),
+)
 # stickers are left out: a copy arrives as a bare .tgs/.webp file, not a sticker (decision 2026-11-01)
 DOWNLOADABLE = re.compile(r"^(photo|voice|video_note|video|audio|gif|document)\b")
 KIND_LABEL = {
@@ -199,8 +210,7 @@ class Mirror:
         self.root = Path(data_dir).expanduser() / "mirror"
         self.saved = saved
         self.root.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(db_path, timeout=30, check_same_thread=False)
-        self.db.executescript(SCHEMA)
+        self.db = Database(db_path, metadata)
         self.clients: dict[Any, Any] = {}
         self.make_client = client
         self.static = list(entries)
@@ -242,32 +252,77 @@ class Mirror:
 
     # ---------- state ----------
     def last_seen(self, server: Any, chat: Any) -> Any:
-        row = self.db.execute(
-            "SELECT max(id) FROM mirror WHERE server=? AND chat=?", (server, chat)
-        ).fetchone()
-        return row[0]
+        with self.db.transaction() as tx:
+            return tx.scalar(
+                select(func.max(mirror_rows.c.id)).where(
+                    mirror_rows.c.server == server, mirror_rows.c.chat == chat
+                )
+            )
 
-    def remember(self, server: Any, chat: Any, m: Any, status: Any) -> Any:
-        ts = datetime.fromisoformat(m["date"]).timestamp() if m.get("date") else time.time()
-        self.db.execute(
-            "INSERT OR IGNORE INTO mirror (server, chat, id, ts, media, text, status) VALUES (?,?,?,?,?,?,?)",
-            (server, chat, m["id"], ts, m.get("media") or "", m.get("text") or "", status),
-        )
+    def remember_many(self, server: Any, chat: Any, items: Any) -> Any:
+        """[(message, status)] seen in one pass: one transaction, so one commit per pass (not per message).
+        INSERT OR IGNORE: an id already seen keeps its row."""
+        with self.db.transaction() as tx:
+            for m, status in items:
+                ts = datetime.fromisoformat(m["date"]).timestamp() if m.get("date") else time.time()
+                key = (
+                    mirror_rows.c.server == server,
+                    mirror_rows.c.chat == chat,
+                    mirror_rows.c.id == m["id"],
+                )
+                if tx.rows(select(mirror_rows.c.id).where(*key)):
+                    continue
+                tx.run(
+                    insert(mirror_rows).values(
+                        server=server,
+                        chat=chat,
+                        id=m["id"],
+                        ts=ts,
+                        media=m.get("media") or "",
+                        text=m.get("text") or "",
+                        status=status,
+                        tries=0,
+                    )
+                )
 
     def pending(self, server: Any, chat: Any) -> Any:
-        return self.db.execute(
-            "SELECT id, ts, media, text, tries FROM mirror WHERE server=? AND chat=? "
-            "AND status='todo' ORDER BY id",
-            (server, chat),
-        ).fetchall()
+        with self.db.transaction() as tx:
+            return [
+                (r["id"], r["ts"], r["media"], r["text"], r["tries"])
+                for r in tx.rows(
+                    select(
+                        mirror_rows.c.id,
+                        mirror_rows.c.ts,
+                        mirror_rows.c.media,
+                        mirror_rows.c.text,
+                        mirror_rows.c.tries,
+                    )
+                    .where(
+                        mirror_rows.c.server == server,
+                        mirror_rows.c.chat == chat,
+                        mirror_rows.c.status == "todo",
+                    )
+                    .order_by(mirror_rows.c.id)
+                )
+            ]
 
     def mark(
         self, server: Any, chat: Any, msg_id: Any, status: Any, detail: Any = "", tried: Any = False
     ) -> Any:
-        self.db.execute(
-            "UPDATE mirror SET status=?, detail=?, tries=tries+? WHERE server=? AND chat=? AND id=?",
-            (status, detail[:300], int(tried), server, chat, msg_id),
-        )
+        with self.db.transaction() as tx:
+            tx.run(
+                update(mirror_rows)
+                .where(
+                    mirror_rows.c.server == server,
+                    mirror_rows.c.chat == chat,
+                    mirror_rows.c.id == msg_id,
+                )
+                .values(
+                    status=status,
+                    detail=detail[:300],
+                    tries=mirror_rows.c.tries + int(tried),
+                )
+            )
 
     # ---------- work ----------
     def refresh(self) -> Any:
@@ -338,8 +393,6 @@ class Mirror:
                 self.client(e["server"]).close()
             except Exception:
                 log.exception("%s/%s: mirror failed", e["server"], e["chat"])
-            finally:
-                self.db.commit()
 
     def check(self, e: Any) -> Any:
         server, chat, user = e["server"], str(e["chat"]), int(e["user_id"])
@@ -353,20 +406,19 @@ class Mirror:
         last = self.last_seen(server, chat)
         if last is None and not msgs:
             # an empty chat has no history: mark it seen so her very first media is copied too
-            self.remember(server, chat, {"id": 0}, "history")
+            self.remember_many(server, chat, [({"id": 0}, "history")])
+        fresh = []
         for m in msgs:
             if last is not None and m["id"] <= last:
                 continue
             sid, _ = sender_of(m)
             wanted = last is not None and sid == user and DOWNLOADABLE.match(m.get("media") or "")
-            self.remember(
-                server, chat, m, "todo" if wanted else "history" if last is None else "skip"
-            )
+            fresh.append((m, "todo" if wanted else "history" if last is None else "skip"))
+        self.remember_many(server, chat, fresh)
         if last is None:
             log.info(
                 "%s/%s: watching from message %s", server, chat, msgs[-1]["id"] if msgs else "-"
             )
-        self.db.commit()
         for msg_id, ts, media, text, tries in self.pending(server, chat):
             try:
                 self.copy(tg, e, msg_id, ts, media, text)
@@ -383,7 +435,6 @@ class Mirror:
                     tries + 1,
                     err,
                 )
-            self.db.commit()
 
     def copy(self, tg: Any, e: Any, msg_id: Any, ts: Any, media: Any, text: Any) -> Any:
         rel = target_name(e["server"], e["chat"], msg_id, media)

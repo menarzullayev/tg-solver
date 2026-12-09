@@ -1242,11 +1242,7 @@ class Service:
 
     def retry_attempts(self, chat: Any, last_id: Any) -> Any:
         with self.retry_db() as db:
-            row = db.conn.execute(
-                "SELECT attempts FROM retry_queue WHERE chat=? AND last_msg_id=? AND kind='batch'",
-                (chat, last_id),
-            ).fetchone()
-        return row["attempts"] if row else 0
+            return retry.attempts_of(db, chat, last_id)
 
     def stale_summary(self, now: Any = None) -> Any:
         """At most one counts-only message an hour about requests that went stale after a 2 h infra outage."""
@@ -1573,7 +1569,7 @@ class Service:
                 reply_to=cmd["id"] if mine else None,
             )
             return
-        data = stats.compute(self.store.db, self.cfg, list(self.rt.chats), days)
+        data = stats.compute(self.store, self.cfg, list(self.rt.chats), days)
         out = self.data / "stats"
         out.mkdir(exist_ok=True)
         with self.render_lock:
@@ -1666,12 +1662,10 @@ class Service:
         ids = [int(i) for i in d["batch_ids"].split(",")]
         # a draft of an older build that is only the model's "nothing to solve" explanation, or has no text at
         # all, is not an answer: it must never reach a group (owner decision of 2026-11-17)
-        job = self.store.db.execute(
-            "SELECT outcome FROM jobs WHERE chat=? AND msg_ids=? ORDER BY job DESC LIMIT 1",
-            (chat, d["batch_ids"]),
-        ).fetchone()
-        if not (d["text"] or "").strip() or (
-            job and job["outcome"] in ("draft_cannot_solve", "draft_need_clarification")
+        outcome = self.store.last_outcome(chat, d["batch_ids"])
+        if not (d["text"] or "").strip() or outcome in (
+            "draft_cannot_solve",
+            "draft_need_clarification",
         ):
             return (
                 "Bu qoralama javob emas (yechib bo'lmadi yoki aniqlashtirish matni), guruhga yuborilmaydi. "
@@ -1801,14 +1795,14 @@ class Service:
         """Owner, 2026-12-08: is each answer in a "survival_check" chat still there 10 minutes later? A removed one
         is reported in Saved Messages; a second removal in a row turns that chat to drafts only."""
         chats = [c for c in self.cfg.get("survival_check", []) if c in self.rt.chats]
-        for chat, msg_id in survival.due(self.store.db, chats, now):
+        for chat, msg_id in survival.due(self.store, chats, now):
             try:
                 res = self.tg.call("get_messages", {"chat_id": chat, "message_ids": [msg_id]})
             except Exception as e:  # unknown is not "removed": look again at the next poll
                 log.warning("%s/%s: survival not checked: %s", chat, msg_id, e)
                 continue
             alive = not survival.gone(res, msg_id)
-            twice = survival.record(self.store.db, chat, msg_id, alive, now)
+            twice = survival.record(self.store, chat, msg_id, alive, now)
             log.info(
                 "%s/%s: answer %s after 10 min", chat, msg_id, "still there" if alive else "REMOVED"
             )
@@ -2781,10 +2775,7 @@ class Service:
         for m in msgs:
             sid, _ = sender_of(m)
             self.store.add(chat, m, my_id, status="me" if sid == my_id else "done")
-        rows = self.store.db.execute(
-            f"SELECT * FROM messages WHERE chat=? AND id IN ({','.join('?' * len(ids))}) ORDER BY id",
-            (chat, *ids),
-        ).fetchall()
+        rows = self.store.rows(chat, ids)
         if len(rows) != len(ids):
             sys.exit(f"only {len(rows)} of {len(ids)} messages found in the last 200")
         self.process(rows, to_saved=True)

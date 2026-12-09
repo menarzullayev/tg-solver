@@ -19,21 +19,17 @@ import datetime as dt
 import itertools
 import json
 import re
-import sqlite3
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .store import Store
+
 TASHKENT = dt.timezone(dt.timedelta(hours=5))  # no daylight saving in Uzbekistan
 ALERT_TYPES = ("loop_silent", "infra_burst", "unplanned_restart", "daily_cost", "no_replies_24h")
 REPORT_TYPE = "daily_report"
-
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS health_alerts (
-  type TEXT PRIMARY KEY, first_seen REAL, last_sent REAL, state TEXT);
-"""
 
 # first match wins; one log line counts once
 INFRA_CLASSES = (
@@ -189,15 +185,10 @@ def find_restarts(crash_lines: Any, planned: Any) -> Any:
 
 
 def connect(db: Any) -> Any:
-    if isinstance(db, sqlite3.Connection):
+    """(store, owned): a Store is used as it is; a path opens one that the caller closes."""
+    if isinstance(db, Store):
         return db, False
-    conn = sqlite3.connect(str(db), timeout=5)
-    return conn, True
-
-
-def ensure_schema(conn: Any) -> Any:
-    conn.executescript(SCHEMA)
-    conn.commit()
+    return Store(db), True
 
 
 def tashkent_day(ts: Any) -> Any:
@@ -209,47 +200,18 @@ def day_bounds(day: Any) -> Any:
     return start.timestamp(), (start + dt.timedelta(days=1)).timestamp()
 
 
-def _one(conn: Any, sql: Any, *args: Any) -> Any:
-    try:
-        return conn.execute(sql, args).fetchone()[0]
-    except sqlite3.Error:
-        return None  # a table that does not exist yet is "no data", not a crash
+def cost_between(store: Any, start: Any, end: Any) -> Any:
+    return round(store.cost_between(start, end) or 0.0, 6)
 
 
-def cost_between(conn: Any, start: Any, end: Any) -> Any:
-    return round(
-        _one(conn, "SELECT coalesce(sum(cost), 0) FROM usage WHERE ts>=? AND ts<?", start, end)
-        or 0.0,
-        6,
-    )
-
-
-def replies_between(conn: Any, start: Any, end: Any, drafts_chat: Any = "me") -> Any:
+def replies_between(store: Any, start: Any, end: Any, drafts_chat: Any = "me") -> Any:
     """Answers posted in groups (one per first_id, as tgsolver/stats.py counts them)."""
-    return (
-        _one(
-            conn,
-            "SELECT count(*) FROM (SELECT 1 FROM sent WHERE kind='reply' AND chat!=? GROUP BY chat, first_id "
-            "HAVING min(created)>=? AND min(created)<?)",
-            drafts_chat,
-            start,
-            end,
-        )
-        or 0
-    )
+    return store.replies_between(start, end, drafts_chat) or 0
 
 
-def history_start(conn: Any) -> Any:
+def history_start(store: Any) -> Any:
     """When the service first recorded anything: the oldest job or posted message."""
-    vals = [
-        v
-        for v in (
-            _one(conn, "SELECT min(created) FROM jobs"),
-            _one(conn, "SELECT min(created) FROM sent"),
-        )
-        if v
-    ]
-    return min(vals) if vals else None
+    return store.history_start()
 
 
 @dataclass
@@ -348,20 +310,13 @@ class AlertEngine:
 
     def __init__(self, conn: Any, th: Any = Thresholds()) -> None:
         self.conn, self.th = conn, th
-        ensure_schema(conn)
 
     def row(self, typ: Any) -> Any:
-        r = self.conn.execute(
-            "SELECT first_seen, last_sent, state FROM health_alerts WHERE type=?", (typ,)
-        ).fetchone()
+        r = self.conn.alert_row(typ)
         return tuple(r) if r else (None, None, "ok")
 
     def _store(self, typ: Any, row: Any) -> Any:
-        self.conn.execute(
-            "INSERT OR REPLACE INTO health_alerts (type, first_seen, last_sent, state) VALUES (?,?,?,?)",
-            (typ, *row),
-        )
-        self.conn.commit()
+        self.conn.alert_put(typ, row)
 
     def step(self, sig: Any, now: Any) -> Any:
         """Messages to send now. State changes that need no message are stored at once; the others only
@@ -418,56 +373,25 @@ def build_daily_report(
     which this function does not read; None leaves the line out. Counting rules follow tgsolver/stats.py
     (an answer = one `sent` reply per first_id outside drafts_chat; drafts = jobs whose outcome starts with
     'draft'); stats.compute itself is bound to "now" and cannot be asked for one past day."""
-    conn, owned = connect(db)
+    store, owned = connect(db)
     try:
         s, e = day_bounds(day)
-
-        def q(sql: Any, *a: Any) -> Any:
-            try:
-                return conn.execute(sql, a).fetchall()
-            except sqlite3.OperationalError:
-                return []  # a table that does not exist yet: no data
-
-        outcomes = q(
-            "SELECT outcome, count(*) FROM jobs WHERE created>=? AND created<? GROUP BY outcome ORDER BY count(*) DESC, outcome",
-            s,
-            e,
-        )
+        outcomes = store.outcome_counts(s, e)
         jobs = sum(n for _, n in outcomes)
         drafts = sum(n for o, n in outcomes if (o or "").startswith("draft"))
-        answers = q(
-            "SELECT chat, max(deleted) FROM sent WHERE kind='reply' AND chat!=? GROUP BY chat, first_id "
-            "HAVING min(created)>=? AND min(created)<?",
-            drafts_chat,
-            s,
-            e,
-        )
+        answers = store.answer_rows(drafts_chat, s, e)
         removed = sum(1 for _, d in answers if d)
-        questions = (
-            q("SELECT count(*) FROM sent WHERE kind='question' AND created>=? AND created<?", s, e)
-            or [(0,)]
-        )[0][0]
-        stages = q(
-            "SELECT stage, count(*), coalesce(sum(cost), 0) FROM usage WHERE ts>=? AND ts<? GROUP BY stage "
-            "ORDER BY sum(cost) DESC",
-            s,
-            e,
-        )
+        questions = store.question_count(s, e) or 0
+        stages = store.usage_stages(s, e)
         total_cost = sum(c for _, _, c in stages)
         per_chat: dict[Any, collections.Counter[Any]] = collections.defaultdict(
             lambda: collections.Counter()
         )
-        for chat, n in q(
-            "SELECT chat, count(*) FROM jobs WHERE created>=? AND created<? AND outcome!='ignored' GROUP BY chat",
-            s,
-            e,
-        ):
+        for chat, n in store.jobs_per_chat(s, e):
             per_chat[chat]["jobs"] += n
         for chat, _ in answers:
             per_chat[chat]["answers"] += 1
-        for chat, c in q(
-            "SELECT chat, sum(cost) FROM usage WHERE ts>=? AND ts<? GROUP BY chat", s, e
-        ):
+        for chat, c in store.usage_cost_per_chat(s, e):
             per_chat[chat]["cost"] += c or 0
         top = sorted(
             ((c, v) for c, v in per_chat.items() if c != drafts_chat),
@@ -475,7 +399,7 @@ def build_daily_report(
         )[:5]
     finally:
         if owned:
-            conn.close()
+            store.close()
     L = [f"## tg-solver kunlik hisobot: {day.isoformat()} (Toshkent)", ""]
     L.append(
         f"- Ishlar: {jobs}"
@@ -524,9 +448,9 @@ class Monitor:
         today = tashkent_day(now)
         if dt.datetime.fromtimestamp(now, TASHKENT).hour < self.th.report_hour:
             return None
-        r = conn.execute("SELECT state FROM health_alerts WHERE type=?", (REPORT_TYPE,)).fetchone()
+        state = conn.alert_state(REPORT_TYPE)
         yesterday = today - dt.timedelta(days=1)
-        if r and r[0] and r[0] >= yesterday.isoformat():
+        if state and state >= yesterday.isoformat():
             return None
         return yesterday
 
@@ -559,13 +483,8 @@ class Monitor:
                 text = build_daily_report(
                     conn, day, self.drafts_chat, infra_errors(lines, s, e), restarts
                 )
-                mark: Callable[..., Any] = lambda d=day: (
-                    conn.execute(
-                        "INSERT OR REPLACE INTO health_alerts (type, first_seen, last_sent, state) "
-                        "VALUES (?,?,?,?)",
-                        (REPORT_TYPE, s, now, d.isoformat()),
-                    ),
-                    conn.commit(),
+                mark: Callable[..., Any] = lambda d=day: conn.alert_put(
+                    REPORT_TYPE, (s, now, d.isoformat())
                 )
                 todo.append((text, mark))
             for text, done in todo:

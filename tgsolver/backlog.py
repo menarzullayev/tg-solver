@@ -24,10 +24,7 @@ def answered(store: Any, chat: Any, rows: Any) -> Any:
     sender = rows[0]["sender_id"]
     ids = [r["id"] for r in rows]
     ids += [r["reply_to"] for r in rows if r["reply_to"]]
-    found = store.db.execute(
-        f"SELECT text, media FROM messages WHERE chat=? AND sender_id!=? AND reply_to IN ({','.join('?' * len(ids))})",
-        (chat, sender, *ids),
-    ).fetchall()
+    found = store.replies_to_messages(chat, ids, sender)
     if any(r["media"] or any(c.isalnum() for c in (r["text"] or "")) for r in found):
         return True
     return bool(store.replies_about(chat, ids))
@@ -39,10 +36,7 @@ def candidates(store: Any, chats: Any, since: Any, skip: Any = lambda row: False
     out = []
     for chat in chats:
         stale: set[Any] = set()
-        for job in store.db.execute(
-            "SELECT msg_ids FROM jobs WHERE chat=? AND outcome='stale'", (chat,)
-        ):
-            stale.update(int(i) for i in job["msg_ids"].split(",") if i)
+        stale.update(store.stale_msg_ids(chat))
         if not stale:
             continue
         rows = [r for r in store.rows(chat, sorted(stale)) if r["ts"] >= since]
@@ -112,11 +106,7 @@ class Backlog:
                 outcome = "answered_meanwhile"
             elif rows:
                 self.svc.process(rows, late=True)
-                job = self.svc.store.db.execute(
-                    "SELECT outcome FROM jobs WHERE chat=? ORDER BY job DESC LIMIT 1",
-                    (item["chat"],),
-                ).fetchone()
-                outcome = job["outcome"] if job else "unknown"
+                outcome = self.svc.store.last_outcome(item["chat"]) or "unknown"
         except llm.LLMError as e:
             log.warning("backlog %s/%s: %s", item["chat"], item["ids"], e)
             self.wait_until = self.clock() + RETRY_SECONDS
@@ -151,13 +141,7 @@ def report(svc: Any) -> Any:
     state = svc.backlog.load()
     print(f"left {len(state['items'])}, done {len(state['done'])}")
     for d in state["done"]:
-        posted = [
-            r["msg_id"]
-            for r in svc.store.db.execute(
-                f"SELECT msg_id FROM sent WHERE chat=? AND kind='reply' AND target_id IN ({','.join('?' * len(d['ids']))})",
-                (d["chat"], *d["ids"]),
-            )
-        ]
+        posted = svc.store.reply_ids_for_targets(d["chat"], d["ids"])
         print(
             d["chat"],
             ",".join(map(str, d["ids"])),

@@ -7,6 +7,8 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
+from rawsql import raw
+
 from tgsolver import service
 from tgsolver.store import Store
 from tools import measure_m3 as m3
@@ -67,8 +69,8 @@ class SameAsService(unittest.TestCase):
                 ("g", 3, 9, "Boss", 1020.0, "x", "photo", None, "done"),
                 ("g", 4, 7, "A (@a) [id=7]", 1100.0, "2x+3=7 ?", "photo", 3, "new"),
             ]
-            store.db.executemany("INSERT INTO messages VALUES (?,?,?,?,?,?,?,?,?)", rows)
-            store.db.commit()
+            for row in rows:
+                raw(store, "INSERT INTO messages VALUES (?,?,?,?,?,?,?,?,?)", row)
             context, batch = store.context("g", 4, 15), store.rows("g", [4])
             owners = {8, 9}
             images = [(3, "p"), (4, "q")]

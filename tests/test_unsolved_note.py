@@ -2,6 +2,7 @@
 owner, and `.send` never posts such text (or an empty draft) in a group. 8 of the 12 drafts in the owner's drafts group
 were "there is no task here", one of them empty."""
 
+from rawsql import raw
 from wiring import Base, GROUP, ME
 
 DRAFTS = -1004296540422
@@ -12,9 +13,7 @@ class UnsolvedNoteTest(Base):
     cfg_over = {"drafts_chat": DRAFTS, "models": NO_ESCALATION, "retry_queue": False}
 
     def drafts_in_store(self):
-        return self.svc.store.db.execute("SELECT count(*) FROM sent WHERE kind='draft'").fetchone()[
-            0
-        ]
+        return raw(self.svc.store, "SELECT count(*) FROM sent WHERE kind='draft'").fetchone()[0]
 
     def test_cannot_solve_is_a_short_notice_not_a_draft(self):
         self.llm.solve = [

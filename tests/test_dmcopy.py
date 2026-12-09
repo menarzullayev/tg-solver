@@ -5,6 +5,8 @@ import json
 import unittest
 from unittest import mock
 
+from rawsql import raw
+
 from tests.test_dms import STUDENT, DMTest
 from tests.wiring import GROUP, HER, ME, Base, FakeTg
 from tgsolver import dmcopy
@@ -48,7 +50,7 @@ class Copy(Base):
         ]
 
     def status(self):
-        return [r[0] for r in self.svc.store.db.execute("SELECT status FROM dm_out ORDER BY id")]
+        return [r[0] for r in raw(self.svc.store, "SELECT status FROM dm_out ORDER BY id")]
 
     def test_the_asker_gets_the_answer_as_a_cross_chat_reply(self):
         self.run_task()
@@ -94,8 +96,7 @@ class Copy(Base):
         # she is the recipient; the author of message 5 did not ask us and is not written to
         self.add(5, sender=9, text="2+2 ni hisoblab bering")
         self.add(11, sender=HER, text="shu misolni yeching")
-        self.svc.store.db.execute("UPDATE messages SET reply_to=5 WHERE id=11")
-        self.svc.store.db.commit()
+        raw(self.svc.store, "UPDATE messages SET reply_to=5 WHERE id=11")
         self.svc.process(self.svc.store.rows(GROUP, [11]))
         self.svc.dm_copy.shutdown()
         others = [
@@ -127,9 +128,7 @@ class Copy(Base):
     def test_a_person_who_blocked_us_is_never_tried_again(self):
         self.svc.tg = self.tg = FailingTg("USER_IS_BLOCKED")
         self.run_task()
-        row = self.svc.store.db.execute(
-            "SELECT reason FROM dm_optout WHERE user_id=?", (HER,)
-        ).fetchone()
+        row = raw(self.svc.store, "SELECT reason FROM dm_optout WHERE user_id=?", (HER,)).fetchone()
         self.assertEqual(row[0], "blocked_us")
 
     def test_flood_pauses_the_copies_and_alerts_the_owner(self):
@@ -186,8 +185,8 @@ class OptOutInDms(DMTest):
         self.say(STUDENT, STUDENT, "stop")
         self.svc.poll()
         self.assertTrue(self.svc.store.dm_optout_has(STUDENT))
-        rows = self.svc.store.db.execute(
-            "SELECT text FROM messages WHERE chat=?", (str(STUDENT),)
+        rows = raw(
+            self.svc.store, "SELECT text FROM messages WHERE chat=?", (str(STUDENT),)
         ).fetchall()
         self.assertEqual(rows, [])  # the message itself is not stored or answered
         self.assertEqual(self.batches(), [])

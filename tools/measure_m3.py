@@ -279,10 +279,7 @@ def plan(out=OUT, conf=None):
     rng = random.Random(SEED)
     pool, population, reasons = {}, Counter(), Counter()
     for name, outcomes, _ in STRATA:
-        q = ",".join("?" * len(outcomes))
-        jobs = store.db.execute(
-            f"SELECT * FROM jobs WHERE outcome IN ({q}) ORDER BY job", outcomes
-        ).fetchall()
+        jobs = store.jobs_with_outcomes(outcomes)
         rng.shuffle(jobs)
         built = []
         for j in jobs:

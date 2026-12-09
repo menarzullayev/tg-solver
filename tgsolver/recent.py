@@ -115,20 +115,10 @@ def links_ok(cfg: Any, chat: Any) -> Any:
 def pick(store: Any, chat: Any, n: Any = 5) -> Any:
     """(message id, title) of the last `n` distinct solved problems: corrections and re-checks of our own
     answers and drawing-only replies are left out, so one problem is listed once."""
-    ours = {
-        r[0]
-        for r in store.db.execute("SELECT msg_id FROM sent WHERE chat=? AND kind='reply'", (chat,))
-    }
+    ours = store.reply_msg_ids(chat)
     out, seen_titles = [], set()
-    for fid, target, text in store.db.execute(
-        "SELECT first_id, target_id, text FROM sent WHERE chat=? AND kind='reply' AND msg_id=first_id "
-        "AND deleted=0 ORDER BY created DESC LIMIT 60",
-        (chat,),
-    ):
-        row = store.db.execute(
-            "SELECT reply_to FROM messages WHERE chat=? AND id=?", (chat, target)
-        ).fetchone()
-        if row and row[0] in ours:
+    for fid, target, text in store.recent_replies(chat, 60):
+        if store.reply_to_of(chat, target) in ours:
             continue
         if (text or "").startswith("Chizma:"):
             continue

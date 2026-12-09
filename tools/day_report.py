@@ -11,11 +11,16 @@ import datetime
 import json
 import os
 import re
-import sqlite3
 import sys
 from pathlib import Path
 
 HOME = Path.home() / ".tg-solver"
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from tgsolver.store import Store  # noqa: E402
+
 SINCE = "2026-11-20 03:22"
 
 
@@ -27,14 +32,12 @@ def main():
     since = parse(sys.argv[1] if len(sys.argv) > 1 else SINCE)
     until = parse(sys.argv[2]) if len(sys.argv) > 2 else datetime.datetime.now()
     a, b = since.timestamp(), until.timestamp()
-    db = sqlite3.connect(f"file:{(HOME / 'state.db').as_posix()}?mode=ro", uri=True)
+    db = Store(HOME / "state.db", read_only=True)
     out = [
         f"# Kunlik hisobot: {since:%d.%m %H:%M} - {until:%d.%m %H:%M} ({(b - a) / 3600:.1f} soat)\n"
     ]
 
-    jobs = db.execute(
-        "select outcome, detail, chat from jobs where created between ? and ?", (a, b)
-    ).fetchall()
+    jobs = db.jobs_between(a, b)
     oc = collections.Counter(j[0] for j in jobs)
     real = {k: v for k, v in oc.items() if k != "ignored"}
     out.append(
@@ -55,9 +58,7 @@ def main():
         + (f" = {100 * len(drafts) / (posted + len(drafts)):.0f} %" if posted + len(drafts) else "")
     )
 
-    sent = db.execute(
-        "select chat, text, figure from sent where kind='reply' and created between ? and ?", (a, b)
-    ).fetchall()
+    sent = db.reply_rows_between(a, b)
     out.append(f"\n## Yuborilgan javoblar: {len(sent)}")
     tags = {"==": 0, "++": 0, "!!": 0}
     with_tag = with_figure = warned = 0
@@ -116,10 +117,7 @@ def main():
     for k, v in warns.most_common(6):
         out.append(f"- ogohlantirish {v}x {k}")
 
-    use = db.execute(
-        "select model, stage, count(*), sum(cost) from usage where ts between ? and ? group by model, stage",
-        (a, b),
-    ).fetchall()
+    use = db.usage_by_model_stage(a, b)
     out.append("\n## tg-solver o'z hisobi (usage jadvali)")
     tot = 0.0
     for m, s, n, c in sorted(use, key=lambda r: -(r[3] or 0)):

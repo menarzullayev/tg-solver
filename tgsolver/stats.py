@@ -6,8 +6,11 @@ import datetime as dt
 import re
 import statistics
 import time
-from collections.abc import Callable
 from typing import Any, cast
+
+from sqlalchemy import desc, distinct, func, select
+
+from .store import jobs, messages, sent, usage
 
 OWNERS_KEY = "owner_ids"
 THANKS = re.compile(r"ra[xh]mat|рахмат|raxmat|baraka|spasibo|спасибо", re.I)
@@ -51,55 +54,75 @@ def _num(n: Any) -> Any:
     return f"{n:,}".replace(",", " ")
 
 
-def compute(db: Any, cfg: Any, live_chats: Any, days: Any = None) -> Any:
+def compute(store: Any, cfg: Any, live_chats: Any, days: Any = None) -> Any:
     """Everything the message shows, from state.db; read only."""
     since = _since(days)
     owners = {cfg.get("my_user_id"), *cfg.get(OWNERS_KEY, [])}
     drafts_chat = cfg.get("drafts_chat", "me")
-    q: Callable[..., list[Any]] = lambda sql, *a: db.execute(sql, a).fetchall()
+    with store.db.transaction() as tx:
+        return _compute(tx, since, owners, drafts_chat, live_chats, days)
+
+
+def _compute(tx: Any, since: Any, owners: Any, drafts_chat: Any, live_chats: Any, days: Any) -> Any:
+    q = tx.tuples
     chats = sorted(
-        {r[0] for r in q("SELECT DISTINCT chat FROM jobs WHERE created>=?", since)} - {drafts_chat}
+        {r[0] for r in q(select(jobs.c.chat).where(jobs.c.created >= since).distinct())}
+        - {drafts_chat}
     )
-    msg_ts = {(r[0], r[1]): r[2] for r in q("SELECT chat, id, ts FROM messages")}
+    msg_ts = {(r[0], r[1]): r[2] for r in q(select(messages.c.chat, messages.c.id, messages.c.ts))}
     rows, waits_all = [], []
     for c in chats:
-        jobs = q("SELECT outcome, detail FROM jobs WHERE chat=? AND created>=?", c, since)
-        oc = collections.Counter(j[0] for j in jobs)
+        jobs_of = q(
+            select(jobs.c.outcome, jobs.c.detail).where(jobs.c.chat == c, jobs.c.created >= since)
+        )
+        oc = collections.Counter(j[0] for j in jobs_of)
         drafts = sum(v for k, v in oc.items() if k.startswith("draft"))
+        # one row per request: the first part's time; the parts of one batch share their request
         answers = q(
-            "SELECT first_id, target_id, min(created), max(deleted) FROM sent WHERE chat=? AND kind='reply' "
-            "GROUP BY first_id HAVING min(created)>=?",
-            c,
-            since,
+            select(
+                sent.c.first_id,
+                func.max(sent.c.target_id),
+                func.min(sent.c.created),
+                func.max(sent.c.deleted),
+            )
+            .where(sent.c.chat == c, sent.c.kind == "reply")
+            .group_by(sent.c.first_id)
+            .having(func.min(sent.c.created) >= since)
         )
         deleted = sum(a[3] for a in answers)
         waits = [a[2] - msg_ts[(c, a[1])] for a in answers if (c, a[1]) in msg_ts]
         waits = [w for w in waits if 0 < w < 6 * 3600]
         waits_all += waits
-        ph = ",".join("?" * len(owners))
         m = q(
-            f"SELECT count(*), count(DISTINCT sender_id) FROM messages WHERE chat=? AND ts>=? AND sender_id NOT IN ({ph})",
-            c,
-            since,
-            *owners,
+            select(func.count(), func.count(distinct(messages.c.sender_id))).where(
+                messages.c.chat == c,
+                messages.c.ts >= since,
+                messages.c.sender_id.not_in(list(owners)),
+            )
         )[0]
         ours = [
             r[0]
             for r in q(
-                "SELECT msg_id FROM sent WHERE chat=? AND kind='reply' AND created>=?", c, since
+                select(sent.c.msg_id).where(
+                    sent.c.chat == c, sent.c.kind == "reply", sent.c.created >= since
+                )
             )
         ]
         thanks = 0
         if ours:
             for (text,) in q(
-                f"SELECT text FROM messages WHERE chat=? AND reply_to IN ({','.join('?' * len(ours))}) "
-                f"AND sender_id NOT IN ({ph})",
-                c,
-                *ours,
-                *owners,
+                select(messages.c.text).where(
+                    messages.c.chat == c,
+                    messages.c.reply_to.in_(ours),
+                    messages.c.sender_id.not_in(list(owners)),
+                )
             ):
                 thanks += bool(THANKS.search(text or ""))
-        cost = q("SELECT coalesce(sum(cost), 0) FROM usage WHERE chat=? AND ts>=?", c, since)[0][0]
+        cost = q(
+            select(func.coalesce(func.sum(usage.c.cost), 0)).where(
+                usage.c.chat == c, usage.c.ts >= since
+            )
+        )[0][0]
         tasks = (
             oc["replied"]
             + oc["replied_assumed"]
@@ -143,37 +166,46 @@ def compute(db: Any, cfg: Any, live_chats: Any, days: Any = None) -> Any:
     total["wait"] = statistics.median(waits_all) / 60 if waits_all else None
     reasons: collections.Counter[Any] = collections.Counter()
     for o, d in q(
-        "SELECT outcome, detail FROM jobs WHERE outcome LIKE 'draft%' AND created>=? AND chat!=?",
-        since,
-        drafts_chat,
+        select(jobs.c.outcome, jobs.c.detail).where(
+            jobs.c.outcome.like("draft%"), jobs.c.created >= since, jobs.c.chat != drafts_chat
+        )
     ):
         key = o if o != "draft" else (d or "").split(":")[0].split("(")[0].strip()
         if key.startswith(("qoralama rejimi", "replay rejimi")):
             continue
         reasons[REASONS.get(key, key[:24] or "boshqa")] += 1
     stages = q(
-        "SELECT stage, model, count(*), sum(cost) FROM usage WHERE ts>=? GROUP BY stage, model "
-        "ORDER BY sum(cost) DESC",
-        since,
+        select(
+            usage.c.stage,
+            usage.c.model,
+            func.count(),
+            func.sum(usage.c.cost),
+        )
+        .where(usage.c.ts >= since)
+        .group_by(usage.c.stage, usage.c.model)
+        .order_by(desc(func.sum(usage.c.cost)))
     )
-    usage_from = q("SELECT min(ts) FROM usage")[0][0]
+    usage_from = q(select(func.min(usage.c.ts)))[0][0]
     daily: collections.OrderedDict[Any, Any] = collections.OrderedDict()
     start = max(since, time.time() - 30 * 86400)
     for (ts,) in q(
-        "SELECT min(created) FROM sent WHERE kind='reply' AND created>=? AND chat!=? GROUP BY chat, first_id",
-        start,
-        drafts_chat,
+        select(func.min(sent.c.created))
+        .where(sent.c.kind == "reply", sent.c.created >= start, sent.c.chat != drafts_chat)
+        .group_by(sent.c.chat, sent.c.first_id)
     ):
         daily.setdefault(dt.date.fromtimestamp(ts), collections.Counter())["answers"] += 1
-    for ts, cost in q("SELECT ts, cost FROM usage WHERE ts>=?", start):
+    for ts, cost in q(select(usage.c.ts, usage.c.cost).where(usage.c.ts >= start)):
         daily.setdefault(dt.date.fromtimestamp(ts), collections.Counter())["cost"] += cost
-    first = q("SELECT min(created) FROM jobs WHERE created>=?", since)[0][0]
+    first = q(select(func.min(jobs.c.created)).where(jobs.c.created >= since))[0][0]
     # cost per answer only over the time usage is recorded: all-time answers made it look cheaper
     priced = q(
-        "SELECT count(*) FROM (SELECT 1 FROM sent WHERE kind='reply' AND chat!=? GROUP BY chat, first_id "
-        "HAVING min(created)>=?)",
-        drafts_chat,
-        max(since, usage_from or 0),
+        select(func.count()).select_from(
+            select(sent.c.chat)
+            .where(sent.c.kind == "reply", sent.c.chat != drafts_chat)
+            .group_by(sent.c.chat, sent.c.first_id)
+            .having(func.min(sent.c.created) >= max(since, usage_from or 0))
+            .subquery()
+        )
     )[0][0]
     return {
         "days": days,
@@ -187,9 +219,12 @@ def compute(db: Any, cfg: Any, live_chats: Any, days: Any = None) -> Any:
         "priced": priced,
         "live": len(live_chats),
         "figures": q(
-            "SELECT count(*) FROM sent WHERE kind='reply' AND figure IS NOT NULL "
-            "AND msg_id=first_id AND created>=?",
-            since,
+            select(func.count()).where(
+                sent.c.kind == "reply",
+                sent.c.figure.is_not(None),
+                sent.c.msg_id == sent.c.first_id,
+                sent.c.created >= since,
+            )
         )[0][0],
     }
 

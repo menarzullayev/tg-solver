@@ -3,6 +3,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from rawsql import raw
+
 from tgsolver.mcp_client import McpError
 from tgsolver.modules.checks.domain.lint import FIGURE_MARK, FIGURE_REF, lint, place_figure
 from tgsolver.service import Service
@@ -124,7 +126,7 @@ class FailureTest(SendTest):
         self.assertEqual(svc.retry_attempts("grp", 1), 3)  # not 6: it stopped retrying
         self.assertEqual(svc.retry_status("grp", 1), "dropped")
         self.assertEqual(svc.store.ready_batches(0), [])
-        job = svc.store.db.execute("SELECT outcome, detail FROM jobs").fetchall()
+        job = raw(svc.store, "SELECT outcome, detail FROM jobs").fetchall()
         self.assertEqual([tuple(r) for r in job], [("failed", "denied")])
         notices = [a for t, a in svc.tg.calls if t == "send_rich_message"]
         self.assertEqual(len(notices), 1)  # one notice to the owner

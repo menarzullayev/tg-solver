@@ -11,6 +11,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from rawsql import raw
+
 from tgsolver import service
 from tgsolver.service import TRIAGE_SCHEMA, Service
 
@@ -52,11 +54,11 @@ class DmGroupContext(unittest.TestCase):
     def group_answer(self, task_id, sender, ago=60, deleted=False):
         self.message(GROUP, task_id, sender, "5.1 qaravorilar", ago=ago + 60)
         self.svc.store.record_sent(GROUP, [task_id + 1], "reply", GROUP, task_id, [task_id], ANSWER)
-        self.svc.store.db.execute(
+        raw(
+            self.svc.store,
             "UPDATE sent SET created=?, deleted=? WHERE chat=? AND msg_id=?",
             (time.time() - ago, int(deleted), GROUP, task_id + 1),
         )
-        self.svc.store.db.commit()
 
     def fake_run(self, model, system, user, schema, images=(), timeout=0, **kw):
         self.prompts.append(user)
