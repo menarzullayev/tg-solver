@@ -87,3 +87,39 @@ def test_sentry_is_off_without_dsn(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ops.sentry_sdk, "init", boom)
     _expect(ops.start_sentry(), False)
     _expect(os.environ.get("SENTRY_DSN"), None)
+
+
+def test_secrets_file_is_off_without_the_variable(monkeypatch: pytest.MonkeyPatch) -> None:
+    def boom(*args: object, **kwargs: object) -> None:
+        raise AssertionError("sops must not run without TGS_SECRETS_FILE")
+
+    monkeypatch.setattr(ops.subprocess, "run", boom)
+    _expect(ops.load_secrets_file(), [])
+
+
+def test_secrets_fill_only_unset_names(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SENTRY_DSN", "https://from-env@x/1")
+    calls: list[list[str]] = []
+
+    class Done:
+        returncode = 0
+        stdout = '{"SENTRY_DSN": "https://from-file@x/2", "HEALTHCHECKS_PING_URL": "https://hc/x"}'
+
+    def fake(argv: list[str], **kwargs: object) -> Done:
+        calls.append(argv)
+        return Done()
+
+    monkeypatch.setattr(ops.subprocess, "run", fake)
+    _expect(ops.load_secrets_file("secrets/x.enc.json"), ["HEALTHCHECKS_PING_URL"])
+    _expect(os.environ["SENTRY_DSN"], "https://from-env@x/1")
+    _expect(calls[0][:4], ["sops", "--decrypt", "--output-type", "json"])
+
+
+def test_failed_decrypt_is_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Done:
+        returncode = 1
+        stdout = ""
+
+    monkeypatch.setattr(ops.subprocess, "run", lambda *a, **k: Done())
+    with pytest.raises(RuntimeError, match="could not decrypt"):
+        ops.load_secrets_file("secrets/x.enc.json")

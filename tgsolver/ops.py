@@ -5,10 +5,15 @@ TGS_PROBE_PORT          loopback probes on 127.0.0.1: /health (process up), /rea
                         finished), /metrics (tgs_ready 0|1). A non-number is an error, not "off".
 HEALTHCHECKS_PING_URL   GET after each healthy poll cycle (Healthchecks.io). Unset = no ping.
 SENTRY_DSN              Sentry error reporting. Unset = Sentry off.
+TGS_SECRETS_FILE        an sops-encrypted JSON file (secrets/*.enc.json, see .sops.yaml). Its keys
+                        fill the environment for names not already set; a sops failure is an error.
+                        Unset = off.
 """
 
+import json
 import logging
 import os
+import subprocess
 import threading
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -71,3 +76,28 @@ def start_sentry(dsn: str | None = None) -> bool:
         return False
     sentry_sdk.init(dsn=dsn, traces_sample_rate=0)
     return True
+
+
+def load_secrets_file(path: str | None = None) -> list[str]:
+    """Fill environment variables from the sops file; a variable already set keeps its value.
+    Returns the names that were filled. Values are never logged."""
+    path = path if path is not None else os.environ.get("TGS_SECRETS_FILE", "")
+    if not path:
+        return []
+    argv = ["sops", "--decrypt", "--output-type", "json", path]
+    # no shell; the path is the owner's own setting
+    done = subprocess.run(  # noqa: S603
+        argv,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    if done.returncode != 0:
+        raise RuntimeError(f"sops could not decrypt {path} (exit {done.returncode})")
+    filled = []
+    for name, value in json.loads(done.stdout).items():
+        if name not in os.environ and isinstance(value, str) and value:
+            os.environ[name] = value
+            filled.append(name)
+    return filled

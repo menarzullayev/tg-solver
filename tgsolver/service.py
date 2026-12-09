@@ -2865,6 +2865,7 @@ def main() -> Any:
     if args.replay:
         return svc.replay(args.replay[0], [int(i) for i in args.replay[1:]])
     lock = single_instance(svc.data)  # noqa: F841 - held for the life of the process
+    ops.load_secrets_file()  # off unless TGS_SECRETS_FILE is set; fills env before the hooks read it
     ops.start_probes(ops.probe_port_from_env())  # off unless TGS_PROBE_PORT is set
     ops.start_sentry()  # off unless SENTRY_DSN is set
     life = lifecycle.Lifecycle(svc.data)
