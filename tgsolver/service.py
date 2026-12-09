@@ -37,6 +37,7 @@ from . import (
     lifecycle,
     llm,
     mirror,
+    ops,
     reactions,
     recent,
     rejected,
@@ -2864,6 +2865,8 @@ def main() -> Any:
     if args.replay:
         return svc.replay(args.replay[0], [int(i) for i in args.replay[1:]])
     lock = single_instance(svc.data)  # noqa: F841 - held for the life of the process
+    ops.start_probes(ops.probe_port_from_env())  # off unless TGS_PROBE_PORT is set
+    ops.start_sentry()  # off unless SENTRY_DSN is set
     life = lifecycle.Lifecycle(svc.data)
     life.begin()  # reports how the previous run ended
     life.install()
@@ -2891,6 +2894,9 @@ def main() -> Any:
             log.exception("housekeeping failed")
         life.heartbeat()
         svc.health_tick()
+        if not failed:
+            ops.ready.set()
+            ops.ping_healthchecks()  # no-op unless HEALTHCHECKS_PING_URL is set
         if args.once:
             life.end("--once done")
             break
