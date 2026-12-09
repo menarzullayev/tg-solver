@@ -58,6 +58,7 @@ select = ["E", "F", "W", "I", "N", "UP", "B", "A", "C4", "SIM", "S", "ASYNC", "R
 
 [tool.ruff.lint.per-file-ignores]
 "tests/conftest.py" = ["E501", "S603", "S607"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
+"tests/test_process_characterization.py" = ["PT009", "E501"]  # shortcut: characterization tests use unittest asserts (Base is a TestCase); long assertion strings
 "tests/test_access.py" = ["E501", "PT009", "UP017"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
 "tests/test_arith.py" = ["E501", "PT009"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
 "tests/test_assume_and_state.py" = ["E501", "I001", "PT009"]  # shortcut: pre-PR1 lint debt, removed in PR2 with the L3 move
