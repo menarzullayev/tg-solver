@@ -206,6 +206,7 @@ timeout = 60  # 0008.65: a hung test fails instead of stalling the run
 
 [tool.importlinter]
 root_packages = ["tgsolver"]
+include_external_packages = true
 
 # Domain code is pure: it must not import the application, infrastructure or presentation layers,
 # nor the runtime. Forbidden (not layers): each name is checked on its own.
@@ -233,4 +234,3 @@ name = "Domain code does not use drawing or imaging libraries"
 type = "forbidden"
 source_modules = ["tgsolver.modules.*.domain"]
 forbidden_modules = ["matplotlib", "PIL"]
-include_external_packages = true
