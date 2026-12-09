@@ -6,12 +6,24 @@ polling every chat as they were written for; event mode is tested in tests/test_
 wants event mode marks itself with @pytest.mark.events.
 """
 
+import os
 import subprocess
 from pathlib import Path
 
 import pytest
+from hypothesis import HealthCheck, settings
 
 from tgsolver import grouprules, handwrite, service
+
+# 0008.83: property tests run the same way on every machine (deterministic, bounded)
+settings.register_profile(
+    "ci",
+    max_examples=50,
+    deadline=None,
+    derandomize=True,
+    suppress_health_check=[HealthCheck.too_slow],
+)
+settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "ci"))
 
 
 def pytest_configure(config):

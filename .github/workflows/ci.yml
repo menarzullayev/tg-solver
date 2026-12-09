@@ -12,7 +12,7 @@ permissions:
 # deptry checks the dependencies. Lint debt left is listed per file in pyproject.toml with a shortcut reason.
 jobs:
   ci:
-    uses: menarzullayev/.github/.github/workflows/ci-python.yml@v1.6
+    uses: menarzullayev/.github/.github/workflows/ci-python.yml@v1.10
     with:
       coverage-source: tgsolver
       diff-cover-min: 0
