@@ -17,8 +17,9 @@ import subprocess
 import threading
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
 
-import sentry_sdk
+from tgsolver.modules.runtime.infrastructure.errors import init_error_reporting
 
 log = logging.getLogger(__name__)
 ready = threading.Event()  # set by the service loop after a poll cycle finished without failure
@@ -70,11 +71,11 @@ def ping_healthchecks(url: str | None = None) -> None:
         log.warning("healthchecks ping failed: %s", e)
 
 
-def start_sentry(dsn: str | None = None) -> bool:
+def start_sentry(dsn: str | None = None, transport: Any = None) -> bool:
     dsn = dsn if dsn is not None else os.environ.get("SENTRY_DSN", "")
     if not dsn:
         return False
-    sentry_sdk.init(dsn=dsn, traces_sample_rate=0)
+    init_error_reporting(dsn, os.environ.get("SENTRY_ENVIRONMENT", "production"), transport)
     return True
 
 
