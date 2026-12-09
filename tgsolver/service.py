@@ -52,12 +52,41 @@ from .grouprules import GroupRules
 from .mcp_client import McpClient, McpError
 from .modules.checks.domain import arith, bio, chem
 from .modules.checks.domain.lint import (
-    FIGURE_MARK_RE,
     lint_reply,
     place_figure,
     place_figures,
     split_message,
 )
+from .modules.solve.application.answers import (
+    chain_only,
+    clean_question,
+    cosmetic_difference,
+    unwrap_json_message,
+    with_situation,
+)
+from .modules.solve.application.contracts import (
+    ASSUME_DIRECTIVE,
+    ASSUMED_NOTE,
+    CHECK_IN,
+    DEFAULT_BUDGET,
+    DEFAULT_EFFORT,
+    FIRST_LOOK_NOTE,
+    FIRST_LOOK_SCHEMA,
+    MAX_FIGURES,
+    REPAIR_SCHEMA,
+    SITUATION_SCHEMA,
+    SITUATION_SYSTEM,
+    SOLVE_SCHEMA,
+    TIMEOUT_BASE,
+    TIMEOUT_CAP,
+    TRIAGE_SCHEMA,
+    VERIFY_SCHEMA,
+    WRITE_IN,
+)
+from .modules.solve.application.prompts import prompt
+from .modules.solve.domain.smalltalk import is_small_talk
+from .modules.telegram.domain.messages import is_image, message_ts
+from .modules.telegram.presentation.figures import figures_of, figures_text, slideshow
 from .observability.logging_setup import configure_logging
 from .plaintext import plain
 from .store import Store, parse_sender, sender_of
@@ -65,141 +94,9 @@ from .store import Store, parse_sender, sender_of
 ROOT = Path(__file__).resolve().parent.parent
 log = logging.getLogger("tgsolver")
 
-TRIAGE_SCHEMA = {
-    "type": "object",
-    "required": ["kind", "reason", "reply_to_id", "summary"],
-    "properties": {
-        "kind": {"type": "string", "enum": ["task", "check", "none"]},
-        "reason": {"type": "string"},
-        "reply_to_id": {"type": "integer"},
-        "summary": {"type": "string"},
-    },
-}
-# a text message's first look, without the photos its author posted earlier
-FIRST_LOOK_SCHEMA = {
-    **TRIAGE_SCHEMA,
-    "properties": {
-        **cast(Any, TRIAGE_SCHEMA["properties"]),
-        "kind": {"type": "string", "enum": ["task", "check", "none", "needs_image"]},
-    },
-}
-FIRST_LOOK_NOTE = """
-
-This is a first look: photos the same person posted earlier are not shown; they appear as
-"[photo, not shown]". Choose "needs_image" when the NEW messages may refer to such a photo (for
-example "shuni ishlab bering", "2-misol", "bu to'g'rimi", a correction or an added detail) or when
-you cannot decide without seeing it. Otherwise classify as above."""
-SOLVE_SCHEMA = {
-    "type": "object",
-    "required": [
-        "status",
-        "problem_statement",
-        "final_answer",
-        "message",
-        "confidence",
-        "figures",
-        "reading_changed",
-        "disputed",
-        "drawing_only",
-    ],
-    "properties": {
-        "reading_changed": {"type": "boolean"},
-        "disputed": {"type": "boolean"},
-        "drawing_only": {"type": "boolean"},
-        "figures": {"type": "array", "items": figure.FIGURE_SCHEMA},
-        "status": {
-            "type": "string",
-            "enum": ["solved", "solution_is_correct", "need_clarification", "cannot_solve"],
-        },
-        "problem_statement": {"type": "string"},
-        "final_answer": {"type": "string"},
-        "message": {"type": "string"},
-        "confidence": {"type": "number"},
-        "question": {"type": "string"},
-        "reading_note": {"type": "string"},
-    },
-}
-VERIFY_SCHEMA = {
-    "type": "object",
-    "required": [
-        "verdict",
-        "independent_answer",
-        "issues",
-        "figure_ok",
-        "bad_figures",
-        "statement_matches",
-        "contradicts_earlier",
-        "issue_kind",
-        "statement_difference_matters",
-    ],
-    "properties": {
-        "issue_kind": {"type": "string", "enum": ["none", "format", "step", "answer"]},
-        "statement_difference_matters": {"type": "boolean"},
-        "statement_matches": {"type": "boolean"},
-        "contradicts_earlier": {"type": "boolean"},
-        "figure_ok": {"type": "boolean"},
-        "bad_figures": {"type": "array", "items": {"type": "integer"}},
-        "verdict": {"type": "string", "enum": ["correct", "incorrect", "unsure"]},
-        "independent_answer": {"type": "string"},
-        "issues": {"type": "string"},
-    },
-}
-MAX_FIGURES = 6
 SLOW_MODE_MARGIN = 5  # seconds added to a group's own slow mode (DECISION-021)
-# DECISION-006 T1 run-away guards, by stage: (--effort, --max-budget-usd). Overridable with config.json
-# "effort" / "budget_usd" (same keys), switched off as a whole with "llm_guards": false.
-DEFAULT_EFFORT = {"solve": "medium", "solve_assumed": "medium", "verify": "medium"}
-DEFAULT_BUDGET = {
-    "triage": 0.05,
-    "triage_text": 0.05,
-    "solve": 1.0,
-    "solve_assumed": 1.0,
-    "verify": 0.6,
-    "repair": 0.3,
-    "lang_fix": 0.3,
-}
-TIMEOUT_CAP = {
-    "solve": 300,
-    "verify": 180,
-}  # seconds; min(config value, cap); config "timeout_caps" overrides
-TIMEOUT_BASE = {
-    "redraw": "solve",
-    "repair": "solve",
-    "solve_assumed": "solve",
-    "lang_fix": "verify",
-}
-ASSUMED_NOTE = (
-    "Note: this reply was written in assume-and-state mode: the task had one ambiguous value or word, and the solver "
-    "chose the most plausible reading and stated it in the **Shart.** section (and in a one-sentence reading note). "
-    "Check the solution under that stated reading, and set statement_matches to false only if the stated "
-    "reading is not a plausible reading of the task as written.\n\n"
-)
-TAXMIN = "**Taxmin."  # the visible first line of an assume-and-state answer
-ASSUME_DIRECTIVE = """
-
-Assume-and-state mode (owner decisions of 2026-11-23, DECISION-013): do NOT ask the person anything.
-Solve ONLY problems whose condition AND question are fully visible. Never guess what a cut-off or missing question asks,
-never invent a "sample" problem for a request without a concrete problem; if no problem is fully visible, return
-"need_clarification" (nothing is posted to the group then).
-If ONE value or word of a visible problem is ambiguous (handwriting, a figure that could be 7 or 1, a phrase with two
-meanings), choose the most plausible reading, solve completely under it, write the chosen reading in the **Shart.**
-section, put ONE specific sentence in `reading_note` in the reply language (for example "Rasmda 7 yoki 1 ko'rinadi:
-7 olindi."), and set `reading_changed` true. `status` must be "solved". There is no `**Taxmin.**` line."""
 MAX_RICH_PHOTOS = 10  # pictures one rich message can hold (server limit)
-QUESTION_BAD = re.compile(
-    r"[$\\`*]|https?://|t\.me/|@\w", re.I
-)  # goes out as plain text, with nothing a guard bot dislikes
 BOT_SENDER = re.compile(r"\(@\w*bot\)", re.I)  # Telegram requires a bot's username to end in "bot"
-# Only words that cannot carry a request: a wider keyword filter was measured on 97 real requests
-# and lost 6 of them ("Срочна ёрдам кк"), so anything unknown still goes to triage.
-SMALL_TALK = frozenset(
-    """rahmat raxmat kattakon katta tashakkur spasibo ha xa yoq yo'q yoʻq ok okay oke mayli xop xo'p
-assalomu assalom alaykum aleykum salom hammaga barchaga va valaykum vaalaykum tushundim tushunarli buldi boldi bo'ldi
-boʻldi aka opa ustoz sizi sizga ham juda ko'p kop koʻp
-рахмат катта катакон ха йук ок майли хоп ассалому алайкум салом ака опа устоз жуда куп
-спасибо большое да нет привет здравствуйте хорошо понял поняла понятно""".split()
-)
-WORD = re.compile(r"[^\W\d_]+(?:['ʻ’`][^\W\d_]+)?")
 
 
 class UnrenderedPages(Exception):
@@ -209,61 +106,6 @@ class UnrenderedPages(Exception):
 class PreDone(Exception):
     """Ends a pre-triage run (process(pre=True)): it stops after the triage call, or at any early ending, and
     writes nothing a real job writes (no job file, no store.finish, no reaction, no counters)."""
-
-
-def chain_only(spec: Any) -> Any:
-    """True for a drawing that is a chain of steps (a scheme spec fills `scheme` and nothing else)."""
-    return (spec.get("scheme") or {}).get("kind") == "chain"
-
-
-SITUATION_SYSTEM = """Every drawing of this solution is a chain of computing steps; none shows the situation (owner,
-2026-12-08, DECISION-025). For each problem of the solution give ONE drawing of the situation itself, by the rules
-below: chemistry a scheme of kind "vessels" (each flask with what is in it and its amount, what is added on the arrow
-into it, a gas that leaves as `gas`, the asked quantity with role "result"); physics the bodies, their positions,
-forces and motion; geometry the figure; algebra or arithmetic a graph, a number line, a "tree" or a "sets" scheme of
-the notions. Never a scheme of kind "chain". `before` is the number (1-based) of the existing drawing of that problem
-that the new one goes before. Use only the names and numbers of the solution. `needed` is true."""
-SITUATION_SCHEMA = {
-    "type": "object",
-    "required": ["figures"],
-    "properties": {
-        "figures": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "required": ["before", "figure"],
-                "properties": {"before": {"type": "integer"}, "figure": figure.FIGURE_SCHEMA},
-            },
-        }
-    },
-}
-
-
-def with_situation(specs: Any, new: Any, message: Any) -> Any:
-    """Put the situation drawings `new` ({before: [spec, ...]}) in front of the drawings they belong to: (specs, message)
-    with every {{figure N}} mark renumbered and the new marks on the lines before it."""
-    order, place = [], {}
-    for i, s in enumerate(specs, 1):
-        marks = []
-        for sp in new.get(i, []):
-            order.append(sp)
-            marks.append(len(order))
-        order.append(s)
-        place[i] = [*marks, len(order)]
-
-    def mark(m: Any) -> Any:
-        i = int(m.group(1) or 1)
-        return "\n\n".join("{{figure %d}}" % k for k in place[i]) if i in place else m.group(0)
-
-    return order, FIGURE_MARK_RE.sub(mark, message)
-
-
-def is_small_talk(text: Any, media: Any = None) -> Any:
-    """A greeting or thanks with nothing to solve; digits, a question mark or any media keep it for triage."""
-    text = text or ""
-    if media or "?" in text or re.search(r"\d", text):
-        return False
-    return all(w in SMALL_TALK for w in WORD.findall(text.lower().replace("[empty]", "")))
 
 
 COMMAND = ".solve"  # the owner replies with this to an old message to have it solved
@@ -280,92 +122,8 @@ def command_note(text: Any) -> Any:
     return (rest if head.lower() == COMMAND else text[len(COMMAND) :]).strip()[:MAX_NOTE_CHARS]
 
 
-def message_ts(m: Any) -> Any:
-    return datetime.fromisoformat(m["date"]).timestamp()
-
-
-IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp")
-
-
-def is_image(media: Any) -> Any:
-    """A photo, or a picture sent as a file (document: name.png)."""
-    media = (media or "").strip().lower()
-    return media == "photo" or (media.startswith("document:") and media.endswith(IMAGE_EXTS))
-
-
 class NoMedia(McpError):
     """The message has no downloadable media."""
-
-
-REPAIR_SCHEMA = {
-    "type": "object",
-    "required": ["message"],
-    "properties": {"message": {"type": "string"}},
-}
-
-
-# Groups write in Uzbek unless config.json "languages" names another language for them.
-WRITE_IN = {
-    "ru": """
-
-## Language of this group (overrides everything above about language)
-
-Write the whole message in Russian with the usual Russian mathematical terms, also when the person
-wrote in another language. Wherever these instructions name Uzbek wording, use Russian: `**Условие.**`
-instead of `**Shart.**`, `## Ответ` instead of `## Javob`, "Пример задачи:" instead of "Namuna misol:".
-Collapsible summaries are in Russian too. The example above shows the layout only."""
-}
-CHECK_IN = {
-    "ru": """
-
-This group is answered in Russian by design: the reply's **Условие.** section is the **Shart.** section
-named above, and "Пример задачи" is "Namuna misol". Do not count the language as a mistake."""
-}
-
-
-def clean_question(text: Any) -> Any:
-    """The question the model wants to ask the person, or None when it may not go to a group as it is."""
-    text = (text or "").strip()
-    return text if 10 <= len(text) <= 300 and not QUESTION_BAD.search(text) else None
-
-
-def unwrap_json_message(solved: Any) -> Any:
-    """(solved, changed). A model may put its whole structured answer, `{"message": "...", "figures": []}`, into the
-    `message` field (2026-11-17, Sonnet, oliy_matematika_tv 2746448: the draft was raw JSON, the format check and the
-    repair both failed on it). Only a JSON object with a non-empty string `message` is opened; any other text,
-    including a real answer that happens to start with "{", is left as it is."""
-    text = solved.get("message")
-    if not isinstance(text, str):
-        return solved, False
-    stripped = text.strip()
-    if not (stripped.startswith("{") and stripped.endswith("}")):
-        return solved, False
-    try:
-        obj = json.loads(stripped)
-    except ValueError:
-        return solved, False
-    inner = obj.get("message") if isinstance(obj, dict) else None
-    if not isinstance(inner, str) or not inner.strip():
-        return solved, False
-    out = dict(solved, message=inner)
-    if not solved.get("figures") and isinstance(obj.get("figures"), list):
-        out["figures"] = obj["figures"]
-    return out, True
-
-
-def cosmetic_difference(verdict: Any, cfg: Any) -> Any:
-    """DECISION-011: the checker says the statement differs from the photo but the difference changes no result, and the
-    solution is otherwise correct."""
-    return bool(
-        not verdict.get("statement_matches", True)
-        and verdict.get("verdict") == "correct"
-        and verdict.get("statement_difference_matters") is False
-        and cfg.get("cosmetic_statement_ok", True)
-    )
-
-
-def prompt(name: Any) -> Any:
-    return (ROOT / "prompts" / f"{name}.md").read_text(encoding="utf-8")
 
 
 def jpeg_for(path: Any) -> Any:
@@ -2786,32 +2544,6 @@ class Service:
         if len(rows) != len(ids):
             sys.exit(f"only {len(rows)} of {len(ids)} messages found in the last 200")
         self.process(rows, to_saved=True)
-
-
-def slideshow(first: Any, count: Any) -> Any:
-    """Pictures first, first+1, ... as a swipeable block; a single picture needs no carousel."""
-    pictures = "\n".join(f"![](tg://photo?id=f{first + i})" for i in range(count))
-    return pictures if count == 1 else f"<tg-slideshow>\n{pictures}\n</tg-slideshow>"
-
-
-def figures_text(photos: Any = None, photo: Any = None) -> Any:
-    """{1: path, 2: path} as stored with a posted message: '1=path;2=path'."""
-    photos = dict(photos or {})
-    if photo:
-        photos.setdefault(1, photo)
-    return ";".join(f"{n}={p}" for n, p in sorted(photos.items())) or None
-
-
-def figures_of(text: Any) -> Any:
-    """The inverse of figures_text; also reads the single path stored before there were several."""
-    out = {}
-    for item in (text or "").split(";"):
-        n, sep, path = item.partition("=")
-        if sep and n.isdigit():
-            out[int(n)] = path
-        elif item:
-            out[1] = item
-    return out
 
 
 def single_instance(data: Path) -> Any:

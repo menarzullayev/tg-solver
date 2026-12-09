@@ -67,10 +67,11 @@ TIMEOUTS = {"solve": 900, "verify": 600, "judge": 180}
 JUDGE_RESERVE = 3.0  # kept back from the cap so the judge pass can always run
 
 
-# ---------- production pieces, read from service.py without importing it ----------
+# ---------- production pieces, read from the contracts module without importing it ----------
 def load_production():
-    """SOLVE_SCHEMA, VERIFY_SCHEMA, WRITE_IN and CHECK_IN as service.py defines them."""
-    tree = ast.parse((ROOT / "tgsolver" / "service.py").read_text(encoding="utf-8"))
+    """SOLVE_SCHEMA, VERIFY_SCHEMA, WRITE_IN and CHECK_IN as the solve contracts define them."""
+    contracts = ROOT / "tgsolver" / "modules" / "solve" / "application" / "contracts.py"
+    tree = ast.parse(contracts.read_text(encoding="utf-8"))
     want = {"SOLVE_SCHEMA", "VERIFY_SCHEMA", "WRITE_IN", "CHECK_IN"}
     ns = {"figure": figure}
     for node in tree.body:
@@ -79,10 +80,10 @@ def load_production():
             and len(node.targets) == 1
             and getattr(node.targets[0], "id", None) in want
         ):
-            exec(compile(ast.Module([node], []), "service.py", "exec"), ns)
+            exec(compile(ast.Module([node], []), "contracts.py", "exec"), ns)
     missing = want - set(ns)
     if missing:
-        raise RuntimeError(f"not found in service.py: {sorted(missing)}")
+        raise RuntimeError(f"not found in contracts.py: {sorted(missing)}")
     return {k: ns[k] for k in want}
 
 
