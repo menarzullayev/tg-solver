@@ -14,7 +14,7 @@ import matplotlib
 matplotlib.use("Agg")
 from matplotlib.axes import Axes
 
-from tgsolver.modules.drawing.domain import figure, graph
+from tgsolver.modules.drawing.infrastructure import figure, graph
 from tests.test_labels import pt, seg, spec
 
 

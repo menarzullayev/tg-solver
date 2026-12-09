@@ -11,7 +11,8 @@ from typing import Any, cast
 
 import numpy as np
 
-from tgsolver import labels as paper
+from tgsolver.modules.drawing.domain.schema import GRAPH_SCHEMA as GRAPH_SCHEMA
+from tgsolver.modules.drawing.infrastructure import labels as paper
 
 MAX_EXPR_LEN = 120
 MAX_FUNCTIONS, MAX_MARKS, MAX_LINES, MAX_FILLS, MAX_CURVES = 6, 20, 8, 4, 6
@@ -55,109 +56,6 @@ BINOPS = {
     ast.Mult: np.multiply,
     ast.Div: np.divide,
     ast.Pow: np.power,
-}
-
-GRAPH_SCHEMA = {
-    "type": "object",
-    "required": [
-        "functions",
-        "curves",
-        "x_min",
-        "x_max",
-        "y_min",
-        "y_max",
-        "equal",
-        "marks",
-        "lines",
-        "fills",
-    ],
-    "properties": {
-        "curves": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "required": [
-                    "kind",
-                    "x_expr",
-                    "y_expr",
-                    "r_expr",
-                    "t_min",
-                    "t_max",
-                    "label",
-                    "dashed",
-                    "fill",
-                ],
-                "properties": {
-                    "kind": {"type": "string", "enum": ["parametric", "polar"]},
-                    "x_expr": {"type": "string"},
-                    "y_expr": {"type": "string"},
-                    "r_expr": {"type": "string"},
-                    "t_min": {"type": "number"},
-                    "t_max": {"type": "number"},
-                    "label": {"type": "string"},
-                    "dashed": {"type": "boolean"},
-                    "fill": {"type": "boolean"},
-                },
-            },
-        },
-        "functions": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "required": ["expr", "label", "x_min", "x_max", "dashed"],
-                "properties": {
-                    "expr": {"type": "string"},
-                    "label": {"type": "string"},
-                    "x_min": {"type": "number"},
-                    "x_max": {"type": "number"},
-                    "dashed": {"type": "boolean"},
-                },
-            },
-        },
-        "x_min": {"type": "number"},
-        "x_max": {"type": "number"},
-        "y_min": {"type": "number"},
-        "y_max": {"type": "number"},
-        "equal": {"type": "boolean"},
-        "marks": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "required": ["x", "y", "label", "open"],
-                "properties": {
-                    "x": {"type": "number"},
-                    "y": {"type": "number"},
-                    "label": {"type": "string"},
-                    "open": {"type": "boolean"},
-                },
-            },
-        },
-        "lines": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "required": ["axis", "value", "label"],
-                "properties": {
-                    "axis": {"type": "string", "enum": ["x", "y"]},
-                    "value": {"type": "number"},
-                    "label": {"type": "string"},
-                },
-            },
-        },
-        "fills": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "required": ["function", "to_function", "x_from", "x_to"],
-                "properties": {
-                    "function": {"type": "integer"},
-                    "to_function": {"type": "integer"},
-                    "x_from": {"type": "number"},
-                    "x_to": {"type": "number"},
-                },
-            },
-        },
-    },
 }
 
 

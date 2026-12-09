@@ -8,7 +8,7 @@ from unittest import mock
 
 from tgsolver import disclosure, service
 
-from tgsolver.modules.drawing.domain import handwrite as hw
+from tgsolver.modules.drawing.infrastructure import handwrite as hw
 from tgsolver.disclosure import FOOTER_NOTES, NOTES, REACTION_ASK, language_of, with_note
 from tests.test_guards import GROUP, GuardTest
 

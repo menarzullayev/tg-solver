@@ -8,7 +8,7 @@ from unittest import mock
 
 from tgsolver import recent
 
-from tgsolver.modules.drawing.domain import handwrite as hw
+from tgsolver.modules.drawing.infrastructure import handwrite as hw
 from tgsolver.disclosure import NOTES
 
 LONG = (

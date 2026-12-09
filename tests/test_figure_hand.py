@@ -9,8 +9,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from PIL import Image
 
-from tgsolver import labels
-from tgsolver.modules.drawing.domain import figure
+from tgsolver.modules.drawing.infrastructure import figure, labels
 from tgsolver.service import Service
 
 TRIANGLE = dict(

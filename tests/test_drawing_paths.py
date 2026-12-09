@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from tgsolver.modules.drawing.domain import handwrite
+from tgsolver.modules.drawing.infrastructure import handwrite
 
 ROOT = Path(__file__).resolve().parent.parent
 

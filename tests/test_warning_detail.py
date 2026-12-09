@@ -5,7 +5,7 @@ import unittest
 
 from tgsolver import disclosure
 from tgsolver.modules.checks.domain import chem
-from tgsolver.modules.drawing.domain import handwrite
+from tgsolver.modules.drawing.infrastructure import handwrite
 
 
 def check(tex):

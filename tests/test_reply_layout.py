@@ -12,7 +12,7 @@ from tgsolver.modules.checks.domain.lint import (
     place_figure,
     place_figures,
 )
-from tgsolver.modules.drawing.domain import figure, graph
+from tgsolver.modules.drawing.infrastructure import figure, graph
 from tgsolver.modules.telegram.presentation.figures import figures_of, figures_text
 from tgsolver.service import Service
 

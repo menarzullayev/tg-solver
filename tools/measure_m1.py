@@ -47,8 +47,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from tgsolver.llm import media_type  # noqa: E402
-from tgsolver.modules.drawing.domain import figure  # noqa: E402  (pure drawing code, no Telegram)
-from tgsolver.plaintext import plain  # noqa: E402
+from tgsolver.modules.drawing.domain.plaintext import plain  # noqa: E402
+from tgsolver.modules.drawing.infrastructure import figure  # noqa: E402  (pure drawing code, no Telegram)
 from tgsolver.store import Store  # noqa: E402
 
 HOME = Path.home() / ".tg-solver"

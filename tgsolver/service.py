@@ -20,6 +20,9 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any, cast
 
+from tgsolver.modules.drawing.domain.plaintext import plain
+from tgsolver.modules.drawing.infrastructure import figure, handwrite
+
 from . import (
     autofix,
     backlog,
@@ -54,7 +57,6 @@ from .modules.commands.application.owner import (
 from .modules.commands.application.owner import (
     command_note as command_note,
 )
-from .modules.drawing.domain import figure, handwrite
 from .modules.scheduler.application.jobs import PreDoneError as PreDoneError
 from .modules.scheduler.application.jobs import SchedulerMixin
 from .modules.solve.application.answers import (
@@ -100,7 +102,6 @@ from .modules.telegram.infrastructure.outbox import (
 )
 from .modules.telegram.presentation.figures import figures_text
 from .observability.logging_setup import configure_logging
-from .plaintext import plain
 from .store import Store, sender_of
 
 ROOT = Path(__file__).resolve().parent.parent

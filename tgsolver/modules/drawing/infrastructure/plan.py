@@ -9,58 +9,10 @@ import itertools
 import math
 from typing import Any
 
-MAX_ITEMS, MAX_ROADS, MAX_VERTICES = 40, 20, 60
-KINDS = {  # kind: (label in the legend, fill colour, DXF layer, ACI colour)
-    "building": ("Bino", "#d9d9d9", "BINO", 8),
-    "green": ("Yashil zona", "#8fd18f", "YASHIL", 3),
-    "parking": ("Avtoturargoh", "#b3b3b3", "TURARGOH", 9),
-    "plaza": ("Maydon", "#f3e3b5", "MAYDON", 2),
-    "water": ("Suv", "#9ecae1", "SUV", 5),
-    "sport": ("Sport maydoni", "#f4a582", "SPORT", 30),
-    "other": ("Boshqa", "#efefef", "BOSHQA", 7),
-}
-ROADS = {  # kind: (legend, colour, edge layer, ACI)
-    "road": ("Avtomobil yo'li", "#6e6e6e", "YOL", 251),
-    "fire": ("Yong'in yo'li", "#9a9a9a", "YONGIN_YOLI", 1),
-    "path": ("Piyoda yo'lagi", "#d8b98a", "TROTUAR", 42),
-}
+from tgsolver.modules.drawing.domain.schema import PLAN_KINDS, PLAN_ROADS
+from tgsolver.modules.drawing.domain.schema import PLAN_SCHEMA as PLAN_SCHEMA
 
-_XY = {"type": "array", "items": {"type": "array", "items": {"type": "number"}}}
-PLAN_SCHEMA = {
-    "type": "object",
-    "required": ["boundary", "items", "roads"],
-    "properties": {
-        "boundary": _XY,
-        "items": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "required": ["kind", "label", "points", "cx", "cy", "r"],
-                "properties": {
-                    "kind": {"type": "string", "enum": list(KINDS)},
-                    "label": {"type": "string"},
-                    "points": _XY,
-                    "cx": {"type": "number"},
-                    "cy": {"type": "number"},
-                    "r": {"type": "number"},
-                },
-            },
-        },
-        "roads": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "required": ["kind", "width", "points", "label"],
-                "properties": {
-                    "kind": {"type": "string", "enum": list(ROADS)},
-                    "width": {"type": "number"},
-                    "points": _XY,
-                    "label": {"type": "string"},
-                },
-            },
-        },
-    },
-}
+MAX_ITEMS, MAX_ROADS, MAX_VERTICES = 40, 20, 60
 
 
 class PlanError(ValueError):
@@ -101,7 +53,7 @@ def validate(plan: dict[str, Any]) -> dict[str, Any]:
     if len(plan.get("items") or []) > MAX_ITEMS or len(plan.get("roads") or []) > MAX_ROADS:
         raise PlanError("too many items or roads")
     for it in plan.get("items") or []:
-        if it.get("kind") not in KINDS:
+        if it.get("kind") not in PLAN_KINDS:
             raise PlanError(f"unknown item kind {it.get('kind')!r}")
         if len(str(it.get("label", ""))) > 24:
             raise PlanError("item label too long")
@@ -113,7 +65,7 @@ def validate(plan: dict[str, Any]) -> dict[str, Any]:
             clean["points"] = _pts(it.get("points"), f"item {clean['label']}", 3)
         items.append(clean)
     for rd in plan.get("roads") or []:
-        if rd.get("kind") not in ROADS:
+        if rd.get("kind") not in PLAN_ROADS:
             raise PlanError(f"unknown road kind {rd.get('kind')!r}")
         width = _num(rd.get("width"), "road width", 0.5, 40)
         pts = _pts(rd.get("points"), "road", 2)
@@ -183,7 +135,7 @@ def render(spec: Any, out_path: Any) -> str:
             )
         )
     for it in plan["items"]:
-        _, colour, _, _ = KINDS[it["kind"]]
+        _, colour, _, _ = PLAN_KINDS[it["kind"]]
         if "r" in it:
             ax.add_patch(
                 Circle((it["cx"], it["cy"]), it["r"], fc=colour, ec="#333", lw=0.8, zorder=2)
@@ -195,7 +147,7 @@ def render(spec: Any, out_path: Any) -> str:
         (ax.transData.transform((1, 0))[0] - ax.transData.transform((0, 0))[0]) * 72 / fig.dpi
     )  # pt per m
     for rd in plan["roads"]:
-        _, colour, _, _ = ROADS[rd["kind"]]
+        _, colour, _, _ = PLAN_ROADS[rd["kind"]]
         xs, ys = zip(*rd["points"])
         ax.plot(
             xs,
@@ -231,14 +183,16 @@ def render(spec: Any, out_path: Any) -> str:
     used_roads: dict[Any, set[Any]] = {}
     for rd in plan["roads"]:
         used_roads.setdefault(rd["kind"], set()).add(rd["width"])
-    handles: list[Any] = [Patch(fc=KINDS[k][1], ec="#333", label=KINDS[k][0]) for k in used_items]
+    handles: list[Any] = [
+        Patch(fc=PLAN_KINDS[k][1], ec="#333", label=PLAN_KINDS[k][0]) for k in used_items
+    ]
     handles += [
         Line2D(
             [],
             [],
-            color=ROADS[k][1],
+            color=PLAN_ROADS[k][1],
             lw=5,
-            label=f"{ROADS[k][0]} ({', '.join(f'{v:g}' for v in sorted(ws))} m)",
+            label=f"{PLAN_ROADS[k][0]} ({', '.join(f'{v:g}' for v in sorted(ws))} m)",
         )
         for k, ws in used_roads.items()
     ]
@@ -281,7 +235,7 @@ def write_dxf(spec: Any, out_path: Any) -> str:
             plan["boundary"], close=True, dxfattribs={"layer": layer("CHEGARA", 7, "DASHDOT")}
         )
     for it in plan["items"]:
-        _, _, lay, aci = KINDS[it["kind"]]
+        _, _, lay, aci = PLAN_KINDS[it["kind"]]
         attrs = {"layer": layer(lay, aci)}
         if "r" in it:
             msp.add_circle((it["cx"], it["cy"]), it["r"], dxfattribs=attrs)
@@ -292,7 +246,7 @@ def write_dxf(spec: Any, out_path: Any) -> str:
             t = msp.add_text(it["label"], height=1.5, dxfattribs={"layer": layer("MATN", 7)})
             t.set_placement((cx, cy), align=ezdxf.enums.TextEntityAlignment.MIDDLE_CENTER)
     for rd in plan["roads"]:
-        _, _, lay, aci = ROADS[rd["kind"]]
+        _, _, lay, aci = PLAN_ROADS[rd["kind"]]
         msp.add_lwpolyline(rd["points"], dxfattribs={"layer": layer("YOL_OQI", 1, "CENTER")})
         for side in (1, -1):
             edge = list(

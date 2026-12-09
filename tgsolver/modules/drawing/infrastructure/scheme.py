@@ -14,6 +14,8 @@ from typing import Any
 
 import numpy as np
 
+from tgsolver.modules.drawing.domain.schema import SCHEME_SCHEMA as SCHEME_SCHEMA
+
 KINDS = ("chain", "tree", "sets", "numline", "vessels")
 INK, RED, BLUE = "#1F3864", "#C00000", "#2E75B6"
 ROLE = {"plain": INK, "given": BLUE, "result": RED}
@@ -37,118 +39,6 @@ LIMITS = {
     "amount": 16,
     "adds": 16,
     "gas": 16,
-}
-
-_NODE = {
-    "type": "object",
-    "required": ["top", "big", "sub", "role"],
-    "properties": {
-        "top": {"type": "string"},
-        "big": {"type": "string"},
-        "sub": {"type": "string"},
-        "role": {"type": "string"},
-    },
-}
-SCHEME_SCHEMA = {
-    "type": "object",
-    "required": ["kind", "rows", "nodes", "sets", "line"],
-    "properties": {
-        "kind": {"type": "string"},
-        "rows": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "required": ["nodes", "arrows", "note", "fan"],
-                "properties": {
-                    "nodes": {"type": "array", "items": _NODE},
-                    "arrows": {"type": "array", "items": {"type": "string"}},
-                    "note": {"type": "string"},
-                    "fan": {"type": "boolean"},
-                },
-            },
-        },
-        "nodes": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "required": ["id", "parent", "label", "edge", "role"],
-                "properties": {
-                    "id": {"type": "string"},
-                    "parent": {"type": "string"},
-                    "label": {"type": "string"},
-                    "edge": {"type": "string"},
-                    "role": {"type": "string"},
-                },
-            },
-        },
-        "sets": {
-            "type": "object",
-            "required": ["names", "regions"],
-            "properties": {
-                "names": {"type": "array", "items": {"type": "string"}},
-                "regions": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "required": ["in", "text"],
-                        "properties": {"in": {"type": "string"}, "text": {"type": "string"}},
-                    },
-                },
-            },
-        },
-        "line": {
-            "type": "object",
-            "required": ["x_min", "x_max", "ticks", "points", "spans"],
-            "properties": {
-                "x_min": {"type": "number"},
-                "x_max": {"type": "number"},
-                "ticks": {"type": "array", "items": {"type": "number"}},
-                "points": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "required": ["x", "label", "open"],
-                        "properties": {
-                            "x": {"type": "number"},
-                            "label": {"type": "string"},
-                            "open": {"type": "boolean"},
-                        },
-                    },
-                },
-                "spans": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "required": ["a", "b", "a_inf", "b_inf", "open_a", "open_b", "label"],
-                        "properties": {
-                            "a": {"type": "number"},
-                            "b": {"type": "number"},
-                            "a_inf": {"type": "boolean"},
-                            "b_inf": {"type": "boolean"},
-                            "open_a": {"type": "boolean"},
-                            "open_b": {"type": "boolean"},
-                            "label": {"type": "string"},
-                        },
-                    },
-                },
-            },
-        },
-        # optional, so the specs of the other kinds stay as they were
-        "vessels": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "required": ["label", "amount", "role", "adds", "gas"],
-                "properties": {
-                    "label": {"type": "string"},
-                    "amount": {"type": "string"},
-                    "role": {"type": "string"},
-                    "adds": {"type": "string"},
-                    "gas": {"type": "string"},
-                },
-            },
-        },
-    },
 }
 
 
@@ -305,7 +195,7 @@ def render(spec: dict[str, Any], out_path: Any) -> str:
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    from tgsolver import labels
+    from tgsolver.modules.drawing.infrastructure import labels
 
     sc = spec["scheme"]
     validate(sc)

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
-from tgsolver.modules.drawing.domain import figure
+from tgsolver.modules.drawing.infrastructure import figure
 
 S3, S6 = math.sqrt(3), math.sqrt(6)
 
