@@ -20,3 +20,6 @@ jobs:
       fluent-check: false
       import-linter: true
       deptry: true
+      db-matrix: true
+      alembic-roundtrip: true
+      alembic-url-var: DATABASE_URL
