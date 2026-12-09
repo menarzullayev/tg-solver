@@ -7,7 +7,10 @@ Isolation marks are off: the replies must be the same characters as before the m
 from functools import cache
 from pathlib import Path
 
-from fluent.runtime import FluentBundle, FluentResource
+from fluent.runtime import FluentBundle, FluentResource, resolver
+
+# fluent.runtime refuses arguments over 2500 characters: a long list would get no reply
+resolver.MAX_PART_LENGTH = 1_000_000
 
 LOCALES = Path(__file__).resolve().parent.parent / "locales"
 

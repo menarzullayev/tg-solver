@@ -39,3 +39,24 @@ def test_replies_are_the_same_characters_as_before() -> None:
 def test_missing_key_is_an_error_not_an_empty_reply() -> None:
     with pytest.raises(KeyError):
         i18n.text("control-no-such-key")
+
+
+def test_a_long_argument_comes_out_complete() -> None:
+    # the default fluent.runtime limit (2500 characters) made text() raise; the module raises it
+    long_list = ", ".join(f"guruh{n}" for n in range(800))
+    _expect(len(long_list) > 6000, True)
+    out = i18n.text("control-status-groups", groups=long_list)
+    if out != "Guruhlar: " + long_list:
+        raise AssertionError("a long argument was cut or changed")
+
+
+def test_the_default_limit_is_what_the_line_lifts() -> None:
+    from fluent.runtime import resolver
+
+    old = resolver.MAX_PART_LENGTH
+    resolver.MAX_PART_LENGTH = 2500
+    try:
+        with pytest.raises(ValueError, match="Too many characters"):
+            i18n.text("control-status-groups", groups="x" * 6000)
+    finally:
+        resolver.MAX_PART_LENGTH = old
