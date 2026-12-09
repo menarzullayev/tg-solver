@@ -138,14 +138,14 @@ class PagesOnlyTest(unittest.TestCase):
 
     def test_pages_with_raw_latex_are_not_sent(self):
         """Pages are all the reader gets there; a formula drawn as plain text stops the send (2026-11-08)."""
-        from tgsolver.service import UnrenderedPages
+        from tgsolver.service import UnrenderedPagesError
 
         def render(*a, **k):
             self.svc.last_fallbacks = [r"\weird{x}"]
             return self.page(2)
 
         with mock.patch.object(self.svc, "handwritten_pages", side_effect=render):
-            with self.assertRaises(UnrenderedPages):
+            with self.assertRaises(UnrenderedPagesError):
                 self.svc.send_answer(GUARDED, "# Javob", reply_to=11, key=11)
         self.assertEqual(self.svc.tg.sends(), [])
 

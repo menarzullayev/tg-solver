@@ -6,8 +6,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tgsolver import service
 from tgsolver.mcp_client import McpError
+from tgsolver.modules.telegram.infrastructure import outbox
 from tgsolver.service import Service
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -51,7 +51,7 @@ class SendGapTest(unittest.TestCase):
         self.addCleanup(self.svc.store.db.close)
         self.clock = Clock()
         self.svc.tg = FakeTg(self.clock)
-        patcher = mock.patch.object(service, "time", self.clock)
+        patcher = mock.patch.object(outbox, "time", self.clock)
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -65,7 +65,7 @@ class SendGapTest(unittest.TestCase):
         self.assertEqual(self.gaps(SLOW), [GAP])
 
     def test_a_long_answer_split_in_parts_keeps_the_gap(self):
-        with mock.patch.object(service, "split_message", return_value=["a", "b", "c"]):
+        with mock.patch.object(outbox, "split_message", return_value=["a", "b", "c"]):
             self.svc.send(SLOW, "uzun")
         self.assertEqual(self.gaps(SLOW), [GAP, GAP])
 

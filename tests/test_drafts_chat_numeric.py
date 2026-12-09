@@ -4,7 +4,7 @@ database and the commands read from it carry chat ids as text. `chat == self.me`
 
 from unittest import mock
 
-from tgsolver import service
+from tgsolver import stats
 from wiring import Base, GROUP, ME
 
 DRAFTS = -1004296540422
@@ -63,9 +63,9 @@ class NumericDraftsChatTest(Base):
 
     def test_stat_in_the_drafts_chat_answers_there_and_keeps_the_command(self):
         with (
-            mock.patch.object(service.stats, "compute", return_value={}),
-            mock.patch.object(service.stats, "render", return_value=[]),
-            mock.patch.object(service.stats, "text", return_value="Statistika"),
+            mock.patch.object(stats, "compute", return_value={}),
+            mock.patch.object(stats, "render", return_value=[]),
+            mock.patch.object(stats, "text", return_value="Statistika"),
         ):
             self.svc.command(self.cmd(".stat", i=5))
         self.assertEqual(

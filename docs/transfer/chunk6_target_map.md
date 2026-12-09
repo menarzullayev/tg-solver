@@ -32,7 +32,7 @@ Service.process(batch)                           service.py:786
      context = store.context(chat, min(ids), context_messages=15)       (store.py:251, text from sqlite, not Telegram)
      photo_rows = sender's own images in context within context_image_minutes=30 of the newest NEW message + NEW images (826-828)
      + "targets": images of messages the batch replies to, and of our earlier answer chains (thread_of), regardless of age (831-842)
-     cap max_images=8: targets first, then newest context photos (845-848); each downloaded via download() (233), NoMedia -> gone[]
+     cap max_images=8: targets first, then newest context photos (845-848); each downloaded via download() (233), NoMediaError -> gone[]
      all photos gone and no text -> outcome "deleted" (855-857)
      DM only: group_task_context() (706): up to 2 own group answers of the last 24 h + their photo (if room)
      earlier = store.replies_about(...)  last 3 earlier answers, 6000 chars each, passed to solve/verify (863-866)
@@ -72,7 +72,7 @@ Service.process(batch)                           service.py:786
 v
 RENDER + SEND  send_answer (323)
   handwritten_pages() (304) -> handwrite.render (handwrite.py:702); failure -> [] (never blocks)
-  pages_only chats (336): pages only, albums via send_pages_only (369); raw-LaTeX fallback -> UnrenderedPages -> draft (1021-1024)
+  pages_only chats (336): pages only, albums via send_pages_only (369); raw-LaTeX fallback -> UnrenderedPagesError -> draft (1021-1024)
   else: recent block (links_ok groups only), short_answer when pages inline (348), carousel + rich message via send() (254) -> post() (283, send_gap_seconds)
      pages beyond MAX_RICH_PHOTOS=10 follow via send_pages (396); carousel failure -> text only retry (359-364)
   store.record_sent kind "reply" (1025); send_files (DXF, 294)
@@ -179,10 +179,10 @@ Hard-coded constants worth noting: MAX_FIGURES 4 (60), MAX_RICH_PHOTOS 10 (61), 
 | chem / calc / reading_changed | 963-968 | answer still posted with warning quote (DECISION-004, -005); reason merged if another gate drafts |
 | Bad figure | 950-953, 186-189 | figure dropped; a failed render is skipped, never blocks; drawing_only with no figure -> draft |
 | Handwritten page render error | 319-321 | [] (answer goes without pages) |
-| Pages-only chat, formula drawn as plain text | 337-338, 1021 | UnrenderedPages -> draft |
+| Pages-only chat, formula drawn as plain text | 337-338, 1021 | UnrenderedPagesError -> draft |
 | Rich send with pages fails | 359-364 | resend without pages; pages follow separately; carousel failure -> album |
 | `res.sent is not True` | 275-276 | McpError -> job attempt |
-| Download unreadable (elevated server) / NoMedia | 242-251 | file dropped, McpError (job retry). The 22 `failed` jobs by detail prefix: 10 unreadable-file, 4 download-missing, 3 WinError, 2 send_rich_message error, 1 haiku timeout, 1 pages not sent, 1 other |
+| Download unreadable (elevated server) / NoMediaError | 242-251 | file dropped, McpError (job retry). The 22 `failed` jobs by detail prefix: 10 unreadable-file, 4 download-missing, 3 WinError, 2 send_rich_message error, 1 haiku timeout, 1 pages not sent, 1 other |
 | Group access lost | 202-231 | chat removed from runtime list, owner told |
 | Reaction errors | reactions.py | logged only, never block |
 | Event watch errors | watch.py:56-80 | read every chat, sleep, continue |

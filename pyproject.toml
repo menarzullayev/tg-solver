@@ -219,3 +219,10 @@ forbidden_modules = [
     "tgsolver.modules.*.presentation",
 ]
 # tgsolver.runtime joins this list when the runtime package exists (import-linter rejects missing modules)
+
+# 0007 L3: the command code (application) depends on the Telegram port, never on the infrastructure that implements it.
+[[tool.importlinter.contracts]]
+name = "Application layers do not import infrastructure"
+type = "forbidden"
+source_modules = ["tgsolver.modules.*.application"]
+forbidden_modules = ["tgsolver.modules.*.infrastructure"]
