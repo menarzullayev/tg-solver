@@ -13,6 +13,7 @@ from tgsolver.modules.checks.domain.lint import split_message
 from tgsolver.modules.drawing.infrastructure import handwrite
 from tgsolver.modules.storage.infrastructure.store import parse_sender
 from tgsolver.modules.telegram.application.ports import NoMediaError, OutboxPort
+from tgsolver.modules.telegram.application.ports import UnrenderedPagesError as UnrenderedPagesError
 from tgsolver.modules.telegram.domain import recent_format
 from tgsolver.modules.telegram.domain.disclosure import NOTES, REACTION_ASK, language_of
 from tgsolver.modules.telegram.domain.mcp_protocol import McpError
@@ -25,10 +26,6 @@ log = logging.getLogger("tgsolver")
 SLOW_MODE_MARGIN = 5  # seconds added to a group's own slow mode (DECISION-021)
 
 MAX_RICH_PHOTOS = 10  # pictures one rich message can hold (server limit)
-
-
-class UnrenderedPagesError(Exception):
-    """A pages-only answer whose handwritten pages would show raw LaTeX."""
 
 
 def jpeg_for(path: Any) -> Any:

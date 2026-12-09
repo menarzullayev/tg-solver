@@ -9,6 +9,39 @@ from typing import Any, Protocol
 
 
 class ServiceState:
+    UNSOLVED: Any
+    _draw: Callable[..., Any]
+    _tl: Any
+    add_situation: Callable[..., Any]
+    ask: Callable[..., Any]
+    ask_person: Callable[..., Any]
+    assume_and_state: Callable[..., Any]
+    chat_text: Callable[..., Any]
+    confirm: Any
+    counter_lock: Any
+    counters: Any
+    counters_line: Callable[..., Any]
+    dm_copy: Any
+    download: Any
+    draft: Any
+    draw: Callable[..., Any]
+    fmt: Any
+    group_task_context: Callable[..., Any]
+    guards: Callable[..., Any]
+    is_me: Any
+    lang: Any
+    language: Callable[..., Any]
+    monitor: Any
+    post: Any
+    pre_get: Any
+    pre_key: Any
+    redraw: Callable[..., Any]
+    retry_status: Any
+    rules: Any
+    send: Any
+    send_answer: Any
+    send_files: Any
+    unsolved_note: Callable[..., Any]
     FORBIDDEN: Any
     access_checked: Any
     cfg: Any
@@ -28,6 +61,7 @@ class ServiceState:
     tg_lock: Any
     timeout: Callable[..., Any]
     attempts: Any
+    llm: Any
     retry: RetryPort
     stats_port: StatsPort
     mirror_port: MirrorPort
