@@ -36,8 +36,26 @@ Sending is done by the Python service alone.
 .\install-autostart.ps1   start at logon (Task Scheduler task "tg-solver")
 python -m tgsolver.service --once
 python -m tgsolver.service --replay oliy_matematika_tv 2745521 2745522
-python -m unittest discover -s tests
+uv run pytest
 ```
+
+## Environment variables and deploy
+
+Every variable is optional; unset means the old behaviour.
+
+| Variable | Meaning |
+|---|---|
+| `DATABASE_URL` | State database as a URL (`postgresql+asyncpg://…`, `mysql+asyncmy://…`, `sqlite:///path`). Unset: `state.db` in the data folder. Database tests run only when it names PostgreSQL or MySQL. |
+| `TGS_PROBE_PORT` | Loopback probes on 127.0.0.1: `/health`, `/ready`, `/metrics` |
+| `HEALTHCHECKS_PING_URL` | Healthchecks.io ping after each healthy poll cycle |
+| `SENTRY_DSN` | Sentry error reporting |
+| `TGS_SECRETS_FILE` | sops-encrypted JSON file (see `.sops.yaml`); its keys fill variables that are not already set |
+
+The schema is managed by Alembic (`alembic.ini`, `migrations/`): `DATABASE_URL=… uv run alembic upgrade head`.
+The deploy procedure for the production SQLite file is in `docs/deploy/RUNBOOK.md`.
+
+Bot texts are in `locales/<lang>/*.ftl` (Fluent); see `docs/locales.md` for the review status of
+the ru and en drafts.
 
 `--replay` runs the full pipeline on existing messages and always sends the result to Saved
 Messages, never to the group. Use it to test prompt or format changes.
