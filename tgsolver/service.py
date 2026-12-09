@@ -33,6 +33,7 @@ from . import (
     handwrite,
     health,
     housekeeping,
+    i18n,
     langcheck,
     lifecycle,
     llm,
@@ -656,9 +657,9 @@ class Service:
         try:
             self.send(
                 self.me,
-                f"⚠️ **{chat}**: hisobingiz guruhdan chiqarilgan yoki guruh yopilgan. "
-                f"Guruh kuzatuvdan avtomatik olindi, tarix saqlanadi.\n\n"
-                f"Qayta qo'shish (yana a'zo bo'lgach): `.add {chat}`",
+                i18n.text("service-account-removed", chat=chat)
+                + "\n\n"
+                + i18n.text("service-account-readd", chat=chat),
             )
         except McpError as e:
             log.warning("%s: removal notice not sent: %s", chat, e)
@@ -1030,7 +1031,7 @@ class Service:
             try:
                 self.send(
                     chat,
-                    f"{slideshow(1, len(chunk))}\n\nDaftar ko'rinishi, davomi",
+                    f"{slideshow(1, len(chunk))}\n\n{i18n.text('service-continued')}",
                     reply_to=reply_to,
                     photos={i: p for i, p in enumerate(chunk, 1)},
                 )
@@ -1544,8 +1545,9 @@ class Service:
             self.store.update(chat, cmd["id"], status="me")
             self.send(
                 self.me,
-                f"**tg-solver:** `.{name}` buyrug'i tegishli xabarga reply qilib yoziladi."
-                f"\n\nBuyruq: https://t.me/{chat}/{cmd['id']}",
+                i18n.text("service-command-needs-reply", name=name)
+                + "\n\n"
+                + i18n.text("service-command-link", chat=chat, id=cmd["id"]),
             )
             return
         {"solve": self.cmd_solve, "fix": self.cmd_fix, "undo": self.cmd_undo}[name](cmd, arg)
@@ -1566,7 +1568,7 @@ class Service:
         except ValueError:
             self.send(
                 self.me,
-                "Yozilishi: `.stat`, `.stat 7` yoki `.stat bugun`",
+                i18n.text("service-stat-usage"),
                 reply_to=cmd["id"] if mine else None,
             )
             return
@@ -1605,8 +1607,9 @@ class Service:
         if not parts:
             self.send(
                 self.me,
-                f"**tg-solver:** `.{name}` faqat tizim yuborgan javobga reply qilib yoziladi. "
-                f"Hech narsa o'zgartirilmadi.\n\nXabar: https://t.me/{cmd['chat']}/{cmd['reply_to']}",
+                i18n.text("service-reply-only", name=name)
+                + "\n\n"
+                + i18n.text("service-message-link", chat=cmd["chat"], id=cmd["reply_to"]),
             )
         return parts
 
@@ -1624,8 +1627,7 @@ class Service:
         if not arg:
             self.send(
                 self.me,
-                "**tg-solver:** `.fix` dan keyin nimani tuzatish kerakligini yozing, masalan "
-                "`.fix javobni kasr ko'rinishida yoz`",
+                i18n.text("service-fix-usage"),
             )
             return
         first = parts[0]
@@ -1826,8 +1828,11 @@ class Service:
         try:
             self.send(
                 self.cfg["drafts_chat"],
-                f"**tg-solver: so'rov bajarilmadi**\n\nXabar: https://t.me/{chat}/{msg_id}\n\n"
-                f"Xato: `{str(error)[:300]}`",
+                i18n.text("service-failed-title")
+                + "\n\n"
+                + i18n.text("service-message-link", chat=chat, id=msg_id)
+                + "\n\n"
+                + i18n.text("service-failed-error", error=str(error)[:300]),
             )
         except Exception as e:
             log.warning("could not report failure of %s: %s", key, e)
