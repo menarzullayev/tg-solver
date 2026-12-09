@@ -1,6 +1,6 @@
 import unittest
 
-from tgsolver import folders
+from tgsolver.modules.telegram.infrastructure import folders
 
 FOLDERS = {
     6: {"title": "Ilm-fan", "filters": {"groups": False}},

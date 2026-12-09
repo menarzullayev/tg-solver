@@ -4,7 +4,8 @@ Each expected value is a literal copied from tgsolver/control.py before the move
 with the f-string holes filled as the old code formatted them. A changed character fails here.
 """
 
-from tgsolver import control, i18n
+from tgsolver import i18n
+from tgsolver.modules.telegram.domain import control_policy
 
 # (key, arguments as the code passes them now, the old Uzbek text)
 CASES = [
@@ -114,5 +115,5 @@ HELP_OLD = (
 
 
 def test_help_reply_is_unchanged() -> None:
-    if control.help_text() != HELP_OLD:
+    if control_policy.help_text() != HELP_OLD:
         raise AssertionError("HELP text changed")

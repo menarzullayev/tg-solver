@@ -7,12 +7,13 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
-from tgsolver import control, dmcopy, dms, llm
+from tgsolver import llm
 from tgsolver.mcp_client import McpError
 from tgsolver.modules.solve.domain.smalltalk import is_small_talk
 from tgsolver.modules.storage.domain import retry_policy as policy
 from tgsolver.modules.storage.domain import survival_policy
 from tgsolver.modules.telegram.application.ports import OutboxPort
+from tgsolver.modules.telegram.domain import control_policy, dm_copy_policy, dm_watch_policy
 from tgsolver.modules.telegram.domain.messages import BOT_SENDER, message_ts, sender_of
 
 log = logging.getLogger("tgsolver")
@@ -46,7 +47,13 @@ class SchedulerMixin(OutboxPort):
                 continue
             mine = self.is_me(chat)  # Saved Messages: only commands matter there
             dm = chat in private  # a student's private chat (owner decision of 2026-11-09)
-            scope = control.ME_COMMANDS if mine else set() if dm else control.GROUP_COMMANDS
+            scope = (
+                control_policy.ME_COMMANDS
+                if mine
+                else set()
+                if dm
+                else control_policy.GROUP_COMMANDS
+            )
             last = self.store.last_seen(chat)
             # a group added again with .add: what was written while it was not watched is history
             added = (
@@ -72,7 +79,7 @@ class SchedulerMixin(OutboxPort):
                     sid, _ = sender_of(m)
                     if sid == my_id:
                         m = dict(m, text="", media=None)
-                    elif dmcopy.is_opt_out(m.get("text")) and self.store.dm_ever(sid):
+                    elif dm_copy_policy.is_opt_out(m.get("text")) and self.store.dm_ever(sid):
                         # DECISION-018: someone we sent a copy to asks us to stop: never written to
                         # again
                         if not self.store.dm_optout_has(sid):
@@ -80,7 +87,7 @@ class SchedulerMixin(OutboxPort):
                             self.count("dm_optout")
                             log.info("dm copies: %s asked to stop", sid)
                         continue
-                    elif not dms.looks_like_a_task(m.get("text"), m.get("media")):
+                    elif not dm_watch_policy.looks_like_a_task(m.get("text"), m.get("media")):
                         continue
                 # a private chat seen for the first time: its newest messages are a student's
                 # question,
@@ -96,7 +103,7 @@ class SchedulerMixin(OutboxPort):
                     # only the owner's own account can give a command, and each kind only in its
                     # place
                     sid, _ = sender_of(m)
-                    parsed = control.parse_command(m.get("text"))
+                    parsed = control_policy.parse_command(m.get("text"))
                     is_cmd = sid in self.owners and parsed is not None and parsed[0] in scope
                     # a bot's post is kept as context but never reaches the model: group bots greet
                     # everyone who joins and post advertising, which only burned triage calls

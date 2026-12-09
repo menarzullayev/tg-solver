@@ -23,9 +23,6 @@ from typing import Any, cast
 from tgsolver import (
     autofix,
     backlog,
-    control,
-    dmcopy,
-    dms,
     grouprules,
     health,
     housekeeping,
@@ -34,7 +31,6 @@ from tgsolver import (
     lifecycle,
     llm,
     ops,
-    reactions,
     watch,
 )
 from tgsolver.modules.drawing.domain.plaintext import plain
@@ -46,6 +42,7 @@ from tgsolver.modules.storage.infrastructure.retry import SqlRetryQueue
 from tgsolver.modules.storage.infrastructure.stats import SqlStats
 from tgsolver.modules.storage.infrastructure.store import Store, sender_of
 from tgsolver.modules.storage.infrastructure.survival import SqlSurvival
+from tgsolver.modules.telegram.infrastructure import control, dmcopy, dms, reactions
 
 from .disclosure import with_note, with_warnings
 from .grouprules import GroupRules
@@ -179,6 +176,7 @@ class Service(CommandsMixin, OutboxMixin, SchedulerMixin):
         self.last_send: dict[Any, Any] = {}
         self.fmt = prompt("format") + "\n" + prompt("figure")
         self.rt = control.Runtime(self.data / "runtime.json", cfg)
+        self.control_port = control.ControlAdapter()
         self.me = cfg.get("drafts_chat", "me")
         llm.configure(
             cfg, self.data

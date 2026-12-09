@@ -4,7 +4,8 @@ import unittest
 from unittest import mock
 
 from test_control import ME2, OTHER, ControlTest
-from tgsolver import control
+from tgsolver.modules.telegram.infrastructure import control
+from tgsolver.modules.telegram.domain import control_policy
 
 
 class LinkParseTest(unittest.TestCase):
@@ -37,10 +38,10 @@ class LinkParseTest(unittest.TestCase):
             self.assertIsNone(control.parse_message_link(text), text)
 
     def test_solve_is_a_saved_messages_command_too(self):
-        self.assertIn("solve", control.ME_COMMANDS)
-        self.assertIn("solve", control.GROUP_COMMANDS)
+        self.assertIn("solve", control_policy.ME_COMMANDS)
+        self.assertIn("solve", control_policy.GROUP_COMMANDS)
         self.assertEqual(
-            control.parse_command(".solve t.me/grp_1/5 izoh"), ("solve", "t.me/grp_1/5 izoh")
+            control_policy.parse_command(".solve t.me/grp_1/5 izoh"), ("solve", "t.me/grp_1/5 izoh")
         )
 
 

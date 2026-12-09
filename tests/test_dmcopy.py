@@ -9,8 +9,9 @@ from rawsql import raw
 
 from tests.test_dms import STUDENT, DMTest
 from tests.wiring import GROUP, HER, ME, Base, FakeTg
-from tgsolver import dmcopy
 from tgsolver.mcp_client import McpError
+from tgsolver.modules.telegram.domain import dm_copy_policy
+from tgsolver.modules.telegram.infrastructure import dmcopy
 
 
 class FailingTg(FakeTg):
@@ -226,7 +227,7 @@ class Words(unittest.TestCase):
             "kerak emas",
             "unsubscribe",
         ):
-            self.assertTrue(dmcopy.is_opt_out(text), text)
+            self.assertTrue(dm_copy_policy.is_opt_out(text), text)
 
     def test_ordinary_replies_are_not(self):
         for text in (
@@ -239,10 +240,10 @@ class Words(unittest.TestCase):
             "a" * 80 + " stop " + "b" * 20,  # long: a question, not an opt-out
             "2x+3=11 ni yechib bering",
         ):
-            self.assertFalse(dmcopy.is_opt_out(text), text)
+            self.assertFalse(dm_copy_policy.is_opt_out(text), text)
 
     def test_error_classes(self):
-        c = dmcopy.classify_error
+        c = dm_copy_policy.classify_error
         self.assertEqual(c("400 PEER_FLOOD"), "flood")
         self.assertEqual(c("FLOOD_WAIT_600"), "flood")
         self.assertEqual(c("USER_IS_BLOCKED"), "blocked")

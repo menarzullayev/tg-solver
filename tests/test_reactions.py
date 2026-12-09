@@ -4,7 +4,8 @@ import json
 import unittest
 from unittest import mock
 
-from tgsolver import reactions as rx, service
+from tgsolver import service
+from tgsolver.modules.telegram.infrastructure import reactions as rx
 from tests.test_guards import GROUP, GuardTest
 
 ALL = json.dumps({"mode": "all", "emoji": []})

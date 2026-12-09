@@ -12,69 +12,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from . import folders
-from .i18n import text
-
-GROUP_COMMANDS = {"solve", "fix", "undo", "stat", "stats"}
-ME_COMMANDS = {
-    "pause",
-    "resume",
-    "status",
-    "live",
-    "add",
-    "list",
-    "del",
-    "conf",
-    "stat",
-    "stats",
-    "help",
-    "block",
-    "unblock",
-    "send",
-    "solve",
-    "mirror",
-}
-MAX_ARG_CHARS = 500
-_COMMAND = re.compile(r"\.([a-z]+)(?:\s+(.*))?\Z", re.S | re.I)
-
-# the help text lives in locales/<lang>/control.ftl as one key per line, blocks separated by a blank line
-HELP_BLOCKS = (
-    ("help-title",),
-    ("help-saved",),
-    (
-        "help-status",
-        "help-pause",
-        "help-live",
-        "help-list",
-        "help-add",
-        "help-conf",
-        "help-stat",
-        "help-block",
-        "help-send",
-        "help-solve",
-        "help-mirror",
-    ),
-    ("help-reply",),
-    ("help-solve-reply", "help-fix", "help-undo"),
-    ("help-anywhere",),
-    ("help-stat-group",),
-)
-
-
-def help_text() -> str:
-    return "\n\n".join("\n".join(text(key) for key in block) for block in HELP_BLOCKS)
-
-
-def parse_command(text: Any) -> Any:
-    """('name', 'argument') for a known command, else None. `.Solve x` and `.solve\\nx` both count."""
-    m = _COMMAND.match((text or "").strip())
-    if not m:
-        return None
-    name = m.group(1).lower()
-    if name not in GROUP_COMMANDS | ME_COMMANDS:
-        return None
-    return name, (m.group(2) or "").strip()[:MAX_ARG_CHARS]
-
+from tgsolver.i18n import text
+from tgsolver.modules.telegram.domain.control_policy import help_text
+from tgsolver.modules.telegram.infrastructure import folders
 
 _LINK = re.compile(
     r"^(?:https?://)?(?:t\.me/)?@?([A-Za-z][A-Za-z0-9_]{2,31})[/\s]+(\d+)\S*\s*(.*)\Z", re.S | re.I
@@ -147,11 +87,6 @@ class Runtime:
         return next((c for c in self.chats if c.lower() == name), None)
 
 
-def _since(days: Any) -> Any:
-    start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
-    return start - (days - 1) * 86400
-
-
 def summary(svc: Any, days: Any = 1, chat: Any = None) -> Any:
     """Counts of what happened to requests in the last `days` days (today = 1)."""
     rows = svc.store.jobs_since(_since(days))
@@ -171,14 +106,6 @@ def summary(svc: Any, days: Any = 1, chat: Any = None) -> Any:
         out[key] += 1
     out["total"] = len(rows)
     return out, rows
-
-
-def _mode(svc: Any, chat: Any) -> Any:
-    return text("control-mode-live" if svc.rt.is_live(chat) else "control-mode-draft")
-
-
-def _when(ts: Any) -> str:
-    return datetime.fromtimestamp(ts).strftime("%d.%m %H:%M") if ts else text("control-none")
 
 
 def handle_me(svc: Any, cmd: Any, name: Any, arg: Any) -> Any:
@@ -310,3 +237,26 @@ def handle_me(svc: Any, cmd: Any, name: Any, arg: Any) -> Any:
             ]
         )
     return None
+
+
+def _mode(svc: Any, chat: Any) -> Any:
+    return text("control-mode-live" if svc.rt.is_live(chat) else "control-mode-draft")
+
+
+def _since(days: Any) -> Any:
+    start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+    return start - (days - 1) * 86400
+
+
+def _when(ts: Any) -> str:
+    return datetime.fromtimestamp(ts).strftime("%d.%m %H:%M") if ts else text("control-none")
+
+
+class ControlAdapter:
+    """The owner's control functions that touch Telegram or the state, as ControlPort: called by name."""
+
+    def handle_me(self, *args: Any, **kwargs: Any) -> Any:
+        return handle_me(*args, **kwargs)
+
+    def parse_message_link(self, *args: Any, **kwargs: Any) -> Any:
+        return parse_message_link(*args, **kwargs)
