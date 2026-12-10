@@ -60,3 +60,14 @@ def test_the_default_limit_is_what_the_line_lifts() -> None:
             i18n.text("control-status-groups", groups="x" * 6000)
     finally:
         resolver.MAX_PART_LENGTH = old
+
+
+def test_a_format_error_names_the_key_and_never_the_argument(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from fluent.runtime import resolver
+
+    monkeypatch.setattr(resolver, "MAX_PART_LENGTH", 2500)
+    with pytest.raises(ValueError, match="control-status-groups") as e:
+        i18n.text("control-status-groups", groups="secret" * 1000)
+    _expect("secret" in str(e.value), False)

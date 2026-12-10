@@ -55,6 +55,13 @@ class ReconnectTest(unittest.TestCase):
         for _ in range(3):
             self.assertEqual(c.call("ping", {}), {"ok": True})
 
+    def test_only_get_me_sets_the_time_readiness_reads(self):
+        c = self.client()
+        self.assertEqual(c.call("ping", {}), {"ok": True})
+        self.assertIsNone(c.last_ok)
+        self.assertEqual(c.call("get_me", {}), {"ok": True})
+        self.assertAlmostEqual(c.last_ok, time.time(), delta=30)
+
 
 class SessionTest(unittest.TestCase):
     """telegram-userbot-pro serves several accounts; "server#session" picks one for every call."""

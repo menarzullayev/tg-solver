@@ -161,7 +161,8 @@ select = ["E", "F", "W", "I", "N", "UP", "B", "A", "C4", "SIM", "S", "ASYNC", "R
 "tgsolver/modules/storage/infrastructure/retry.py" = ["E501"]  # shortcut: long lines; reflow when next touched
 "tgsolver/modules/storage/infrastructure/survival.py" = ["E501", "S608"]  # shortcut: long lines and a SQL string built from constants only; reflow later
 "tgsolver/modules/telegram/infrastructure/watch.py" = ["E501"]  # shortcut: long lines; reflow when next touched
-"tgsolver/modules/scheduler/infrastructure/backlog.py" = ["B023", "E501", "E731", "S608", "T201"]  # shortcut: E501 and one closure over the loop item that is returned at once (B023 false alarm); SQL built from constants; T201 is the backlog CLI output
+"tgsolver/modules/scheduler/infrastructure/backlog.py" = ["B023", "T201"]  # shortcut: one closure over the loop item that is returned at once (B023 false alarm); T201 is the backlog CLI output
+"tgsolver/backlog.py" = ["T201"]  # shortcut: the backlog CLI output
 "tgsolver/modules/telegram/infrastructure/control.py" = ["DTZ005", "DTZ006", "E501"]  # shortcut: local-time formatting of schedule times and long lines; reflow later
 "tgsolver/modules/telegram/infrastructure/dmcopy.py" = ["E501", "RUF059", "S110"]  # data: Uzbek text in patterns; shortcut: long lines, one try/except-pass and an unused unpacked name; reflow later
 "tgsolver/modules/telegram/infrastructure/mcp_client.py" = ["E501", "S603"]  # shortcut: long lines; S603 is the MCP server command from our own config (argv list, no shell)
@@ -227,21 +228,20 @@ forbidden_modules = [
     "tgsolver.modules.*.infrastructure",
     "tgsolver.modules.*.presentation",
 ]
-# tgsolver.runtime joins this list when the runtime package exists (import-linter rejects missing modules)
 
 # 0007 L3: the command code (application) depends on the Telegram port, never on the infrastructure that implements it.
 [[tool.importlinter.contracts]]
-name = "Application layers do not import infrastructure"
+name = "Application layers do not import infrastructure or presentation"
 type = "forbidden"
 source_modules = ["tgsolver.modules.*.application"]
-forbidden_modules = ["tgsolver.modules.*.infrastructure"]
+forbidden_modules = ["tgsolver.modules.*.infrastructure", "tgsolver.modules.*.presentation"]
 
 # 0007 L3 PR D: domain code uses no drawing or imaging library (matplotlib, PIL); those live in infrastructure.
 [[tool.importlinter.contracts]]
-name = "Domain code does not use drawing or imaging libraries"
+name = "Domain code does not use frameworks"
 type = "forbidden"
 source_modules = ["tgsolver.modules.*.domain"]
-forbidden_modules = ["matplotlib", "PIL"]
+forbidden_modules = ["matplotlib", "PIL", "numpy", "ezdxf", "structlog", "sentry_sdk", "anthropic"]
 
 # 0008.122: the business code (application and domain) does not talk to the database library.
 [[tool.importlinter.contracts]]
@@ -249,3 +249,68 @@ name = "Application and domain code do not use the database library"
 type = "forbidden"
 source_modules = ["tgsolver.modules.*.application", "tgsolver.modules.*.domain"]
 forbidden_modules = ["sqlalchemy"]
+
+[[tool.importlinter.contracts]]
+name = "Shared code does not import the modules"
+type = "forbidden"
+source_modules = ["tgsolver.shared"]
+forbidden_modules = ["tgsolver.modules"]
+
+# The service runs as __main__: an import of tgsolver.service from a module would load it a second time.
+[[tool.importlinter.contracts]]
+name = "Modules and shared code do not import the entry points"
+type = "forbidden"
+source_modules = ["tgsolver.modules", "tgsolver.shared"]
+forbidden_modules = ["tgsolver.service", "tgsolver.backlog", "tgsolver.product"]
+
+# Every pair of modules that depends on another one is named here; a new pair fails the check.
+[[tool.importlinter.contracts]]
+name = "Modules do not import each other, except the named pairs"
+type = "independence"
+modules = ["tgsolver.modules.*"]
+ignore_imports = [
+    # pure rules and data shapes of another module (domain code has no side effects)
+    "tgsolver.modules.commands.application.** -> tgsolver.modules.storage.domain.**",
+    "tgsolver.modules.commands.application.** -> tgsolver.modules.telegram.domain.**",
+    "tgsolver.modules.drawing.infrastructure.** -> tgsolver.modules.telegram.domain.**",
+    "tgsolver.modules.scheduler.application.** -> tgsolver.modules.solve.domain.**",
+    "tgsolver.modules.scheduler.application.** -> tgsolver.modules.storage.domain.**",
+    "tgsolver.modules.scheduler.application.** -> tgsolver.modules.telegram.domain.**",
+    "tgsolver.modules.scheduler.infrastructure.** -> tgsolver.modules.solve.domain.**",
+    "tgsolver.modules.solve.application.** -> tgsolver.modules.checks.domain.**",
+    "tgsolver.modules.solve.application.** -> tgsolver.modules.drawing.domain.**",
+    "tgsolver.modules.solve.application.** -> tgsolver.modules.storage.domain.**",
+    "tgsolver.modules.solve.application.** -> tgsolver.modules.telegram.domain.**",
+    "tgsolver.modules.solve.infrastructure.** -> tgsolver.modules.checks.domain.**",
+    "tgsolver.modules.storage.infrastructure.** -> tgsolver.modules.telegram.domain.**",
+    "tgsolver.modules.telegram.domain.** -> tgsolver.modules.drawing.domain.**",
+    "tgsolver.modules.telegram.infrastructure.** -> tgsolver.modules.checks.domain.**",
+    "tgsolver.modules.telegram.presentation.** -> tgsolver.modules.drawing.domain.**",
+    # the mixins of Service: the annotations of its shared attributes, and the Telegram port
+    "tgsolver.modules.commands.application.** -> tgsolver.modules.telegram.application.**",
+    "tgsolver.modules.scheduler.application.** -> tgsolver.modules.telegram.application.**",
+    "tgsolver.modules.solve.application.** -> tgsolver.modules.runtime.application.**",
+    "tgsolver.modules.solve.application.** -> tgsolver.modules.telegram.application.**",
+    "tgsolver.modules.telegram.application.** -> tgsolver.modules.runtime.application.**",
+    "tgsolver.modules.telegram.presentation.** -> tgsolver.modules.runtime.application.**",
+    # the schemas, prompts and time limits of the model calls have one home, solve/application
+    "tgsolver.modules.commands.application.** -> tgsolver.modules.solve.application.**",
+    "tgsolver.modules.runtime.application.** -> tgsolver.modules.solve.application.**",
+    "tgsolver.modules.telegram.presentation.** -> tgsolver.modules.solve.application.**",
+    # PreDoneError, the end of a look ahead, is defined where the look ahead is scheduled
+    "tgsolver.modules.solve.application.** -> tgsolver.modules.scheduler.application.**",
+    # adapters that use the adapter of another module: one state database, one MCP client, one
+    # renderer and one model runner per process
+    "tgsolver.modules.runtime.infrastructure.** -> tgsolver.modules.storage.infrastructure.**",
+    "tgsolver.modules.storage.infrastructure.** -> tgsolver.modules.telegram.infrastructure.**",
+    "tgsolver.modules.telegram.infrastructure.** -> tgsolver.modules.drawing.infrastructure.**",
+    "tgsolver.modules.telegram.infrastructure.** -> tgsolver.modules.solve.infrastructure.**",
+    "tgsolver.modules.telegram.infrastructure.** -> tgsolver.modules.storage.infrastructure.**",
+    "tgsolver.modules.telegram.presentation.** -> tgsolver.modules.drawing.infrastructure.**",
+]
+
+[tool.coverage.report]
+fail_under = 80  # total coverage; new lines are checked by diff-cover-min in CI
+
+[tool.tg-standard]
+logging = "tgsolver.modules.runtime.infrastructure.logging_setup:configure_logging"

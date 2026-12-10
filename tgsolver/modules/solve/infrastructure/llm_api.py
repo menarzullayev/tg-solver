@@ -31,7 +31,6 @@ from tgsolver.modules.solve.domain.llm_api_rules import (
     max_tokens_for,
     pack_schema,
     strict_schema,
-    translate,
     unpack,
 )
 from tgsolver.modules.solve.domain.llm_errors import LLMError
@@ -235,3 +234,29 @@ def run(
     if not isinstance(out, dict):
         raise LLMError(f"{model}: structured_output is not an object: {body[:160]!r}")
     return unpack(out, paths, model)
+
+
+# ---------- errors ----------
+def translate(model: Any, exc: Any, timeout: Any) -> Any:
+    """LLMError worded for retry.classify_error: infra (retry), timeout, budget/permanent (never),
+    content."""
+    import anthropic
+
+    if isinstance(exc, anthropic.APITimeoutError):
+        return LLMError(f"{model}: timeout after {timeout}s")
+    if isinstance(exc, anthropic.APIConnectionError):
+        return LLMError(f"{model}: connection error ({type(exc).__name__}): {str(exc)[:160]}")
+    if isinstance(exc, anthropic.RateLimitError):
+        return LLMError(f"{model}: rate limit (429): {str(exc)[:160]}")
+    if isinstance(exc, (anthropic.AuthenticationError, anthropic.PermissionDeniedError)):
+        return LLMError(f"{model}: api key rejected ({exc.status_code}): {str(exc)[:160]}")
+    if isinstance(exc, anthropic.APIStatusError):
+        text = str(exc)[:240]
+        if exc.status_code == 529 or exc.status_code >= 500:
+            return LLMError(
+                f"{model}: service unavailable / overloaded ({exc.status_code}): {text}"
+            )
+        if "credit balance" in text.lower():
+            return LLMError(f"{model}: credit balance is too low: {text}")
+        return LLMError(f"{model}: api error {exc.status_code}: {text}")
+    return LLMError(f"{model}: {type(exc).__name__}: {str(exc)[:200]}")

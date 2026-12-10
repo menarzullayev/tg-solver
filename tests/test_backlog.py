@@ -2,9 +2,11 @@
 
 import contextlib
 import io
+import sys
 import time
 from unittest import mock
 
+from tgsolver import backlog as entry
 from tgsolver.modules.scheduler.infrastructure import backlog
 from wiring import GROUP, HER, Base
 from tgsolver.modules.solve.domain import llm_errors
@@ -46,6 +48,32 @@ class CandidatesTest(BacklogBase):
         self.add(12, sender=OTHER, text="❓", reply_to=11)
         self.add(13, text="yordam bering", reply_to=11)
         self.assertEqual(self.found(), [(GROUP, [11])])
+
+
+class EntryPointTest(BacklogBase):
+    """python -m tgsolver.backlog, with the service of the test instead of the configured one."""
+
+    def run_main(self, *argv):
+        out = io.StringIO()
+        with (
+            mock.patch.object(entry, "Service", return_value=self.svc),
+            mock.patch.object(sys, "argv", ["backlog", *argv]),
+            contextlib.redirect_stdout(out),
+        ):
+            entry.main()
+        return out.getvalue()
+
+    def test_it_queues_the_tasks_once_and_skips_small_talk(self):
+        self.stale(11)
+        self.stale(12, age=20000, text="rahmat")
+        self.assertIn("1 unanswered stale requests, queue now 1", self.run_main())
+        self.assertIn("queue now 1", self.run_main("--days", "7"))
+        self.assertEqual(self.svc.backlog.load()["items"], [{"chat": GROUP, "ids": [11]}])
+
+    def test_the_report_changes_nothing(self):
+        self.queue(11)
+        self.assertIn("left 1, done 0", self.run_main("--report"))
+        self.assertEqual(self.svc.backlog.load()["items"], [{"chat": GROUP, "ids": [11]}])
 
 
 class RunTest(BacklogBase):

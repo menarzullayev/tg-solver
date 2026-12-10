@@ -46,8 +46,8 @@ Every variable is optional; unset means the old behaviour.
 | Variable | Meaning |
 |---|---|
 | `DATABASE_URL` | State database as a URL (`postgresql+asyncpg://…`, `mysql+asyncmy://…`, `sqlite:///path`). Unset: `state.db` in the data folder. Database tests run only when it names PostgreSQL or MySQL. |
-| `TGS_PROBE_PORT` | Loopback probes on 127.0.0.1: `/health` (process up), `/ready` (checked once a minute: the state database answers within 2 s and a Telegram call succeeded in the last 5 minutes), `/metrics` |
-| `HEALTHCHECKS_PING_URL` | Healthchecks.io ping after each healthy poll cycle while the `/ready` check passes |
+| `TGS_PROBE_PORT` | Loopback probes on 127.0.0.1: `/health` (process up), `/ready` (the state database answers within 2 s and `get_me` returned the account in the last 5 minutes), `/metrics`. A busy port is logged and the service runs without probes |
+| `HC_PING_KEY` | Healthchecks.io project ping key. The check `tg-solver-service` gets `/start` at startup, then every minute a ping while ready or `/fail` when not |
 | `SENTRY_DSN` | Sentry error reporting |
 | `TGS_SECRETS_FILE` | sops-encrypted JSON file (see `.sops.yaml`); its keys fill variables that are not already set |
 

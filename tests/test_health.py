@@ -3,7 +3,9 @@
 import collections
 import datetime as dt
 import json
+import logging
 import sqlite3
+import time
 
 import pytest
 from rawsql import raw
@@ -11,6 +13,7 @@ from rawsql import raw
 from tgsolver.modules.runtime.domain import health_rules
 from tgsolver.modules.runtime.domain.health_rules import TASHKENT, Thresholds
 from tgsolver.modules.runtime.infrastructure import health
+from tgsolver.modules.runtime.infrastructure.logging_setup import configure_logging
 from tgsolver.modules.storage.infrastructure.store import Store
 
 NOW = dt.datetime(2026, 11, 17, 12, 0, tzinfo=TASHKENT).timestamp()
@@ -121,6 +124,29 @@ def test_parse_log_line_good_and_malformed():
         "2026-13-45 99:99:99,1 INFO x",
         "\x00\x01",
     ]:
+        assert health_rules.parse_log_line(bad) is None
+
+
+def test_the_lines_the_service_writes_are_counted(env):
+    # service.log is written by configure_logging (JSON lines); the burst alert reads it
+    data, _ = env
+    root = logging.getLogger()
+    before = list(root.handlers), root.level
+    handler = logging.FileHandler(data / "service.log", encoding="utf-8")
+    try:
+        configure_logging("INFO", handlers=[handler])
+        for _ in range(3):
+            logging.getLogger("tgsolver").warning("batch failed: server closed the connection")
+        logging.getLogger("tgsolver").info("an info line may mention a rate limit")
+    finally:
+        handler.close()
+        root.handlers[:], root.level = before
+    sig = sig_for(env, now=time.time())
+    assert sig.infra == {"connection_closed": 3}
+
+
+def test_a_damaged_json_line_is_skipped():
+    for bad in ["{", "{}", '{"timestamp": 5, "level": "info", "event": "x"}', "[1]"]:
         assert health_rules.parse_log_line(bad) is None
 
 

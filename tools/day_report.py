@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from tgsolver.modules.runtime.domain.health_rules import parse_log_line  # noqa: E402
 from tgsolver.modules.storage.infrastructure.store import Store  # noqa: E402
 
 SINCE = "2026-11-20 03:22"
@@ -83,9 +84,14 @@ def main():
     log = (HOME / "service.log").read_text(encoding="utf-8", errors="replace").splitlines()
     mine = []
     for ln in log:
-        m = re.match(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)", ln)
-        if m and a <= datetime.datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S").timestamp() <= b:
-            mine.append(ln)
+        rec = parse_log_line(ln)
+        if rec and a <= rec[0] <= b:
+            when = (
+                datetime.datetime.fromtimestamp(rec[0], datetime.UTC)
+                .astimezone()
+                .strftime("%Y-%m-%d %H:%M:%S")
+            )
+            mine.append(f"{when},000 {rec[1]} {rec[2]}")
     views = collections.Counter(
         re.search(r"drawn \((\w+) view\)", ln).group(1) for ln in mine if "drawn (" in ln
     )

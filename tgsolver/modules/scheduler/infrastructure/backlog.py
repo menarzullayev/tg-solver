@@ -7,7 +7,6 @@ solution, posted as a reply to the original message, one at a time and behind th
     python -m tgsolver.backlog --report       what became of each item
 """
 
-import argparse
 import json
 import logging
 import time
@@ -155,30 +154,3 @@ def report(svc: Any) -> Any:
             ",".join(map(str, posted)) or "-",
             sep=" | ",
         )
-
-
-def main() -> Any:
-    from tgsolver.modules.solve.domain.smalltalk import is_small_talk
-    from tgsolver.modules.telegram.domain.messages import BOT_SENDER
-    from tgsolver.service import ROOT, Service
-
-    ap = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
-    )
-    ap.add_argument("--days", type=float, default=7)
-    ap.add_argument("--report", action="store_true")
-    args = ap.parse_args()
-    svc = Service(json.loads((ROOT / "config.json").read_text(encoding="utf-8")))
-    if args.report:
-        return report(svc)
-    skip = lambda r: (
-        bool(BOT_SENDER.search(r["sender"] or ""))
-        or (r["sender_id"] or 0) < 0
-        or is_small_talk(r["text"], r["media"])
-    )
-    found = candidates(svc.store, list(svc.rt.chats), time.time() - args.days * 86400, skip)
-    state = svc.backlog.load()
-    known = {(i["chat"], tuple(i["ids"])) for i in state["items"] + state["done"]}
-    state["items"] += [{"chat": c, "ids": ids} for c, ids in found if (c, tuple(ids)) not in known]
-    svc.backlog.save(state)
-    print(f"{len(found)} unanswered stale requests, queue now {len(state['items'])}")

@@ -13,7 +13,7 @@ from tgsolver.modules.checks.domain.lint import (
     place_figures,
 )
 from tgsolver.modules.drawing.infrastructure import figure, graph
-from tgsolver.modules.telegram.presentation.figures import figures_of, figures_text
+from tgsolver.modules.telegram.domain.figures import figures_of, figures_text
 from tgsolver.service import Service
 
 MSG = "# 1-misol\n\n**Shart.** $x^2=4$ tenglamani yeching.\n\n## Yechim\n\n$$x=\\pm2$$"

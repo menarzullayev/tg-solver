@@ -10,6 +10,7 @@ import argparse
 import collections
 import json
 import logging
+import os
 import sys
 import threading
 import time
@@ -22,7 +23,13 @@ from tgsolver.modules.commands.application.owner import command_note as command_
 from tgsolver.modules.drawing.domain.plaintext import plain as plain
 from tgsolver.modules.drawing.infrastructure import handwrite
 from tgsolver.modules.runtime.application.runtime_ops import RuntimeMixin
-from tgsolver.modules.runtime.infrastructure import health, housekeeping, lifecycle, ops
+from tgsolver.modules.runtime.infrastructure import (
+    health,
+    heartbeat,
+    housekeeping,
+    lifecycle,
+    ops,
+)
 from tgsolver.modules.runtime.infrastructure.logging_setup import configure_logging
 from tgsolver.modules.scheduler.application.jobs import PreDoneError as PreDoneError
 from tgsolver.modules.scheduler.application.jobs import SchedulerMixin
@@ -269,6 +276,11 @@ def main() -> Any:
     )  # runtime list, not config's seed
     if not args.once:
         mirror.start(cfg, svc.data, svc.data / "state.db")  # its own thread and connections
+        heartbeat.start(
+            os.environ.get("HC_PING_KEY", "").strip(),
+            lambda: svc.tg.call("get_me", {}, timeout=10),
+            svc.monitor.ready,
+        )
     pruner = housekeeping.Pruner(svc.data, cfg)
     while True:
         failed = False
@@ -287,9 +299,6 @@ def main() -> Any:
             log.exception("housekeeping failed")
         life.heartbeat()
         svc.health_tick()
-        if not failed:
-            # no-op unless HEALTHCHECKS_PING_URL is set
-            ops.ping_healthchecks(ready=svc.monitor.ready)
         if args.once:
             life.end("--once done")
             break
