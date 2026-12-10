@@ -11,6 +11,7 @@ from typing import Any
 
 from tgsolver.modules.telegram.domain.mcp_protocol import (
     McpError,
+    account_answered,
     legacy_senders,
 )
 
@@ -41,7 +42,7 @@ class McpClient:
         self.command = command or [sys.executable, str(SHIM), name]
         self.proc: Any = None
         self._conn: Any = None
-        self.last_ok: float | None = None  # when a tool call last succeeded (readiness)
+        self.last_ok: float | None = None  # when get_me last returned the account (readiness)
         self._id = 0
         self._id_lock = threading.Lock()
         self._conn_lock = threading.RLock()
@@ -152,6 +153,7 @@ class McpClient:
             out = legacy_senders(json.loads(text))
         except json.JSONDecodeError:
             out = text
-        if not (isinstance(out, str) and "error" in out.lower()):  # some failures come as text
+        # only get_me proves the connection: wait_for_events answers from the server's own log
+        if tool == "get_me" and account_answered(out):
             self.last_ok = time.time()
         return out

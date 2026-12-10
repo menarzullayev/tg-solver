@@ -16,7 +16,7 @@ Conventions for people and agents changing this repository. The runtime behaviou
   user-facing texts and do not go into Fluent.
 - `tgsolver/modules/runtime/infrastructure/`: `ops.py` (probes, Sentry, sops secrets) and `heartbeat.py`
   (Healthchecks.io). Each is off unless its environment variable is set; keep that default. Only the
-  minute's `get_me` call always runs, because `/ready` needs the time of the last good Telegram call.
+  minute's `get_me` call always runs: its answer is the only proof `/ready` takes that Telegram is connected.
 - Layers: `modules/<feature>/{domain,application,infrastructure,presentation}`. The import rules are the
   `[tool.importlinter]` contracts in `pyproject.toml`; a new dependency between two modules needs a line
   with its reason there. Check with `uv run --with import-linter==2.17 lint-imports --no-cache`.

@@ -17,7 +17,7 @@ from wiring import make_config
 from tgsolver import service
 from tgsolver.modules.runtime.domain.health_rules import Thresholds
 from tgsolver.modules.runtime.infrastructure import health, heartbeat, ops
-from tgsolver.modules.telegram.domain.mcp_protocol import McpError
+from tgsolver.modules.telegram.domain.mcp_protocol import McpError, account_answered
 from tgsolver.modules.telegram.infrastructure.mcp_client import McpClient
 
 BASE = "https://hc-ping.com/KEY/tg-solver-service"
@@ -30,6 +30,18 @@ def _expect(actual: object, expected: object) -> None:
 
 def _broken(*args: object, **kwargs: object) -> Any:
     raise McpError("server closed the connection")
+
+
+def _server(get_me: object) -> Callable[..., Any]:
+    """An MCP server whose Telegram side gives `get_me`; its own event log always answers."""
+
+    def request(self: McpClient, conn: Any, method: str, params: Any, timeout: float) -> Any:
+        out = get_me if params["name"] == "get_me" else {"events": [], "last_seq": 5, "boot": "b"}
+        return {
+            "content": [{"type": "text", "text": out if isinstance(out, str) else json.dumps(out)}]
+        }
+
+    return request
 
 
 class _Closed:
@@ -66,8 +78,7 @@ def run_main(
     monkeypatch.setattr(service.lifecycle.Lifecycle, "install", lambda self: None)
     monkeypatch.setattr(service.mirror, "start", lambda *a: None)
     monkeypatch.setattr(McpClient, "start", lambda self: None)
-    answer = {"content": [{"type": "text", "text": '{"id": 1}'}]}
-    monkeypatch.setattr(McpClient, "_request", lambda *a: answer)
+    monkeypatch.setattr(McpClient, "_request", _server({"ok": True, "data": {"id": 1}}))
     servers: list[Any] = []
     beats: list[Any] = []
     start_probes = ops.start_probes
@@ -88,13 +99,20 @@ def run_main(
     def run(key: str, step: Step) -> None:
         monkeypatch.setenv("HC_PING_KEY", key)
 
+        failed: list[Exception] = []
+
         def cycle(svc: service.Service, wait: bool) -> None:
-            step(svc, lambda: heartbeat.tick(*beats[0]), ready)
+            try:
+                step(svc, lambda: heartbeat.tick(*beats[0]), ready)
+            except Exception as e:  # main() logs the error of a cycle and goes on: keep it
+                failed.append(e)
             raise SystemExit
 
         monkeypatch.setattr(service.Service, "cycle", cycle)
         with pytest.raises(SystemExit):
             service.main()
+        if failed:
+            raise failed[0]
 
     yield run
     for server in servers:
@@ -169,6 +187,59 @@ def test_telegram_silent_for_five_minutes_is_a_fail(
 
         run_main("KEY", step)
     _expect(sent, [f"{BASE}?create=1"] * 5 + [f"{BASE}/fail?create=1"])
+
+
+# how the server reports a failure: as a normal result, never with isError
+FAILURES = [
+    {
+        "ok": False,
+        "error": {
+            "code": "CONNECTIONERROR",
+            "type": "ConnectionError",
+            "message": "Connection lost",
+            "operation": "get_me",
+        },
+    },
+    "Error: unknown session",
+    "An error occurred (code: GEN-ERR-001).",
+    "Rate limit exceeded (FloodWait): Telegram requires waiting 30 seconds before repeating this "
+    "operation. Do NOT retry immediately (code: GEN-ERR-001).",
+    "Rate limit exceeded (local FloodGate): the bucket is full; retry in 40 s. Nothing was sent.",
+]
+
+
+@pytest.mark.parametrize("events", [False, True], ids=["quiet", "events"])
+@pytest.mark.parametrize("failure", FAILURES, ids=["structured", "session", "rpc", "flood", "gate"])
+def test_a_failure_the_server_returns_as_a_result_is_a_fail_after_five_minutes(
+    failure: object,
+    events: bool,
+    sent: list[str],
+    run_main: Callable[[str, Step], None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with time_machine.travel("2026-12-10 01:00:00+00:00", tick=True) as clock:
+
+        def step(
+            svc: service.Service, minute: Callable[[], None], ready: Callable[[], int]
+        ) -> None:
+            minute()
+            monkeypatch.setattr(McpClient, "_request", _server(failure))
+            _expect(svc.tg.call("get_me", {}), failure)  # callers still get the result as it is
+            for _ in range(5):
+                clock.shift(60)
+                if events:  # the service loop goes on asking for events
+                    svc.tg.call("wait_for_events", {"after_seq": 5})
+                minute()
+            _expect(ready(), 503)
+
+        run_main("KEY", step)
+    _expect(sent, [f"{BASE}?create=1"] * 5 + [f"{BASE}/fail?create=1"])
+
+
+def test_the_older_server_s_account_counts_too() -> None:
+    _expect(account_answered({"id": 1, "name": "A"}), True)
+    _expect(account_answered({"ok": True, "data": {"id": 1}}), True)
+    _expect(account_answered({"error": "x"}), False)
 
 
 def test_the_thread_sends_start_and_the_first_ping_at_once(sent: list[str]) -> None:

@@ -31,5 +31,13 @@ def legacy_senders(payload: Any) -> Any:
     return payload
 
 
+def account_answered(payload: Any) -> bool:
+    """A get_me result that holds the account: {"ok": true, "data": ...}, or the older server's
+    plain {"id": ...}. The servers report a failure as a normal result too, {"ok": false, "error":
+    ...} or a text in many wordings ("Rate limit exceeded ..."), so only the good shapes are
+    named."""
+    return isinstance(payload, dict) and (payload.get("ok") is True or "id" in payload)
+
+
 class McpError(RuntimeError):
     pass

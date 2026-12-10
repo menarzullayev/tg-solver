@@ -20,8 +20,6 @@ FAKE = textwrap.dedent("""
             time.sleep(30); continue
         elif msg["params"]["name"] == "die":
             sys.exit(0)
-        elif msg["params"]["name"] == "text_error":
-            out = {"content": [{"type": "text", "text": "Error: not connected"}]}
         elif msg["params"]["name"] == "echo":
             out = {"content": [{"type": "text", "text": json.dumps(msg["params"]["arguments"])}]}
         else:
@@ -57,12 +55,11 @@ class ReconnectTest(unittest.TestCase):
         for _ in range(3):
             self.assertEqual(c.call("ping", {}), {"ok": True})
 
-    def test_only_a_call_that_worked_sets_the_time_readiness_reads(self):
+    def test_only_get_me_sets_the_time_readiness_reads(self):
         c = self.client()
+        self.assertEqual(c.call("ping", {}), {"ok": True})
         self.assertIsNone(c.last_ok)
-        self.assertEqual(c.call("text_error", {}), "Error: not connected")
-        self.assertIsNone(c.last_ok)
-        c.call("ping", {})
+        self.assertEqual(c.call("get_me", {}), {"ok": True})
         self.assertAlmostEqual(c.last_ok, time.time(), delta=30)
 
 
