@@ -4,41 +4,28 @@ import json
 import logging
 import re
 import time
-from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
-from tgsolver.modules.checks.domain import arith, autofix, bio, chem
-from tgsolver.modules.checks.domain.lint import lint_reply, place_figure, place_figures
 from tgsolver.modules.runtime.application.state import ServiceState
-from tgsolver.modules.solve.application import intake
+from tgsolver.modules.solve.application import delivery, intake, solving
 from tgsolver.modules.solve.application.answers import (
     chain_only,
-    clean_question,
-    cosmetic_difference,
-    unwrap_json_message,
     with_situation,
 )
 from tgsolver.modules.solve.application.contracts import (
     ASSUME_DIRECTIVE,
-    ASSUMED_NOTE,
-    CHECK_IN,
     DEFAULT_BUDGET,
     DEFAULT_EFFORT,
     MAX_FIGURES,
-    REPAIR_SCHEMA,
     SITUATION_SCHEMA,
     SITUATION_SYSTEM,
     SOLVE_SCHEMA,
-    VERIFY_SCHEMA,
 )
 from tgsolver.modules.solve.application.job import Job
 from tgsolver.modules.solve.application.prompts import prompt
-from tgsolver.modules.solve.domain import langcheck_rules, llm_errors
-from tgsolver.modules.telegram.application.ports import UnrenderedPagesError
-from tgsolver.modules.telegram.domain.disclosure import with_note, with_warnings
+from tgsolver.modules.solve.domain import llm_errors
 from tgsolver.modules.telegram.domain.mcp_protocol import McpError
-from tgsolver.modules.telegram.presentation.figures import figures_text
 from tgsolver.shared import i18n
 
 log = logging.getLogger("tgsolver")
@@ -48,7 +35,8 @@ class ProcessMixin(ServiceState):
     """Answering one batch: the pipeline from context to reply, draft or question."""
 
     def guards(self, stage: Any) -> Any:
-        """{'effort':..., 'max_budget_usd':...} for self.llm.run, by stage; {} when config "llm_guards" is false."""
+        """{'effort':..., 'max_budget_usd':...} for self.llm.run, by stage; {} when config
+        "llm_guards" is false."""
         if not self.cfg.get("llm_guards", True):
             return {}
         out = {}
@@ -63,9 +51,10 @@ class ProcessMixin(ServiceState):
     def add_situation(
         self, chat: Any, target: Any, ask: Any, model: Any, solved: Any, message: Any, paths: Any
     ) -> Any:
-        """DECISION-025 (owner, 2026-12-08): when every drawing is a chain of computing steps, one call asks for the
-        drawing of each problem's situation, put before its chains. Returns (figure specs, message), unchanged when the
-        drawings already show the situation, there is no room, or the call fails (the chains still go out)."""
+        """DECISION-025 (owner, 2026-12-08): when every drawing is a chain of computing steps, one
+        call asks for the drawing of each problem's situation, put before its chains. Returns
+        (figure specs, message), unchanged when the drawings already show the situation, there
+        is no room, or the call fails (the chains still go out)."""
         specs = [f for f in solved.get("figures") or [] if f.get("needed")][:MAX_FIGURES]
         if not specs or not all(chain_only(s) for s in specs):
             return specs, message
@@ -78,7 +67,8 @@ class ProcessMixin(ServiceState):
                 "situation",
                 model,
                 SITUATION_SYSTEM + "\n\n" + prompt("figure"),
-                f"<task>\n{solved['problem_statement']}\n</task>\n\n<solution>\n{message}\n</solution>\n\n"
+                f"<task>\n{solved['problem_statement']}\n</task>\n\n"
+                f"<solution>\n{message}\n</solution>\n\n"
                 f"<figures>\n{json.dumps(specs, ensure_ascii=False)}\n</figures>",
                 SITUATION_SCHEMA,
                 paths,
@@ -112,10 +102,11 @@ class ProcessMixin(ServiceState):
         return with_situation(specs, new, message)
 
     def unsolved_note(self, chat: Any, msg_id: Any, status: Any, text: Any) -> Any:
-        """Owner decision of 2026-11-17: "cannot solve" and "needs clarification" are not answers. They used to be
-        posted as drafts, so 8 of the 12 drafts in the owner's drafts group were "there is no task here" (one of
-        them empty) and `.send` would have posted such an explanation in a group. The owner gets one short notice
-        instead; nothing is stored as a draft, so there is nothing for `.send` to post."""
+        """Owner decision of 2026-11-17: "cannot solve" and "needs clarification" are not answers.
+        They used to be posted as drafts, so 8 of the 12 drafts in the owner's drafts group were
+        "there is no task here" (one of them empty) and `.send` would have posted such an
+        explanation in a group. The owner gets one short notice instead; nothing is stored as a
+        draft, so there is nothing for `.send` to post."""
         dm = str(chat).lstrip("-").isdigit()
         link = (
             f"tg://openmessage?user_id={chat}&message_id={msg_id}"
@@ -124,7 +115,8 @@ class ProcessMixin(ServiceState):
         )
         excerpt = " ".join((text or "").split())
         excerpt = excerpt[:300] + ("…" if len(excerpt) > 300 else "")
-        note = f"ℹ️ **{'lichka' if dm else chat}** · {self.UNSOLVED.get(status, status)}"
+        # U+2139: the information sign
+        note = f"\u2139️ **{'lichka' if dm else chat}** · {self.UNSOLVED.get(status, status)}"
         if excerpt:
             note += f"\n\n> {excerpt}"
         self.send(self.me, f"{note}\n\n[Asl xabar]({link}) · qayta yechish: `.solve izoh`")
@@ -146,9 +138,10 @@ class ProcessMixin(ServiceState):
 
     # ---------- one request ----------
     def group_task_context(self, chat: Any, sender_id: Any, paths: Any, trace: Any) -> Any:
-        """For a private chat: the person's task answered in a group in the last `dm_group_context_hours`
-        (24), as text for the prompts, its photo appended to `paths` when there is room, and the answer
-        texts for the contradiction check. ("", []) for a group or when there is none."""
+        """For a private chat: the person's task answered in a group in the last
+        `dm_group_context_hours` (24), as text for the prompts, its photo appended to `paths`
+        when there is room, and the answer texts for the contradiction check. ("", []) for a
+        group or when there is none."""
         if not str(chat).isdigit() or chat in self.rt.chats:
             return "", []
         hours = self.cfg.get("dm_group_context_hours", 24)
@@ -170,21 +163,25 @@ class ProcessMixin(ServiceState):
                 f"<group_answer>\n{text[:6000]}\n</group_answer>\n</group_task>"
             )
         trace["group_tasks"] = [[g, t] for g, t, _, _ in found]
-        # first wording (2026-11-11 replay of 8860264905/1789022): "a question that brings no task of its own"
-        # made triage call her question chatter and ignore it, so it now says plainly that it is a task
+        # first wording (2026-11-11 replay of 8860264905/1789022): "a question that brings no task
+        # of its own" made triage call her question chatter and ignore it, so it now says plainly
+        # that it is a task
         block = (
-            "\n\nThis person also posted a task in a group, and the group owner's account answered it there. "
-            'A question in this private chat about that task (a step, a number, "is it X?") IS a task to '
-            "answer, not chatter: solve it with the group task and its answer below as the material, and do "
-            "not ask the person to send the task again.\n" + "\n".join(parts)
+            "\n\nThis person also posted a task in a group, and the group owner's account "
+            "answered it there. "
+            'A question in this private chat about that task (a step, a number, "is it X?") IS a '
+            "task to answer, not chatter: solve it with the group task and its answer below as the "
+            "material, and do not ask the person to send the task again.\n" + "\n".join(parts)
         )
         return block, [text for _, _, text, _ in found]
 
     def ask_person(self, chat: Any, target: Any, ids: Any, question: Any) -> Any:
-        """Post the question as a plain reply; the tool returns no id, so ours is read back from the chat."""
-        listed: Callable[[], Any] = lambda: self.tg.call(
-            "list_messages", {"chat_id": chat, "limit": 20}
-        ).get("results", [])
+        """Post the question as a plain reply; the tool returns no id, so ours is read back from
+        the chat."""
+
+        def listed() -> Any:
+            return self.tg.call("list_messages", {"chat_id": chat, "limit": 20}).get("results", [])
+
         known = {m["id"] for m in listed()}
         res = str(
             self.post(
@@ -206,8 +203,9 @@ class ProcessMixin(ServiceState):
         return self.cfg.get("languages", {}).get(str(chat), "uz")
 
     def ask(self, chat: Any, msg_id: Any, stage: Any, model: Any, *args: Any) -> Any:
-        """self.llm.run, with what the call spent written down even when it fails. Run-away guards (effort, budget)
-        come from the stage (T1); the usage read is per thread, so parallel jobs never book each other's cost."""
+        """self.llm.run, with what the call spent written down even when it fails. Run-away guards
+        (effort, budget) come from the stage (T1); the usage read is per thread, so parallel
+        jobs never book each other's cost."""
         self.llm.record_usage(None)
         try:
             return self.llm.run(model, *args, **self.guards(stage))
@@ -252,420 +250,16 @@ class ProcessMixin(ServiceState):
         triaged = intake.sort_out(job, material, setup)
         if triaged is None:
             return None
-
-        # the later stages are still uncut and read these names
-        cfg = self.cfg
-        chat, sender_id, ids, trace = job.chat, job.sender_id, job.ids, job.trace
-        done, ask, escalate = job.done, job.ask, job.escalate
-        paths, chat_text, gone = material.paths, material.chat_text, material.gone
-        earlier, earlier_text = material.earlier, material.earlier_text
-        thread_answers = material.thread_answers
-        models, first_pass, language = setup.models, setup.first_pass, setup.language
-        lint_lang, expected = setup.lint_lang, setup.expected
-        user_lang, fmt = setup.user_lang, setup.fmt
-        triage, target, note = triaged.triage, triaged.target, triaged.note
-
-        solve_system = prompt("solve").replace("{format}", fmt)
-        solve_user = (
-            f"{chat_text}\n\nMode: {triage['kind']} (applies to the NEW messages). "
-            f"Rough hint from triage, possibly wrong: {triage['summary']}{note}{earlier_text}{user_lang}"
-        )
-        solved = ask(
-            "solve",
-            models["solve"],
-            solve_system,
-            solve_user,
-            SOLVE_SCHEMA,
-            paths,
-            self.timeout("solve"),
-        )
-        assumed = False
-        if solved["status"] == "need_clarification" and not gone:
-            alt = self.assume_and_state(
-                chat,
-                ask,
-                models["solve"],
-                solve_system,
-                solve_user,
-                paths,
-                triage,
-                to_saved=to_saved,
-                earlier=earlier,
-            )
-            if alt is not None:
-                solved, assumed = alt, True
-                trace["assumed"] = True
-        solved, unwrapped = unwrap_json_message(solved)
-        if unwrapped:
-            self.count("unwrapped_json")
-            log.info(
-                "%s/%s: the model wrapped its answer in JSON inside `message`; opened", chat, ids
-            )
-        if first_pass and solved["status"] == "cannot_solve":
-            return escalate("cannot_solve")
-        message = solved["message"]
-        trace["solved"] = {k: v for k, v in solved.items() if k != "message"}
-        if solved["status"] == "solved":
-            solved["figures"], message = self.add_situation(
-                chat, target, ask, models["solve"], solved, message, paths
-            )
-        figs = (
-            self.draw(solved["figures"], chat, target, paths)
-            if solved["status"] == "solved"
-            else {}
-        )
-        if solved["status"] == "solution_is_correct":
-            confirm = (message or "").strip()
-            if not confirm or triage["kind"] != "check":
-                return done("checked_ok", solved["final_answer"])
-            return self.confirm(
-                chat,
-                target,
-                ids,
-                confirm,
-                solved,
-                done,
-                ask,
-                f"{chat_text}{note}{earlier_text}",
-                paths,
-                language,
-                to_saved,
-            )
-        if solved["status"] != "solved":
-            if gone and not forced and solved["status"] in ("need_clarification", "cannot_solve"):
-                # owner decision of 2026-11-09: a photo a guard bot removed is let go; "rasm ochilmadi,
-                # qayta yuboring" (5 of 11 questions) asked the person to repost what the group deletes
-                return done(
-                    "deleted",
-                    f"photos removed from the group, task not readable without them: {gone}",
-                )
-            question = clean_question(solved.get("question"))
-            # DECISION-012 (owner, 2026-11-23): no clarifying questions in the group. 43 of 49 asked for an image that
-            # only 37 % of the members ever re-sent; the case stays in the owner's drafts (config "ask_questions")
-            if (
-                cfg.get("ask_questions", False)
-                and triage["kind"] == "task"
-                and solved["status"] == "need_clarification"
-                and question
-                and not to_saved
-                and not forced
-                and not earlier
-                and self.rt.is_live(chat)
-                and self.store.questions_since(chat, time.time() - 3600)
-                < cfg.get("max_questions_per_hour", 3)
-            ):
-                try:
-                    self.ask_person(chat, target, ids, question)
-                    return done("asked", question, message)
-                except McpError as e:
-                    log.warning("%s/%s: %s", chat, target, e)
-            if solved["status"] in self.UNSOLVED:
-                self.unsolved_note(chat, target, solved["status"], message)
-            else:
-                self.draft(
-                    chat,
-                    target,
-                    f"model holati: {solved['status']}",
-                    place_figure(message, False),
-                    batch_ids=ids,
-                )
-            return done("draft_" + solved["status"], answer=message)
-
-        # T7: the reply must be in the language and script the person (or the group's config) asked for
-        lang_reason = ""
-        if expected:
-            lp = langcheck_rules.lint_language(message, expected)
-            self.lang.note_lint(lp)
-            if lp:
-                self.lang.bump("fix_called")
-                try:
-                    candidate = ask(
-                        "lang_fix",
-                        models.get("lang_fix", "sonnet"),
-                        langcheck_rules.lang_fix_system(expected),
-                        langcheck_rules.lang_fix_user(lp, message),
-                        langcheck_rules.LANG_FIX_SCHEMA,
-                        (),
-                        self.timeout("lang_fix"),
-                    )["message"]
-                except llm_errors.LLMError as e:
-                    log.warning("%s/%s: lang_fix failed: %s", chat, ids, e)
-                    candidate = None
-                lp = langcheck_rules.lint_language(candidate, expected) if candidate else lp
-                if candidate and not lp:
-                    message = candidate
-                    self.lang.bump("fix_ok")
-                else:
-                    self.lang.bump("fix_failed")
-                    self.lang.bump("unverified")
-                    lang_reason = "javob tili/yozuvi mos emas: " + "; ".join(lp[:2])
-            trace["language"]["problems"] = lp
-            log.info("%s/%s: %s", chat, ids, self.lang.line())
-
-        problems = lint_reply(message, lint_lang)
-        self.count("replies_linted")
-        if problems and cfg.get("autofix", True):
-            # T4: deterministic layout fix first (no model, cannot change a value); the model only sees what is left
-            before = problems
-            fixed_text, changes = autofix.autofix(message)
-            after = lint_reply(fixed_text, lint_lang) if changes else before
-            if changes and len(after) <= len(before):
-                message, problems = fixed_text, after
-            else:
-                changes = []
-            st = autofix.autofix_stats(before, problems, changes)
-            for k in ("lint_failed_before", "fixed_by_autofix", "still_failing"):
-                self.count(k, st[k])
-            trace["autofix"] = st
-            log.info("%s/%s: autofix_stats %s", chat, ids, st)
-        elif problems:
-            self.count("lint_failed_before")
-            self.count("still_failing")
-        if problems:
-            self.count("repair_called")
-            fixed = ask(
-                "repair",
-                models.get("repair", "sonnet"),
-                "Reformat a Telegram message so it fits a phone screen. Change layout only; "
-                "never change any number, sign, wording of the result, or the maths. If the "
-                "statement is missing or incomplete, write the **Shart.** section from the task "
-                "given below.\n\n" + fmt,
-                "Problems found:\n- "
-                + "\n- ".join(problems)
-                + f"\n\n<task>\n{solved['problem_statement']}"
-                f"\n</task>\n\n<message>\n{message}\n</message>{user_lang}",
-                REPAIR_SCHEMA,
-                (),
-                self.timeout("repair"),
-            )
-            message = fixed["message"]
-            problems = lint_reply(message, lint_lang)
-            if not problems:
-                self.count("repair_fixed")
-        log.info("%s/%s: %s", chat, ids, self.counters_line())
-
-        def check(text: Any) -> Any:
-            """The independent verification of `text` (run again after a step repair, DECISION-011)."""
-            return ask(
-                "verify",
-                models["verify"],
-                prompt("verify") + CHECK_IN.get(language, ""),
-                f"{chat_text}{note}{earlier_text}\n\nMode: {triage['kind']}\n<solution>\nTask as read: {solved['problem_statement']}\n"
-                f"Final answer: {solved['final_answer']}\n\n{text}\n</solution>\n\n"
-                + (ASSUMED_NOTE if assumed else "")
-                + (
-                    f"The LAST {len(figs)} image(s) are the drawings that will be posted with the reply, "
-                    f"in order: drawing 1{''.join(f', {n}' for n in list(figs)[1:])}."
-                    if figs
-                    else "No drawing accompanies this reply; set figure_ok to true and bad_figures to []."
-                ),
-                VERIFY_SCHEMA,
-                paths + [p for p, _ in figs.values()],
-                self.timeout("verify"),
-            )
-
-        verdict = check(message)
-        if figs and not verdict["figure_ok"]:
-            bad = [n for n in verdict.get("bad_figures") or [] if n in figs] or list(figs)
-            log.info("%s/%s drawings rejected by the checker: %s", chat, target, bad)
-            # one redraw of the rejected drawings with the checker's remarks (2026-11-23, case 214636: the boat
-            # drawing was thrown away and the reply went out with one picture less)
-            redrawn = self.redraw(
-                chat,
-                target,
-                ids,
-                ask,
-                models["solve"],
-                solved,
-                bad,
-                verdict.get("issues", ""),
-                paths,
-            )
-            # DECISION-021 (owner, 2026-12-07): a drawing rejected twice goes out anyway; drawings make the answer clear
-            # DECISION-024 (owner, 2026-12-08): no second full check of the reply; it would send the drawing anyway
-            if redrawn:
-                figs = dict(sorted({**figs, **redrawn}.items()))
-                log.info(
-                    "%s/%s drawings redrawn, sent without a second check: %s",
-                    chat,
-                    target,
-                    list(redrawn),
-                )
-                self.count("redrawn")
-
-        if first_pass and not (
-            verdict["verdict"] == "incorrect"
-            and verdict.get("issue_kind") in ("format", "step")
-            and verdict.get("statement_matches", True)
-        ):
-            if verdict["verdict"] != "correct" or (
-                not verdict.get("statement_matches", True) and not cosmetic_difference(verdict, cfg)
-            ):
-                return escalate(
-                    "unconfirmed"
-                )  # the cheap first pass was not confirmed: opus solves it
-
-        chem_problems = chem.check(message)  # arithmetic: atoms, charge and molar masses
-        # 2026-11-10: every plain-number equality re-computed, and Chargaff's rule for DNA
-        calc_problems = arith.check(message) + bio.check(message)
-        trace.update(
-            verdict=verdict,
-            lint=problems,
-            chem=chem_problems,
-            calc=calc_problems,
-            figures={n: str(p) for n, (p, _) in figs.items()},
-        )
-        reason, warnings = "", []
-        # owner decision of 2026-11-09 (DECISION-004): these two gates stopped only right answers in the
-        # measured drafts, so such an answer goes to the group with a warning; every gate below still drafts
-        if chem_problems:
-            warnings.append("chem")
-        if calc_problems:
-            warnings.append("calc")
-        if solved.get("reading_changed"):
-            warnings.append("reading")
-        # DECISION-011: the statement differs from the photo but the difference changes no result (a coefficient
-        # added to a printed equation): the reply goes out with the reading warning instead of drafting
-        cosmetic = cosmetic_difference(verdict, cfg)
-        if cosmetic and "reading" not in warnings:
-            warnings.append("reading")
-            trace["cosmetic_statement"] = verdict["issues"]
-        trace["warnings"] = warnings
-        # the checker's only complaint is the presentation (an incomplete **Shart.**, cases 117 and 164 of
-        # DECISION-004): the reply is reformatted and goes out; a wrong value or reading still drafts
-        if (
-            verdict["verdict"] == "incorrect"
-            and verdict.get("issue_kind") == "format"
-            and verdict.get("statement_matches", True)
-        ):
-            fixed = ask(
-                "repair",
-                models.get("repair", "sonnet"),
-                "Reformat a Telegram message as the checker asks. Change layout and the **Shart.** "
-                "section only; never change any number, sign, wording of the result, or the maths. "
-                "If the statement is missing or incomplete, write it completely from the task given "
-                "below.\n\n" + fmt,
-                f"Checker's remarks:\n{verdict['issues']}\n\n<task>\n{solved['problem_statement']}"
-                f"\n</task>\n\n<message>\n{message}\n</message>{user_lang}",
-                REPAIR_SCHEMA,
-                (),
-                self.timeout("repair"),
-            )
-            message = fixed["message"]
-            problems = lint_reply(message, lint_lang)
-            trace["format_repaired"] = verdict["issues"]
-            verdict = dict(verdict, verdict="correct")
-        # DECISION-011 (owner, 2026-11-20): the final answer is right and one intermediate value, table row or side
-        # claim is wrong: the step is corrected and the reply checked again; only a reply the second check
-        # confirms goes out, otherwise it drafts as before
-        if (
-            verdict["verdict"] == "incorrect"
-            and verdict.get("issue_kind") == "step"
-            and verdict.get("statement_matches", True)
-            and cfg.get("step_repair", True)
-        ):
-            self.count("step_repair_called")
-            fixed = ask(
-                "repair",
-                models.get("repair", "sonnet"),
-                "Correct ONE mistake in a Telegram solution as the checker describes. Change only the wrong "
-                "step, table row or remark; keep every other number, sign, step and the final answer exactly "
-                "as they are, and keep the layout.\n\n" + fmt,
-                f"Checker's remarks:\n{verdict['issues']}\n\n<task>\n{solved['problem_statement']}"
-                f"\n</task>\n\n<message>\n{message}\n</message>{user_lang}",
-                REPAIR_SCHEMA,
-                (),
-                self.timeout("repair"),
-            )
-            again = check(fixed["message"])
-            trace["step_repair"] = {
-                "remarks": verdict["issues"],
-                "after": again["verdict"],
-                "kind": again.get("issue_kind"),
-            }
-            if again["verdict"] == "correct" and again.get("statement_matches", True):
-                self.count("step_repaired")
-                message = fixed["message"]
-                problems = lint_reply(message, lint_lang)
-                verdict = again
-            elif first_pass:
-                return escalate("unconfirmed")  # the cheap pass could not be mended: opus solves it
-            else:
-                verdict = dict(
-                    verdict,
-                    issues=f"{verdict['issues']} (tuzatish tekshiruvdan o'tmadi: {again['verdict']})",
-                )
-        if solved.get("drawing_only") and not figs:
-            # the person asked for the drawing (Milliy_Sertifikat_BMBA 1014645): without it there is no answer
-            reason = "chizma so'ralgan, lekin chizma tekshiruvdan o'tmadi"
-        elif not verdict.get("statement_matches", True) and not cosmetic:
-            reason = f"shart rasmga mos emas: {verdict['issues']}"
-        elif solved.get("disputed") and not forced and thread_answers > cfg.get("max_rechecks", 3):
-            # owner decision of 2026-11-09: one answer is re-checked at most 3 times, then the owner decides
-            reason = f"takroriy e'tiroz: bu javob {thread_answers - 1} marta qayta tekshirilgan"
-        elif (
-            earlier
-            and not forced
-            and verdict.get("contradicts_earlier")
-            and not solved.get("disputed")
-        ):
-            # a correction is posted only when the person said the earlier answer is wrong (2026-11-08)
-            reason = f"guruhdagi oldingi javobga zid: {verdict['issues']}"
-        elif verdict["verdict"] != "correct":
-            reason = f"tekshiruv: {verdict['verdict']}. {verdict['issues']} (tekshiruvchi javobi: {verdict['independent_answer']})"
-        elif solved["confidence"] < self.rt.min_confidence:
-            reason = f"ishonch past: {solved['confidence']} (chegara {self.rt.min_confidence})"
-        elif lang_reason:
-            reason = lang_reason
-        elif problems:
-            reason = "format telefonga sig'maydi: " + "; ".join(problems[:3])
-        elif to_saved:
-            reason = "replay rejimi (tekshiruvdan o'tdi, guruhga yuborishga tayyor)"
-        elif not self.rt.is_live(chat):
-            reason = "qoralama rejimi (tekshiruvdan o'tdi)"
-
-        if assumed and reason:
-            reason = f"taxmin bilan yechildi: {reason}"
-        message = place_figures(message, {n: title for n, (_, title) in figs.items()})
-        if warnings and not reason:
-            message = with_warnings(
-                message,
-                warnings,
-                {
-                    "chem": chem_problems,
-                    "calc": calc_problems,
-                    "reading_note": (solved.get("reading_note") or "").strip(),
-                },
-            )
-        elif warnings:  # stopped by another gate as well: the draft says both
-            reason = f"{reason} (ham: {', '.join(warnings)})"
-        if cfg.get("ai_note", True):  # drafts carry it too, so a draft sent by hand has it
-            message = with_note(message)
-        photos = {n: p for n, (p, _) in figs.items()}
-        if reason:
-            self.draft(chat, target, reason, message, batch_ids=ids, photos=photos)
-            return done("draft", reason, message)
-        try:
-            sent = self.send_answer(chat, message, reply_to=target, photos=photos)
-        except UnrenderedPagesError as e:
-            reason = f"varaqda formula chizilmadi: {e}"
-            self.draft(chat, target, reason, message, batch_ids=ids, photos=photos)
-            return done("draft", reason, message)
-        self.store.record_sent(
-            chat, sent, "reply", chat, target, ids, message, figures_text(photos)
-        )
-        self.send_files(chat, photos)
-        if (
-            not forced and not to_saved and not late
-        ):  # a burst of DMs for old tasks risks PEER_FLOOD
-            self.dm_copy.queue(
-                chat, target, message, photos, sent, sender_id
-            )  # DECISION-018, never raises
-        if assumed:
-            self.count("assumed_posted")
-            log.info("%s/%s: assumed_posted (%s)", chat, ids, self.counters_line())
-            return done("replied_assumed", f"confidence={solved['confidence']}", message)
-        return done("replied", f"confidence={solved['confidence']}", message)
+        reply = solving.solve(job, material, setup, triaged)
+        if reply is None:
+            return job.returned
+        reply = solving.polish(job, setup, reply)
+        reply = solving.verify(job, material, setup, triaged, reply)
+        if reply is None:
+            return job.returned
+        reason = delivery.decide(job, material, reply)
+        delivery.deliver(job, triaged.target, reply, reason)
+        return None
 
     def assume_and_state(
         self,
@@ -679,12 +273,14 @@ class ProcessMixin(ServiceState):
         to_saved: Any,
         earlier: Any,
     ) -> Any:
-        """T8: the model could not decide (need_clarification). Instead of asking the group or only drafting, ONE
-        more solve call chooses the most plausible reading and states it in a visible first line `**Taxmin.** ...`.
-        Returns that solve result, or None when it must not (or could not) be done: the caller then keeps today's
-        behaviour (a question to the person, or a draft). The result still goes through lint, verify and every gate.
-        Not tried for: a checked solution, a replay, a chat that is not live, a request that already has an answer of
-        ours, or a chat that already got `max_assumed_per_hour` assumed answers in the last hour."""
+        """T8: the model could not decide (need_clarification). Instead of asking the group or only
+        drafting, ONE more solve call chooses the most plausible reading and states it in a
+        visible first line `**Taxmin.** ...`. Returns that solve result, or None when it must
+        not (or could not) be done: the caller then keeps today's behaviour (a question to the
+        person, or a draft). The result still goes through lint, verify and every gate. Not
+        tried for: a checked solution, a replay, a chat that is not live, a request that already
+        has an answer of ours, or a chat that already got `max_assumed_per_hour` assumed answers
+        in the last hour."""
         cfg = self.cfg
         if (
             not cfg.get("assume_and_state", True)
