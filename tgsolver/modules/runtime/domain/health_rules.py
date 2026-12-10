@@ -39,6 +39,8 @@ class Thresholds:
     realert_s: float = 3600.0
     report_hour: int = 9
     check_every_s: float = 60.0
+    db_answer_s: float = 2.0  # readiness: the state database must answer within
+    telegram_age_s: float = 300.0  # readiness: the last successful Telegram call is younger than
 
 
 # ---------------------------------------------------------------- small readers (all tolerant)
