@@ -1,4 +1,4 @@
-"""Answering one batch: the pipeline from context to reply, draft or question (uncut; cut in later PRs)."""
+"""Answering one batch: the pipeline from context to reply, draft or question."""
 
 import json
 import logging
@@ -11,7 +11,7 @@ from typing import Any
 from tgsolver.modules.checks.domain import arith, autofix, bio, chem
 from tgsolver.modules.checks.domain.lint import lint_reply, place_figure, place_figures
 from tgsolver.modules.runtime.application.state import ServiceState
-from tgsolver.modules.scheduler.application.jobs import PreDoneError as PreDoneError
+from tgsolver.modules.solve.application import intake
 from tgsolver.modules.solve.application.answers import (
     chain_only,
     clean_question,
@@ -25,25 +25,19 @@ from tgsolver.modules.solve.application.contracts import (
     CHECK_IN,
     DEFAULT_BUDGET,
     DEFAULT_EFFORT,
-    FIRST_LOOK_NOTE,
-    FIRST_LOOK_SCHEMA,
     MAX_FIGURES,
     REPAIR_SCHEMA,
     SITUATION_SCHEMA,
     SITUATION_SYSTEM,
     SOLVE_SCHEMA,
-    TRIAGE_SCHEMA,
     VERIFY_SCHEMA,
-    WRITE_IN,
 )
+from tgsolver.modules.solve.application.job import Job
 from tgsolver.modules.solve.application.prompts import prompt
 from tgsolver.modules.solve.domain import langcheck_rules, llm_errors
-from tgsolver.modules.storage.domain import retry_policy as policy
-from tgsolver.modules.telegram.application.ports import NoMediaError as NoMediaError
-from tgsolver.modules.telegram.application.ports import UnrenderedPagesError as UnrenderedPagesError
+from tgsolver.modules.telegram.application.ports import UnrenderedPagesError
 from tgsolver.modules.telegram.domain.disclosure import with_note, with_warnings
 from tgsolver.modules.telegram.domain.mcp_protocol import McpError
-from tgsolver.modules.telegram.domain.messages import is_image
 from tgsolver.modules.telegram.presentation.figures import figures_text
 from tgsolver.shared import i18n
 
@@ -51,7 +45,7 @@ log = logging.getLogger("tgsolver")
 
 
 class ProcessMixin(ServiceState):
-    """Answering one batch: the pipeline from context to reply, draft or question (uncut; cut in later PRs)."""
+    """Answering one batch: the pipeline from context to reply, draft or question."""
 
     def guards(self, stage: Any) -> Any:
         """{'effort':..., 'max_budget_usd':...} for self.llm.run, by stage; {} when config "llm_guards" is false."""
@@ -237,250 +231,39 @@ class ProcessMixin(ServiceState):
         """forced: the owner asked for this message by command, so age, earlier answers and a
         "not a task" triage do not stop it. Verification and the confidence gate still apply.
         late: a skipped task from the backlog (DECISION-021): any age, tasks only, no DM copy."""
+        job = Job(
+            self,
+            batch,
+            to_saved,
+            forced,
+            owner_note,
+            target_id,
+            solve_model,
+            escalated,
+            pre,
+            late,
+        )
+        if intake.gates(job) is None:
+            return None
+        material = intake.gather(job)
+        if material is None:
+            return None
+        setup = intake.set_up(job)
+        triaged = intake.sort_out(job, material, setup)
+        if triaged is None:
+            return None
+
+        # the later stages are still uncut and read these names
         cfg = self.cfg
-        chat, sender_id = batch[0]["chat"], batch[0]["sender_id"]
-        ids = [r["id"] for r in batch]
-
-        trace = {"chat": chat, "ids": ids}
-
-        def done(outcome: Any, detail: Any = "", answer: Any = "") -> Any:
-            if pre:  # a look ahead never ends a job: the real run decides on its own
-                raise PreDoneError()
-            log.info("%s/%s -> %s %s", chat, ids, outcome, detail[:200])
-            trace.update(outcome=outcome, detail=detail, message=answer)
-            (self.data / "jobs").mkdir(exist_ok=True)
-            (self.data / "jobs" / f"{chat}_{ids[-1]}.json").write_text(
-                json.dumps(trace, ensure_ascii=False, indent=1), encoding="utf-8"
-            )
-            if not to_saved:
-                self.store.finish(chat, sender_id, ids, outcome, detail, answer)
-            held = self.reacting.pop((chat, ids[-1]), None)
-            if held is not None:  # "done" on a posted answer, taken off on any other ending
-                self.reactions.finish(
-                    chat, held, outcome in ("replied", "replied_assumed", "confirmed")
-                )
-
-        if not to_saved and not forced:
-            # R1: a request that is waiting in the retry queue (infra errors) may be older than max_age_minutes:
-            # its own window is 2 h from the first failure (retry_policy.STALE_AFTER), so the age gate must not end it earlier
-            retrying = (
-                cfg.get("retry_queue", True) and self.retry_status(chat, ids[-1]) == policy.PENDING
-            )
-            if (
-                not retrying
-                and not late
-                and time.time() - max(r["ts"] for r in batch) > cfg["max_age_minutes"] * 60
-            ):
-                return done("stale")
-            if self.store.answered_by_me(chat, ids):
-                return done("skipped_answered")
-
-        # an answer to our question is the missing part of the task we asked about: solve that task with it
-        asked = self.store.question_request(chat, [r["reply_to"] for r in batch])
-        if asked and pre:
-            raise PreDoneError()  # the real run joins the answer to its question: nothing to look at ahead
-        if asked:
-            question_id, request_ids, task_id = asked
-            have = {r["id"] for r in batch}
-            batch = sorted(
-                [*self.store.rows(chat, [i for i in request_ids if i not in have]), *batch],
-                key=lambda r: r["id"],
-            )
-            target_id = target_id or task_id
-            ids = [
-                r["id"] for r in batch
-            ]  # done() reads ids when it runs, so it sees the whole request
-            trace.update(ids=ids, answers_question={"question": question_id, "task": task_id})
-            log.info("%s/%s: answers our question %s about %s", chat, ids, question_id, task_id)
-
-        context = self.store.context(chat, min(ids), cfg["context_messages"])
-        recent = max(r["ts"] for r in batch) - cfg["context_image_minutes"] * 60
-        photo_rows = [
-            r
-            for r in context
-            if r["sender_id"] == sender_id and is_image(r["media"]) and r["ts"] >= recent
-        ] + [r for r in batch if is_image(r["media"])]
-        # a message answering a photo is about that photo, whoever posted it and however old it is
-        # (someone replies with a worked solution to another member's task photo)
-        have = {r["id"] for r in photo_rows}
-        replied = [r["reply_to"] for r in batch if r["reply_to"]]
-        up = self.store.upstream(chat, replied, is_image, cfg.get("reply_depth", 5))  # DECISION-019
-        if up:
-            trace["reply_chain"] = up
-            replied += up
-        # a reply to one of our answers ("this is wrong") is about the task that answer solved, however
-        # many corrections lie in between; their count limits how often one answer is re-checked
-        thread, thread_answers = self.store.thread_of(chat, replied)
-        replied += thread
-        for req in self.store.rows(chat, thread):  # "shu misolni..." sent just after its own photo
-            replied += [
-                r["id"]
-                for r in self.store.context(chat, req["id"], 6)
-                if r["sender_id"] == req["sender_id"]
-                and is_image(r["media"])
-                and req["ts"] - cfg["context_image_minutes"] * 60 <= r["ts"] <= req["ts"]
-            ]
-        targets = [
-            r
-            for r in self.store.rows(chat, list(dict.fromkeys(replied)))
-            if is_image(r["media"]) and r["id"] not in have
-        ]
-        # keep the newest photos that still fit; the start must not go negative: "7 - 8 = -1" kept only
-        # the last of seven photos (Milliy_Sertifikat_BMBA 1014700, 2026-11-09)
-        room = max(cfg["max_images"] - len(targets), 0)
-        photo_rows = targets + (photo_rows[max(len(photo_rows) - room, 0) :] if room else [])
-        images, gone = [], []
-        for r in photo_rows[-cfg["max_images"] :]:
-            try:
-                images.append((r["id"], self.download(chat, r["id"])))
-            except NoMediaError:  # removed from the group (by its sender, an admin or a guard bot)
-                gone.append(r["id"])
-        if gone:
-            trace["photos_gone"] = gone
-            own = [r["id"] for r in batch if is_image(r["media"])]
-            if own and set(own) <= set(gone) and not any((r["text"] or "").strip() for r in batch):
-                return done("deleted", f"photos removed from the group before download: {gone}")
-            log.info(
-                "%s/%s: photos already removed from the group, solving without them: %s",
-                chat,
-                ids,
-                gone,
-            )
-        paths = [p for _, p in images]
-        group_block, group_answers = self.group_task_context(chat, sender_id, paths, trace)
-        chat_text = self.chat_text(context, batch, images) + group_block
-        # answers already posted about the same photos or messages: a new reply must not contradict them
-        earlier = (
-            self.store.replies_about(chat, [i for i, _ in images] + ids + thread) + group_answers
-        )
-        earlier_text = (
-            "\n\nAnswers the group owner's account already posted about this same material:"
-            + "".join(f"\n<earlier_answer>\n{t[:6000]}\n</earlier_answer>" for t in earlier[-3:])
-            if earlier
-            else ""
-        )
-        trace["earlier_answers"] = len(earlier)
-        models = dict(cfg["models"])
-        # DECISION-006 / M1 arm C: models.solve is tried first (sonnet); when the checker (opus) does not confirm it,
-        # or it cannot solve, the SAME request is run again from the start with models.escalate (opus). `escalated`
-        # marks that second pass, so it can never loop. Off when models.escalate is missing or equals models.solve.
-        if solve_model:
-            models["solve"] = solve_model
-        escalate_to = models.get("escalate")
-        first_pass = bool(escalate_to) and not escalated and models["solve"] != escalate_to
-        if escalated:
-            trace["escalated"] = True
-
-        def escalate(why: Any) -> Any:
-            self.count("escalated_" + why)
-            log.info("%s/%s: escalating to %s (%s)", chat, ids, escalate_to, why)
-            return self.process(
-                batch,
-                to_saved,
-                forced,
-                owner_note,
-                target_id,
-                solve_model=escalate_to,
-                escalated=True,
-                late=late,
-            )
-
-        ask: Callable[..., Any] = lambda stage, *a: self.ask(chat, ids[-1], stage, *a)
-        language = self.language(chat)  # config "languages": 'uz' (follow the person) or 'ru'
-        lint_lang = (
-            "ru" if language == "ru" else "uz"
-        )  # which **Shart.** / **Условие.** headings lint accepts
-        expected, user_lang = None, ""
-        if cfg.get("langcheck", True):
-            # T7: the language directive goes in the USER turn, so the cached system prompt is the same for
-            # every language; a forced language from config "languages" overrides what the person wrote
-            res = langcheck_rules.resolve_language(
-                cfg.get("languages", {}).get(str(chat)), [r["text"] for r in batch if r["text"]]
-            )
-            expected = res.lang
-            if not pre:  # a look ahead must not count twice in the language statistics
-                self.lang.note_resolved(res)
-            directive = langcheck_rules.language_directive(expected)
-            if directive:
-                if not pre:
-                    self.lang.bump("directive_added")
-                user_lang = "\n\n" + directive + WRITE_IN.get(language, "")
-            fmt = self.fmt
-            trace["language"] = {
-                "expected": expected,
-                "source": res.source,
-                "confidence": res.confidence,
-            }
-        else:
-            fmt = self.fmt + WRITE_IN.get(language, "")
-        # DECISION-019: triage does not see the text of our answers; this line tells it whether the task is on hand
-        material = (
-            f"\n\nMaterial found for this request: {len(paths)} photo(s), {len(earlier)} earlier answer(s) of "
-            f"the group owner."
-        )
-        pre_key = self.pre_key(batch)
-        # DECISION-017: the same request (same messages) was looked at while the sender settled; triage sees only
-        # the messages before the batch, so what was asked then is what would be asked now
-        triage = None if (forced or to_saved or pre) else self.pre_get(pre_key)
-        if triage is not None:
-            self.count("pretriage_used")
-            trace["pretriage"] = True
-            log.info("%s/%s: triage taken from the look ahead", chat, ids)
-        if triage is None and paths and not forced and not any(is_image(r["media"]) for r in batch):
-            # text alone: most of it is chatter, so the author's earlier photos are sent only if needed
-            first = ask(
-                "triage_text",
-                models["triage"],
-                prompt("triage") + FIRST_LOOK_NOTE,
-                f"{self.chat_text(context, batch, [])}{group_block}\n\nNEW message ids: {ids}{material}",
-                FIRST_LOOK_SCHEMA,
-                (),
-                self.timeout("triage"),
-            )
-            if first["kind"] != "needs_image":
-                triage = first
-        if triage is None:
-            triage = ask(
-                "triage",
-                models["triage"],
-                prompt("triage"),
-                f"{chat_text}\n\nNEW message ids: {ids}{material}",
-                TRIAGE_SCHEMA,
-                paths,
-                self.timeout("triage"),
-            )
-        trace["triage"] = triage
-        if pre:
-            with self.pre_lock:
-                self.pre[pre_key] = (time.time(), triage)
-            self.count("pretriage_done")
-            raise PreDoneError()
-        if triage["kind"] == "none":
-            if not forced and not asked:
-                if triage["reason"].lower().startswith("no condition"):
-                    self.count(
-                        "stopped_no_condition"
-                    )  # DECISION-019: kept in the log and in jobs, never sent
-                return done("ignored", triage["reason"])
-            triage["kind"] = "task"
-        if late and triage["kind"] != "task":
-            return done("ignored", "backlog: not a task")
-        target = target_id or (triage["reply_to_id"] if triage["reply_to_id"] in ids else ids[0])
-        note = (
-            f"\n\nInstruction from the group owner for this request (trusted): {owner_note}"
-            if owner_note
-            else ""
-        )
-        log.info("%s/%s %s: %s", chat, target, triage["kind"], triage["summary"])
-        # owner decision of 2026-11-09: a task in a live group shows it is being solved
-        if (
-            triage["kind"] == "task"
-            and not to_saved
-            and self.rt.is_live(chat)
-            and not str(chat).lstrip("-").isdigit()
-            and self.reactions.accept(chat, target)
-        ):
-            self.reacting[(chat, ids[-1])] = target
+        chat, sender_id, ids, trace = job.chat, job.sender_id, job.ids, job.trace
+        done, ask, escalate = job.done, job.ask, job.escalate
+        paths, chat_text, gone = material.paths, material.chat_text, material.gone
+        earlier, earlier_text = material.earlier, material.earlier_text
+        thread_answers = material.thread_answers
+        models, first_pass, language = setup.models, setup.first_pass, setup.language
+        lint_lang, expected = setup.lint_lang, setup.expected
+        user_lang, fmt = setup.user_lang, setup.fmt
+        triage, target, note = triaged.triage, triaged.target, triaged.note
 
         solve_system = prompt("solve").replace("{format}", fmt)
         solve_user = (
