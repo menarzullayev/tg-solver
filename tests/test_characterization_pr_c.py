@@ -16,6 +16,7 @@ from wiring import GROUP, Base
 from tgsolver.modules.storage.domain import survival_policy
 from tgsolver.modules.storage.infrastructure import retry, survival
 from tgsolver.modules.telegram.domain.mcp_protocol import McpError
+from tgsolver.modules.telegram.infrastructure import outbox
 
 NOW = dt.datetime(2026, 12, 9, 12, 0, 0, tzinfo=dt.UTC)
 
@@ -23,6 +24,9 @@ NOW = dt.datetime(2026, 12, 9, 12, 0, 0, tzinfo=dt.UTC)
 def _expect(actual: object, expected: object) -> None:
     if actual != expected:  # explicit raise, not assert: the S101 rule stays unexempted here
         raise AssertionError(f"{actual!r} != {expected!r}")
+
+
+FAILED = "An error occurred (code: MSG-ERR-617)."
 
 
 class NextWakeTest(Base):
@@ -110,6 +114,21 @@ class CheckSurvivalTest(Base):
         _expect(self.svc.rt.chats[GROUP]["live"], False)
 
 
+class SurvivalUnknownTest(CheckSurvivalTest):
+    def test_a_failed_look_is_repeated_and_changes_nothing(self) -> None:
+        self.svc.rt.chats[GROUP] = {"live": True, "added": 0}
+        lost = {"ok": False, "error": {"code": "CONNECTIONERROR", "message": "lost"}}
+        with (
+            mock.patch.object(survival, "due", return_value=[(GROUP, 5)]),
+            mock.patch.object(survival, "record", return_value=True) as record,
+            mock.patch.object(self.tg, "call", return_value=lost) as call,
+        ):
+            self.svc.check_survival(now=1000.0)
+        _expect(record.call_count, 0)
+        _expect([c.args[0] for c in call.call_args_list], ["get_messages"])  # no notice
+        _expect(self.svc.rt.chats[GROUP]["live"], True)
+
+
 class AskPersonTest(Base):
     def test_a_posted_question_is_recorded_as_sent(self) -> None:
         mine = {"id": 77, "sender": f"Me [id={self.svc.cfg['my_user_id']}]"}
@@ -130,6 +149,42 @@ class AskPersonTest(Base):
             pytest.raises(McpError, match="question not sent"),
         ):
             self.svc.ask_person(GROUP, 9, [9], "Savol?")
+
+
+class AskPersonReadBackTest(Base):
+    """The question is out; only its id is missing."""
+
+    def ask(self, *listings: object) -> None:
+        answers = iter(listings)
+        with (
+            mock.patch.object(outbox, "READ_BACK_WAITS", (0, 0, 0)),
+            mock.patch.object(
+                self.tg, "call", side_effect=lambda tool, args, timeout=120: next(answers)
+            ),
+            mock.patch.object(
+                self.svc, "post", return_value="Replied to message 9 in chat G."
+            ) as self.post,
+        ):
+            self.svc.ask_person(GROUP, 9, [9], "Savol?")
+
+    def test_a_failed_reading_after_the_post_is_tried_again(self) -> None:
+        mine = {"id": 77, "sender": f"Me [id={self.svc.cfg['my_user_id']}]"}
+        self.ask({"results": []}, FAILED, {"results": [mine]})
+        _expect(self.svc.store.sent(GROUP, 77, "question") != [], True)
+
+    def test_a_question_whose_id_stays_unknown_is_no_error(self) -> None:
+        self.ask({"results": []}, FAILED, FAILED, FAILED)  # an error would ask a second time
+        _expect(self.post.call_count, 1)
+
+    def test_a_failed_reading_before_the_post_posts_nothing(self) -> None:
+        with pytest.raises(McpError, match="not read"):
+            self.ask(FAILED)
+        _expect(self.post.call_count, 0)
+
+    def test_a_chat_without_messages_can_be_asked(self) -> None:
+        mine = {"id": 77, "sender": f"Me [id={self.svc.cfg['my_user_id']}]"}
+        self.ask("No messages found matching the criteria.", {"results": [mine]})
+        _expect(self.svc.store.sent(GROUP, 77, "question") != [], True)
 
 
 class RedrawTest(Base):

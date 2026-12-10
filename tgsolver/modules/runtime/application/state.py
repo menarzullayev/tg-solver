@@ -30,6 +30,8 @@ class ServiceState:
     guards: Callable[..., Any]
     is_me: Any
     lang: Any
+    listed: Callable[..., Any]
+    posted_since: Callable[..., Any]
     language: Callable[..., Any]
     monitor: Any
     post: Any

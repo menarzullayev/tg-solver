@@ -7,7 +7,9 @@ code does today: what is sent, what is stored, the job outcome, and the model ca
 in order.
 """
 
+from pathlib import Path
 from typing import ClassVar
+from unittest import mock
 
 import pytest
 from rawsql import raw
@@ -15,8 +17,10 @@ from wiring import GOOD_UZ, GROUP, QUESTION, Base
 
 from tgsolver.modules.scheduler.application.jobs import PreDoneError
 from tgsolver.modules.solve.infrastructure import llm
-from tgsolver.modules.telegram.application.ports import UnrenderedPagesError
+from tgsolver.modules.storage.domain import retry_policy
+from tgsolver.modules.telegram.application.ports import NoMediaError, UnrenderedPagesError
 from tgsolver.modules.telegram.domain.disclosure import with_note
+from tgsolver.modules.telegram.domain.mcp_protocol import McpError
 
 
 def sent_kinds(svc):
@@ -136,6 +140,103 @@ class RefusedPagesTest(Base):
         assert self.outcomes() == ["draft"]
         assert "varaqda formula chizilmadi" in self.job()[1]
         assert not any("Misol" in t for t in self.tg.texts(GROUP))
+
+
+class FailedDownloadTest(Base):
+    def run_photo(self, answer):
+        self.add(11, text="", media="photo")
+        real = self.tg.call
+
+        def call(tool, args, timeout=120):
+            return answer if tool == "download_media" else real(tool, args, timeout)
+
+        self.tg.call = call
+        self.svc.poll = lambda: None
+        self.svc.cycle()
+
+    def test_a_failed_download_waits_in_the_retry_queue(self):
+        for answer in (
+            "Rate limit exceeded (FloodWait): Telegram requires waiting 30 seconds before "
+            "repeating this operation. Do NOT retry immediately (code: MEDIA-ERR-617).",
+            "An error occurred (code: MEDIA-ERR-617).",
+            "Download failed for message 11.",
+            {"ok": False, "error": {"message": "lost"}},
+        ):
+            with self.subTest(answer=answer):
+                self.setUp()
+                self.run_photo(answer)
+                assert self.outcomes() == []
+                assert self.svc.retry_status(GROUP, 11) == "pending"
+                assert self.svc.counters["job_failed_infra"] == 1
+
+    def test_only_the_no_media_answer_means_the_photo_is_gone(self):
+        self.run_photo("No media found in the specified message.")
+        assert self.outcomes() == ["deleted"]
+
+
+class PictureAsFileTest(Base):
+    """The server keeps the suffix of a picture sent as a file and answers where it saved it."""
+
+    def serve(self, suffix, stem=None, folder=None, content=b"picture"):
+        real, self.downloads = self.tg.call, 0
+
+        def call(tool, args, timeout=120):
+            if tool != "download_media":
+                return real(tool, args, timeout)
+            self.downloads += 1
+            asked = Path(args["file_path"])
+            saved = (folder or asked.parent) / f"{stem or asked.stem}{suffix}"
+            if content is not None:
+                saved.write_bytes(content)
+            return f"Media downloaded to {saved}."
+
+        self.tg.call = call
+
+    def test_a_picture_sent_as_a_file_is_solved_with_the_picture(self):
+        for suffix in (".jpg", ".png", ".webp", ".jpeg", ".PNG"):
+            with self.subTest(suffix=suffix):
+                self.setUp()
+                self.serve(suffix)
+                self.add(11, text="", media=f"document: masala{suffix}")
+                with mock.patch.object(self.svc, "ask", wraps=self.svc.ask) as ask:
+                    self.svc.process(self.svc.store.rows(GROUP, [11]))
+                assert self.outcomes() == ["replied"]
+                shown = [(c.args[2], [Path(p).name for p in c.args[7]]) for c in ask.mock_calls]
+                name = f"{GROUP}_11{suffix}"
+                assert shown == [("triage", [name]), ("solve", [name]), ("verify", [name])]
+
+    def test_the_saved_file_is_found_again_without_a_download(self):
+        for suffix in (".jpg", ".png", ".webp", ".jpeg", ".PNG"):
+            with self.subTest(suffix=suffix):
+                self.setUp()
+                self.serve(suffix)
+                first = self.svc.download(GROUP, 11)
+                assert self.svc.download(GROUP, 11) == first
+                assert first.read_bytes() == b"picture"
+                assert self.downloads == 1
+
+    def test_an_answer_that_names_another_file_is_an_infrastructure_error(self):
+        outside = self.tmp / "elsewhere"
+        outside.mkdir()
+        for case in (
+            {"stem": f"{GROUP}_12"},
+            {"stem": f"{GROUP}_111"},
+            {"folder": outside},
+            {"content": None},  # nothing was written
+        ):
+            with self.subTest(case=case):
+                self.setUp()
+                self.serve(".png", **case)
+                with pytest.raises(McpError) as e:
+                    self.svc.download(GROUP, 11)
+                assert not isinstance(e.value, NoMediaError)
+                assert retry_policy.classify_error(e.value) == "infra"
+
+    def test_a_file_that_is_no_picture_counts_as_no_media(self):
+        # .solve on an old message without a media label asks for whatever it holds
+        self.serve(".pdf")
+        with pytest.raises(NoMediaError):
+            self.svc.download(GROUP, 11)
 
 
 class AlreadyAnsweredTest(Base):

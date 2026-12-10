@@ -454,7 +454,11 @@ class SchedulerMixin(OutboxPort):
             except Exception as e:  # unknown is not "removed": look again at the next poll
                 log.warning("%s/%s: survival not checked: %s", chat, msg_id, e)
                 continue
-            alive = not survival_policy.gone(res, msg_id)
+            gone = survival_policy.gone(res, msg_id)
+            if gone is None:  # as above: look again at the next poll
+                log.warning("%s/%s: survival not checked: %s", chat, msg_id, str(res)[:200])
+                continue
+            alive = not gone
             twice = self.survival_port.record(self.store, chat, msg_id, alive, now)
             log.info(
                 "%s/%s: answer %s after 10 min", chat, msg_id, "still there" if alive else "REMOVED"

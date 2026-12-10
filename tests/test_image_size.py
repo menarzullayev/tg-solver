@@ -24,6 +24,16 @@ class ImageBytesTest(unittest.TestCase):
             self.assertLessEqual(max(im.size), llm_errors.MAX_SIDE)
         self.assertEqual(llm_errors.media_type(data, ".png"), "image/jpeg")
 
+    def test_a_heavy_picture_sent_as_a_file_is_packed_under_the_limit(self):
+        path = Path(tempfile.mkdtemp()) / "noise.png"
+        Image.effect_noise((3500, 3000), 90).save(path)  # noise: a PNG cannot pack it
+        self.assertGreater(path.stat().st_size, llm_errors.MAX_BYTES)
+        data = llm.image_bytes(path)
+        self.assertLessEqual(len(data), llm_errors.MAX_BYTES)
+        with Image.open(io.BytesIO(data)) as im:
+            self.assertEqual(im.size, (3500, 3000))
+        self.assertEqual(llm_errors.media_type(data, ".png"), "image/jpeg")
+
     def test_a_normal_image_is_sent_untouched(self):
         path = save((1200, 900), "b.png")
         self.assertEqual(llm.image_bytes(path), path.read_bytes())

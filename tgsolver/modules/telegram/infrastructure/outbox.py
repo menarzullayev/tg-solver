@@ -1,6 +1,7 @@
 """Telegram output: sends, posts, downloads and reads (moved from service.py, 0007 L3 PR B)."""
 
 import contextlib
+import glob
 import logging
 import re
 import time
@@ -18,10 +19,12 @@ from tgsolver.modules.telegram.domain import recent_format
 from tgsolver.modules.telegram.domain.disclosure import NOTES, REACTION_ASK, language_of
 from tgsolver.modules.telegram.domain.figures import figures_text, slideshow
 from tgsolver.modules.telegram.domain.mcp_protocol import McpError
+from tgsolver.modules.telegram.domain.messages import IMAGE_EXTS
 from tgsolver.modules.telegram.infrastructure import recent
 from tgsolver.shared import i18n
 
 log = logging.getLogger("tgsolver")
+READ_BACK_WAITS = (0, 3, 10)  # seconds before each reading of what was just posted
 
 SLOW_MODE_MARGIN = 5  # seconds added to a group's own slow mode (DECISION-021)
 
@@ -63,6 +66,33 @@ class OutboxMixin(OutboxPort):
         if isinstance(res, dict):
             return res.get("results", [])
         self.check_access(chat, res)
+        return []
+
+    def listed(self, chat: Any, limit: Any) -> Any:
+        """The newest messages of a chat; a failure, which the server returns as a text, is an
+        McpError."""
+        res = self.tg.call("list_messages", {"chat_id": chat, "limit": limit})
+        if isinstance(res, str) and res.startswith("No messages found"):
+            return []
+        if not isinstance(res, dict) or res.get("ok") is False:
+            raise McpError(f"{chat}: messages not read: {str(res)[:200]}")
+        return res.get("results", [])
+
+    def posted_since(self, chat: Any, known: Any, limit: Any) -> Any:
+        """The ids of our messages that are not in `known`. What was posted is out already, so a
+        failed reading is tried again and then gives [], never an error: the job would run, and
+        post, a second time."""
+        mine = f"[id={self.cfg['my_user_id']}]"
+        for wait in READ_BACK_WAITS:
+            time.sleep(wait)
+            try:
+                found = self.listed(chat, limit)
+            except McpError as e:
+                log.warning("%s: own messages not read back: %s", chat, e)
+                continue
+            return sorted(
+                m["id"] for m in found if m["id"] not in known and mine in m.get("sender", "")
+            )
         return []
 
     def is_me(self, chat: Any) -> Any:
@@ -111,13 +141,38 @@ class OutboxMixin(OutboxPort):
             log.warning("%s: removal notice not sent: %s", chat, e)
 
     def download(self, chat: Any, msg_id: Any) -> Any:
-        path = self.data / "media" / f"{chat}_{msg_id}.jpg"
-        if not path.exists():
-            self.tg.call(
-                "download_media", {"chat_id": chat, "message_id": msg_id, "file_path": str(path)}
+        """The picture of a message. The server keeps the suffix of a picture sent as a file (.png,
+        .webp ...) and answers where it saved it."""
+        media, stem = self.data / "media", f"{chat}_{msg_id}"
+        path = next(
+            (
+                p
+                for p in sorted(media.glob(f"{glob.escape(stem)}.*"))
+                if p.stem == stem and p.suffix.lower() in IMAGE_EXTS
+            ),
+            None,
+        )
+        if path is None:
+            res = self.tg.call(
+                "download_media",
+                {"chat_id": chat, "message_id": msg_id, "file_path": str(media / f"{stem}.jpg")},
             )
-        if not path.exists():
-            raise NoMediaError(f"download of {chat}/{msg_id} produced no file")
+            if str(res).startswith("No media found"):
+                raise NoMediaError(f"download of {chat}/{msg_id}: no media")
+            m = re.fullmatch(r"Media downloaded to (.+)\.", str(res))
+            saved = Path(m[1]).resolve() if m else None
+            if (
+                saved is None
+                or saved.parent != media.resolve()
+                or saved.stem != stem
+                or not saved.is_file()
+            ):  # worded for retry_policy: an infrastructure error
+                raise McpError(
+                    f"download of {chat}/{msg_id} temporarily unavailable: {str(res)[:200]}"
+                )
+            if saved.suffix.lower() not in IMAGE_EXTS:
+                raise NoMediaError(f"download of {chat}/{msg_id}: no picture ({saved.suffix})")
+            path = media / saved.name
         try:
             with open(path, "rb") as f:
                 f.read(1)
@@ -439,10 +494,7 @@ class OutboxMixin(OutboxPort):
             with self.render_lock:
                 pages = handwrite.combine(pages)
 
-        def listed() -> Any:
-            return self.tg.call("list_messages", {"chat_id": chat, "limit": 30}).get("results", [])
-
-        known = {m["id"] for m in listed()}
+        known = {m["id"] for m in self.listed(chat, 30)}
         for k in range(0, len(pages), 10):
             chunk = [str(p) for p in pages[k : k + 10]]
             args = {"chat_id": chat}
@@ -451,19 +503,28 @@ class OutboxMixin(OutboxPort):
                 args["caption"] = caption
             if reply_to:
                 args["topic_id"] = reply_to  # the server sends it as a reply to this message
-            res = (
-                self.post(chat, "send_file", {**args, "file_path": chunk[0]}, timeout=300)
-                if len(chunk) == 1
-                else self.post(chat, "send_album", {**args, "file_paths": chunk}, timeout=300)
-            )
+            try:
+                res = (
+                    self.post(chat, "send_file", {**args, "file_path": chunk[0]}, timeout=300)
+                    if len(chunk) == 1
+                    else self.post(chat, "send_album", {**args, "file_paths": chunk}, timeout=300)
+                )
+            except McpError as e:
+                if k == 0 and not self.posted_since(chat, known, 30):
+                    raise
+                # an error would post the pages that did arrive a second time
+                log.warning("%s/%s: pages from %s on: %s", chat, reply_to, k + 1, e)
+                if k:
+                    break
+                continue  # the call failed, but its album is in the chat
             if not str(res).startswith(
                 ("File sent", "Album sent")
             ):  # failures come back as plain text
-                raise McpError(f"{chat}: pages not sent: {str(res)[:200]}")
-        mine = f"[id={self.cfg['my_user_id']}]"
-        sent = sorted(
-            m["id"] for m in listed() if m["id"] not in known and mine in m.get("sender", "")
-        )
+                if k == 0:
+                    raise McpError(f"{chat}: pages not sent: {str(res)[:200]}")
+                log.warning("%s/%s: pages from %s on: %s", chat, reply_to, k + 1, str(res)[:200])
+                break
+        sent = self.posted_since(chat, known, 30)
         log.info("%s/%s: sent %s pages as albums, messages %s", chat, reply_to, len(pages), sent)
         return sent
 

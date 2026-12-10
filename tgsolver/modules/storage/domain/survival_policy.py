@@ -9,11 +9,16 @@ SURVIVAL_WINDOW = (
 
 
 def gone(result: Any, msg_id: Any) -> Any:
-    """True when a get_messages result shows the message as removed (empty or not returned)."""
-    data = result.get("data") if isinstance(result, dict) else result
+    """True when a get_messages result shows the message as removed (empty or not returned), None
+    when it is no such result: the server returns a failure as {"ok": false, ...} or as a text."""
+    data = result
     if isinstance(data, dict):
-        data = data.get("results") or data.get("data")
-    for m in data or []:
+        data = None if data.get("ok") is False else data.get("data")
+    if isinstance(data, dict):
+        data = data.get("results", data.get("data"))
+    if not isinstance(data, list):
+        return None
+    for m in data:
         if isinstance(m, dict) and m.get("id") == msg_id:
             return bool(m.get("empty"))
     return True

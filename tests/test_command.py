@@ -47,8 +47,8 @@ class FakeTg:
             if args["message_id"] in self.WITH_PHOTO:
                 with open(args["file_path"], "wb") as f:
                     f.write(b"jpg")
-                return "ok"
-            return "An error occurred: no media."
+                return f"Media downloaded to {args['file_path']}."
+            return "No media found in the specified message."
         if tool == "send_rich_message":
             return {"sent": True}
         if tool == "delete_message":

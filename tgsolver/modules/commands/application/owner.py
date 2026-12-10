@@ -1,6 +1,7 @@
 """Owner commands in Saved Messages and in the group (moved from service.py, 0007 L3 PR B)."""
 
 import logging
+import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -180,7 +181,7 @@ class CommandsMixin(OutboxPort):
             res = self.locked_call(
                 "delete_message", {"chat_id": part["chat"], "message_id": part["msg_id"]}
             )
-            if "error" in str(res).lower():
+            if not re.match(r"Message (\d+ )?deleted\b", str(res)):  # a failure comes back as text
                 raise McpError(
                     f"could not delete {part['chat']}/{part['msg_id']}: {str(res)[:160]}"
                 )

@@ -26,4 +26,5 @@ class LLMError(RuntimeError):
     pass
 
 
+MAX_BYTES = 7_000_000  # the API takes 10 MB an image, counted in base64 (4 characters for 3 bytes)
 MAX_SIDE = 4000  # the API rejects images over 8000 px a side; 4000 keeps handwriting readable

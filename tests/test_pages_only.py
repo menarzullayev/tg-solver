@@ -9,10 +9,12 @@ from unittest import mock
 
 from tgsolver.modules.telegram.domain.disclosure import NOTES, REACTION_ASK
 from tgsolver.modules.telegram.domain.mcp_protocol import McpError
+from tgsolver.modules.telegram.infrastructure import outbox
 from tgsolver.service import Service
 
 ROOT = Path(__file__).resolve().parent.parent
 GUARDED, OTHER, ME = "guarded", "other", 1808327630
+FAILED = "An error occurred (code: MSG-ERR-617)."
 
 
 class FakeTg:
@@ -133,6 +135,74 @@ class PagesOnlyTest(unittest.TestCase):
 
     def test_a_refused_album_is_an_error_not_a_silent_success(self):
         self.svc.tg = FakeTg("Failed: not allowed")
+        with self.assertRaises(McpError):
+            self.answer(GUARDED, 2)
+
+    def listings(self, *answers):
+        """The answers of list_messages in order; None is the real one."""
+        real, answers = self.svc.tg.call, iter(answers)
+
+        def call(tool, args, timeout=120):
+            answer = next(answers) if tool == "list_messages" else None
+            got = real(tool, args, timeout)
+            return got if answer is None else answer
+
+        self.svc.tg.call = call
+        patcher = mock.patch.object(outbox, "READ_BACK_WAITS", (0, 0, 0))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_a_failed_reading_after_the_post_is_tried_again(self):
+        self.listings(None, FAILED, None)
+        self.assertEqual(self.answer(GUARDED, 2), [900, 901])
+        self.assertEqual(self.svc.tg.sends(), ["send_album"])
+
+    def test_posted_pages_whose_ids_stay_unknown_are_no_error(self):
+        self.listings(None, FAILED, FAILED, FAILED)
+        self.assertEqual(self.answer(GUARDED, 2), [])  # an error would post them a second time
+        self.assertEqual(self.svc.tg.sends(), ["send_album"])
+
+    def test_a_failed_reading_before_the_post_posts_nothing(self):
+        self.listings(FAILED)
+        with self.assertRaises(McpError):
+            self.answer(GUARDED, 2)
+        self.assertEqual(self.svc.tg.sends(), [])
+
+    def test_a_later_album_that_fails_does_not_repeat_the_first(self):
+        real, albums = self.svc.tg.call, []
+
+        def call(tool, args, timeout=120):
+            if tool == "send_album":
+                albums.append(args)
+                if len(albums) == 2:
+                    return FAILED
+            return real(tool, args, timeout)
+
+        self.svc.tg.call = call
+        self.assertEqual(len(self.answer(GUARDED, 23)), 10)  # the first album, recorded
+        self.assertEqual(len(albums), 2)
+
+    def test_an_album_that_arrived_although_the_call_timed_out_is_kept(self):
+        real = self.svc.tg.call
+
+        def call(tool, args, timeout=120):
+            got = real(tool, args, timeout)
+            if tool == "send_album":
+                raise McpError("timeout waiting for tools/call")
+            return got
+
+        self.svc.tg.call = call
+        self.assertEqual(self.answer(GUARDED, 2), [900, 901])
+
+    def test_an_album_that_did_not_arrive_is_an_error(self):
+        real = self.svc.tg.call
+
+        def call(tool, args, timeout=120):
+            if tool == "send_album":
+                raise McpError("timeout waiting for tools/call")
+            return real(tool, args, timeout)
+
+        self.svc.tg.call = call
         with self.assertRaises(McpError):
             self.answer(GUARDED, 2)
 
