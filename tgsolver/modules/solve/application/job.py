@@ -33,6 +33,8 @@ class Job:
     trace: dict[str, Any] = field(init=False)  # the jobs JSON, in the order the keys are set
     joined: bool = field(init=False, default=False)  # the batch answers a question of ours
     escalate_to: Any = field(init=False, default=None)
+    # what confirm() or the escalated run returned, when a stage ended the job with it
+    returned: Any = field(init=False, default=None)
 
     def __post_init__(self) -> None:
         self.chat, self.sender_id = self.batch[0]["chat"], self.batch[0]["sender_id"]
