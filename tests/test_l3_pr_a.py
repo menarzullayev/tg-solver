@@ -13,6 +13,8 @@ from tgsolver.modules.solve.application.contracts import (
     TAXMIN,
 )
 from tgsolver.modules.solve.domain import smalltalk
+from tgsolver.modules.solve.infrastructure import product
+from tgsolver.shared import i18n
 
 # SHA-256 of each prompt text on master 3d84ca1 (computed from the master source).
 EXPECTED_SHA = {
@@ -68,6 +70,12 @@ def test_prompts_root_is_the_service_root() -> None:
     _expect(prompts.ROOT, service.ROOT)
     text = (service.ROOT / "prompts" / "solve.md").read_text(encoding="utf-8")
     _expect(prompts.prompt("solve"), text)
+
+
+def test_moved_files_find_the_same_folders() -> None:
+    _expect(product.ROOT, service.ROOT)
+    _expect(i18n.LOCALES, service.ROOT / "locales")
+    _expect((service.ROOT / "pyproject.toml").is_file(), True)
 
 
 def test_figure_mark_format_equals_the_old_percent_format() -> None:

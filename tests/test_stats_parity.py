@@ -124,3 +124,9 @@ def test_reason_labels_are_the_old_labels() -> None:
     }
     for raw, label in old.items():
         _same(i18n.text(stats_text.REASONS[raw]), label)
+
+
+def test_the_two_rare_texts() -> None:
+    got = i18n.text("stats-usage-from", date="11-17"), i18n.text("stats-reason-other")
+    if got != ("(xarajat 11-17 dan yozilgan)", "boshqa"):
+        raise AssertionError(f"{got!r}")
