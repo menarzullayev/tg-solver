@@ -6,6 +6,11 @@ Conventions for people and agents changing this repository. The runtime behaviou
 
 - `tgsolver/` is the package; `tgsolver/modules/storage/infrastructure/store.py` owns the state tables (SQLAlchemy Core). Put SQL in
   `Store` (or the module's own Core tables); no raw SQL outside `tgsolver/` and `tests/rawsql.py`.
+- `Service.process()` (`tgsolver/modules/solve/application/pipeline.py`) answers one request in stages:
+  `intake.py` (gates, context, language and models, triage), `solving.py` (solve, polish, verify),
+  `delivery.py` (reply or draft). What a stage needs of the request is in the per-call `Job`
+  (`job.py`), never on the service: jobs of different chats run at the same time. Which gate keeps a
+  reply out of the group is decided in `solve/domain/decision.py` (pure; table test).
 - `tgsolver/i18n.py` renders user-facing texts from `locales/<lang>/*.ftl`. Uzbek (`uz`) is the source
   and the language the bot answers in. LLM prompts (`prompts/`), log lines and model output are not
   user-facing texts and do not go into Fluent.
