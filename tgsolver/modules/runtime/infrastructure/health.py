@@ -17,6 +17,8 @@ Only aggregates are read or written: counts, ages, costs. No message text, no na
 import collections
 import datetime as dt
 import json
+import logging
+import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -39,6 +41,7 @@ from tgsolver.modules.runtime.domain.health_rules import (
 )
 from tgsolver.modules.storage.infrastructure.store import Store
 
+log = logging.getLogger("tgsolver")
 DEFAULT_THRESHOLDS = Thresholds()
 
 
@@ -228,7 +231,13 @@ def build_daily_report(
 
 class Monitor:
     def __init__(
-        self, data_dir: Any, db_path: Any, th: Any = DEFAULT_THRESHOLDS, drafts_chat: Any = "me"
+        self,
+        data_dir: Any,
+        db_path: Any,
+        th: Any = DEFAULT_THRESHOLDS,
+        drafts_chat: Any = "me",
+        ping_store: Callable[[], None] | None = None,
+        telegram_ok_at: Callable[[], float | None] = lambda: None,
     ) -> None:
         self.data_dir, self.db_path, self.th, self.drafts_chat = (
             Path(data_dir),
@@ -237,6 +246,43 @@ class Monitor:
             drafts_chat,
         )
         self.checked_at = None
+        self.ping_store, self.telegram_ok_at = ping_store, telegram_ok_at
+        self._ready, self._ready_at = False, None
+        self._ready_lock = threading.Lock()  # the probe threads and the service loop both ask
+        self._ping: threading.Thread | None = None
+
+    def ready(self, now: Any = None) -> bool:
+        """Can the service work right now: the last successful Telegram call is recent and the state
+        database answers. Decided once per `check_every_s`, whoever asks, so a hung loop is seen
+        too."""
+        with self._ready_lock:
+            now = time.time() if now is None else now
+            if self._ready_at is None or not 0 <= now - self._ready_at < self.th.check_every_s:
+                self._ready_at = now
+                ok_at = self.telegram_ok_at()
+                telegram = ok_at is not None and now - ok_at < self.th.telegram_age_s
+                database = self._store_answers()
+                if self._ready != (telegram and database):
+                    log.info("readiness: telegram=%s database=%s", telegram, database)
+                self._ready = telegram and database
+            return self._ready
+
+    def _store_answers(self) -> bool:
+        if self.ping_store is None or (self._ping is not None and self._ping.is_alive()):
+            return False  # the previous question is still waiting: no second thread behind it
+        ping, answered = self.ping_store, threading.Event()
+
+        def ask() -> None:
+            try:
+                ping()
+                answered.set()
+            except Exception as e:
+                log.warning("readiness: state database: %s", e)
+
+        self._ping = threading.Thread(target=ask, name="readiness", daemon=True)
+        self._ping.start()
+        self._ping.join(self.th.db_answer_s)
+        return answered.is_set()
 
     def _report_due(self, conn: Any, now: Any) -> Any:
         today = tashkent_day(now)

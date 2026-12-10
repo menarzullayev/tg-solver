@@ -5,6 +5,7 @@ import queue
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +41,7 @@ class McpClient:
         self.command = command or [sys.executable, str(SHIM), name]
         self.proc: Any = None
         self._conn: Any = None
+        self.last_ok: float | None = None  # when a tool call last succeeded (readiness)
         self._id = 0
         self._id_lock = threading.Lock()
         self._conn_lock = threading.RLock()
@@ -146,6 +148,7 @@ class McpClient:
         )
         if res.get("isError"):
             raise McpError(f"{tool}: {text[:500]}")
+        self.last_ok = time.time()
         try:
             return legacy_senders(json.loads(text))
         except json.JSONDecodeError:

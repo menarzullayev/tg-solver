@@ -252,7 +252,14 @@ def main() -> Any:
         return svc.replay(args.replay[0], [int(i) for i in args.replay[1:]])
     lock = single_instance(svc.data)  # noqa: F841 - held for the life of the process
     ops.load_secrets_file()  # off unless TGS_SECRETS_FILE is set; fills env before the hooks read it
-    ops.start_probes(ops.probe_port_from_env())  # off unless TGS_PROBE_PORT is set
+    svc.monitor = health.Monitor(
+        svc.data,
+        svc.data / "state.db",
+        drafts_chat=svc.me,
+        ping_store=svc.store.ping,
+        telegram_ok_at=lambda: svc.tg.last_ok,
+    )
+    ops.start_probes(ops.probe_port_from_env(), svc.monitor.ready)  # off without TGS_PROBE_PORT
     ops.start_sentry()  # off unless SENTRY_DSN is set
     life = lifecycle.Lifecycle(svc.data)
     life.begin()  # reports how the previous run ended
@@ -263,7 +270,6 @@ def main() -> Any:
     if not args.once:
         mirror.start(cfg, svc.data, svc.data / "state.db")  # its own thread and connections
     pruner = housekeeping.Pruner(svc.data, cfg)
-    svc.monitor = health.Monitor(svc.data, svc.data / "state.db", drafts_chat=svc.me)
     while True:
         failed = False
         try:
@@ -282,8 +288,8 @@ def main() -> Any:
         life.heartbeat()
         svc.health_tick()
         if not failed:
-            ops.ready.set()
-            ops.ping_healthchecks()  # no-op unless HEALTHCHECKS_PING_URL is set
+            # no-op unless HEALTHCHECKS_PING_URL is set
+            ops.ping_healthchecks(ready=svc.monitor.ready)
         if args.once:
             life.end("--once done")
             break

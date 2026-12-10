@@ -11,6 +11,7 @@ from sqlalchemy import (
     desc,
     func,
     insert,
+    literal,
     select,
     update,
 )
@@ -101,6 +102,11 @@ class Store:
 
     def close(self) -> None:
         self.db.close()
+
+    def ping(self) -> None:
+        """SELECT 1 on the service's own connection; raises when the database does not answer."""
+        with self.db.transaction() as tx:
+            tx.scalar(select(literal(1)))
 
     def add_usage(
         self, chat: Any, msg_id: Any, stage: Any, model: Any, used: Any, now: Any = None

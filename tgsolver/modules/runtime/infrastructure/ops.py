@@ -1,9 +1,11 @@
 """Operations hooks (0007 PR3). Each is off unless its environment variable is set, so a run
 without them behaves exactly as before.
 
-TGS_PROBE_PORT          loopback probes on 127.0.0.1: /health (process up), /ready (a poll cycle
-                        finished), /metrics (tgs_ready 0|1). A non-number is an error, not "off".
-HEALTHCHECKS_PING_URL   GET after each healthy poll cycle (Healthchecks.io). Unset = no ping.
+TGS_PROBE_PORT          loopback probes on 127.0.0.1: /health (process up), /ready (the
+                        database answers and Telegram answered lately, health.Monitor.ready),
+                        /metrics (tgs_ready 0|1). A non-number is an error, not "off".
+HEALTHCHECKS_PING_URL   GET after each healthy poll cycle while /ready would say yes
+                        (Healthchecks.io). Unset = no ping.
 SENTRY_DSN              Sentry error reporting. Unset = Sentry off.
 TGS_SECRETS_FILE        an sops-encrypted JSON file (secrets/*.enc.json, see .sops.yaml). Its keys
                         fill the environment for names not already set; a sops failure is an error.
@@ -16,23 +18,31 @@ import os
 import subprocess
 import threading
 import urllib.request
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 from tgsolver.modules.runtime.infrastructure.errors import init_error_reporting
 
 log = logging.getLogger(__name__)
-ready = threading.Event()  # set by the service loop after a poll cycle finished without failure
+
+
+class _Server(ThreadingHTTPServer):
+    def __init__(self, port: int, ready: Callable[[], bool]) -> None:
+        super().__init__(("127.0.0.1", port), _Probe)
+        self.ready = ready
 
 
 class _Probe(BaseHTTPRequestHandler):
+    server: _Server
+
     def do_GET(self) -> None:
         if self.path == "/health":
             code, body = 200, "ok\n"
         elif self.path == "/ready":
-            code, body = (200, "ready\n") if ready.is_set() else (503, "not ready\n")
+            code, body = (200, "ready\n") if self.server.ready() else (503, "not ready\n")
         elif self.path == "/metrics":
-            code, body = 200, f"tgs_ready {int(ready.is_set())}\n"
+            code, body = 200, f"tgs_ready {int(self.server.ready())}\n"
         else:
             code, body = 404, "not found\n"
         data = body.encode("utf-8")
@@ -53,17 +63,17 @@ def probe_port_from_env() -> int | None:
     return int(raw)  # ValueError on a typo: a probe that silently stays off is worse than a crash
 
 
-def start_probes(port: int | None) -> ThreadingHTTPServer | None:
+def start_probes(port: int | None, ready: Callable[[], bool]) -> ThreadingHTTPServer | None:
     if port is None:
         return None
-    server = ThreadingHTTPServer(("127.0.0.1", port), _Probe)
+    server = _Server(port, ready)
     threading.Thread(target=server.serve_forever, name="probes", daemon=True).start()
     return server
 
 
-def ping_healthchecks(url: str | None = None) -> None:
+def ping_healthchecks(url: str | None = None, ready: Callable[[], bool] = lambda: True) -> None:
     url = url if url is not None else os.environ.get("HEALTHCHECKS_PING_URL", "")
-    if not url:
+    if not url or not ready():
         return
     try:
         urllib.request.urlopen(url, timeout=10).close()  # noqa: S310 - the owner's own ping URL
