@@ -16,9 +16,9 @@ from tgsolver.modules.telegram.application.ports import NoMediaError, OutboxPort
 from tgsolver.modules.telegram.application.ports import UnrenderedPagesError as UnrenderedPagesError
 from tgsolver.modules.telegram.domain import recent_format
 from tgsolver.modules.telegram.domain.disclosure import NOTES, REACTION_ASK, language_of
+from tgsolver.modules.telegram.domain.figures import figures_text, slideshow
 from tgsolver.modules.telegram.domain.mcp_protocol import McpError
 from tgsolver.modules.telegram.infrastructure import recent
-from tgsolver.modules.telegram.presentation.figures import figures_text, slideshow
 from tgsolver.shared import i18n
 
 log = logging.getLogger("tgsolver")

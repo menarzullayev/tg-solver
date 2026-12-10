@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import pytest
 from test_mirror import FakeTg, msg
 
 from tgsolver.modules.storage.infrastructure import mirror
@@ -15,7 +16,9 @@ def _expect(actual: object, expected: object) -> None:
         raise AssertionError(f"{actual!r} != {expected!r}")
 
 
-def test_mirror_logs_a_user_id_and_never_a_name(tmp_path: Path, caplog) -> None:  # type: ignore[no-untyped-def]
+def test_mirror_logs_a_user_id_and_never_a_name(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     tg = FakeTg(str(tmp_path))
     tg.resolve = {"data": {"id": 555000111, "first_name": NAME}}
     orig = tg.call

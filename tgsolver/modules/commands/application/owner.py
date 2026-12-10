@@ -11,8 +11,8 @@ from tgsolver.modules.storage.domain import stats_text
 from tgsolver.modules.telegram.application.ports import NoMediaError, OutboxPort
 from tgsolver.modules.telegram.domain import control_policy
 from tgsolver.modules.telegram.domain.disclosure import with_note
+from tgsolver.modules.telegram.domain.figures import figures_of, figures_text, slideshow
 from tgsolver.modules.telegram.domain.mcp_protocol import McpError
-from tgsolver.modules.telegram.presentation.figures import figures_of, figures_text, slideshow
 from tgsolver.shared import i18n
 
 log = logging.getLogger("tgsolver")

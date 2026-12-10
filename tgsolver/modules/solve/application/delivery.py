@@ -10,7 +10,7 @@ from tgsolver.modules.solve.application.solving import Reply
 from tgsolver.modules.solve.domain.decision import blocking_reason, draft_reason
 from tgsolver.modules.telegram.application.ports import UnrenderedPagesError
 from tgsolver.modules.telegram.domain.disclosure import with_note, with_warnings
-from tgsolver.modules.telegram.presentation.figures import figures_text
+from tgsolver.modules.telegram.domain.figures import figures_text
 
 log = logging.getLogger("tgsolver")
 

@@ -4,8 +4,7 @@ without them behaves exactly as before.
 TGS_PROBE_PORT          loopback probes on 127.0.0.1: /health (process up), /ready (the
                         database answers and Telegram answered lately, health.Monitor.ready),
                         /metrics (tgs_ready 0|1). A non-number is an error, not "off".
-HEALTHCHECKS_PING_URL   GET after each healthy poll cycle while /ready would say yes
-                        (Healthchecks.io). Unset = no ping.
+HC_PING_KEY             Healthchecks.io ping key, see heartbeat.py. Unset = no ping.
 SENTRY_DSN              Sentry error reporting. Unset = Sentry off.
 TGS_SECRETS_FILE        an sops-encrypted JSON file (secrets/*.enc.json, see .sops.yaml). Its keys
                         fill the environment for names not already set; a sops failure is an error.
@@ -17,7 +16,6 @@ import logging
 import os
 import subprocess
 import threading
-import urllib.request
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
@@ -28,6 +26,9 @@ log = logging.getLogger(__name__)
 
 
 class _Server(ThreadingHTTPServer):
+    # on Windows this option lets a second process take a port that is in use, without an error
+    allow_reuse_address = os.name != "nt"
+
     def __init__(self, port: int, ready: Callable[[], bool]) -> None:
         super().__init__(("127.0.0.1", port), _Probe)
         self.ready = ready
@@ -66,19 +67,13 @@ def probe_port_from_env() -> int | None:
 def start_probes(port: int | None, ready: Callable[[], bool]) -> ThreadingHTTPServer | None:
     if port is None:
         return None
-    server = _Server(port, ready)
+    try:
+        server = _Server(port, ready)
+    except OSError as e:  # a busy port costs the probes, never the bot
+        log.error("probes are off, port %s: %s", port, e)
+        return None
     threading.Thread(target=server.serve_forever, name="probes", daemon=True).start()
     return server
-
-
-def ping_healthchecks(url: str | None = None, ready: Callable[[], bool] = lambda: True) -> None:
-    url = url if url is not None else os.environ.get("HEALTHCHECKS_PING_URL", "")
-    if not url or not ready():
-        return
-    try:
-        urllib.request.urlopen(url, timeout=10).close()  # noqa: S310 - the owner's own ping URL
-    except OSError as e:
-        log.warning("healthchecks ping failed: %s", e)
 
 
 def start_sentry(dsn: str | None = None, transport: Any = None) -> bool:

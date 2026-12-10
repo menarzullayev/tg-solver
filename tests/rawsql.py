@@ -18,7 +18,7 @@ class Row(tuple):
         return tuple.__getitem__(self, key)
 
 
-class Rows(list):  # type: ignore[type-arg]
+class Rows(list[Row]):
     def fetchall(self) -> list[Row]:
         return list(self)
 

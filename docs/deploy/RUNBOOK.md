@@ -78,6 +78,24 @@ uv run --no-sync alembic current
 - Start the previous build. The old build ignores `alembic_version`, and `downgrade` is a no-op, so no
   data is lost either way. The restore is only needed if the new build breaks the bot.
 
+## The release of the engineering standard (0007)
+
+Not deployed by any pull request: a merge changes nothing on the machine that runs the service.
+
+- Minimum commit: the merge commit of the pull request that adds this section. Earlier commits write
+  `service.log` as JSON while the health check still reads the old text lines, so the alert for repeated
+  infrastructure errors stays silent.
+- The start command does not change: `pythonw -m tgsolver.service` from the checkout, as `run.ps1` and
+  `install-autostart.ps1` write it. `prompts/`, `locales/` and `assets/` are read from the checkout, so a
+  wheel alone is not enough.
+- Dependencies: `uv sync --frozen` in the checkout before the start.
+- Database: the procedure above (backup, rehearsal, `alembic upgrade head`).
+- Environment, all optional: `TGS_PROBE_PORT`, `HC_PING_KEY`, `SENTRY_DSN`, `TGS_SECRETS_FILE`.
+  `HC_PING_KEY` replaces `HEALTHCHECKS_PING_URL`, which is no longer read. After the first ping, set the
+  check `tg-solver-service` to period 2 minutes and grace 3 minutes.
+- New on every run: one `get_me` call a minute through the Telegram MCP server.
+- `service.log` is JSON lines. Anything outside this repository that reads the old text lines must change.
+
 ## What this runbook does not cover
 
 - Not run on prod: this is a rehearsal plan only. The rehearsal steps 4–5 are what a deploy operator runs.
@@ -90,7 +108,7 @@ uv run --no-sync alembic current
 - The real file is `secrets/<name>.enc.json`, created by the owner at deploy time with `sops --encrypt`
   using that recipient. It is never committed; `secrets/secrets.example.json` shows the keys.
 - At start, `TGS_SECRETS_FILE=<path to that file>` makes the service decrypt it with `sops --decrypt`
-  and fill each variable that is not already set (`HEALTHCHECKS_PING_URL`, `SENTRY_DSN`). If sops
+  and fill each variable that is not already set (`HC_PING_KEY`, `SENTRY_DSN`). If sops
   fails, the service does not start. Unset, nothing is decrypted.
 - Verify the setup on a copy, never on the live file: decrypt the copy, check the key names, and
   confirm that a value set in the environment wins over the file.

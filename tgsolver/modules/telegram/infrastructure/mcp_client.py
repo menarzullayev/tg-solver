@@ -148,8 +148,10 @@ class McpClient:
         )
         if res.get("isError"):
             raise McpError(f"{tool}: {text[:500]}")
-        self.last_ok = time.time()
         try:
-            return legacy_senders(json.loads(text))
+            out = legacy_senders(json.loads(text))
         except json.JSONDecodeError:
-            return text
+            out = text
+        if not (isinstance(out, str) and "error" in out.lower()):  # some failures come as text
+            self.last_ok = time.time()
+        return out

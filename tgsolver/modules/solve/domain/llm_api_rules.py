@@ -196,29 +196,3 @@ def max_tokens_for(model_id: Any, max_budget_usd: Any) -> Any:
         return DEFAULT_TOKENS
     p_out = PRICES.get(model_id, PRICES["claude-opus-5-5"])[1]
     return int(min(MAX_TOKENS, max(MIN_TOKENS, max_budget_usd / p_out * 1e6 * 0.5)))
-
-
-# ---------- errors ----------
-def translate(model: Any, exc: Any, timeout: Any) -> Any:
-    """LLMError worded for retry.classify_error: infra (retry), timeout, budget/permanent (never),
-    content."""
-    import anthropic
-
-    if isinstance(exc, anthropic.APITimeoutError):
-        return LLMError(f"{model}: timeout after {timeout}s")
-    if isinstance(exc, anthropic.APIConnectionError):
-        return LLMError(f"{model}: connection error ({type(exc).__name__}): {str(exc)[:160]}")
-    if isinstance(exc, anthropic.RateLimitError):
-        return LLMError(f"{model}: rate limit (429): {str(exc)[:160]}")
-    if isinstance(exc, (anthropic.AuthenticationError, anthropic.PermissionDeniedError)):
-        return LLMError(f"{model}: api key rejected ({exc.status_code}): {str(exc)[:160]}")
-    if isinstance(exc, anthropic.APIStatusError):
-        text = str(exc)[:240]
-        if exc.status_code == 529 or exc.status_code >= 500:
-            return LLMError(
-                f"{model}: service unavailable / overloaded ({exc.status_code}): {text}"
-            )
-        if "credit balance" in text.lower():
-            return LLMError(f"{model}: credit balance is too low: {text}")
-        return LLMError(f"{model}: api error {exc.status_code}: {text}")
-    return LLMError(f"{model}: {type(exc).__name__}: {str(exc)[:200]}")

@@ -3,6 +3,7 @@
 import collections
 import datetime as dt
 import itertools
+import json
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -56,7 +57,15 @@ def _local_ts(text: Any) -> Any:
 
 
 def parse_log_line(line: Any) -> Any:
-    """(epoch, level, message) or None for a continuation / malformed line."""
+    """(epoch, level, message) or None for a continuation / malformed line. service.log holds JSON
+    lines; text lines are from a file written before that."""
+    if line.startswith("{"):
+        try:
+            rec = json.loads(line)
+            ts = dt.datetime.fromisoformat(rec["timestamp"]).timestamp()
+            return ts, rec["level"].upper(), str(rec["event"])
+        except ValueError, KeyError, TypeError, AttributeError:
+            return None
     m = LOG_LINE.match(line.rstrip("\r\n"))
     if not m:
         return None

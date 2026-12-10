@@ -7,6 +7,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
+import structlog
+
 from tgsolver.modules.solve.domain import llm_errors
 from tgsolver.modules.solve.domain.smalltalk import is_small_talk
 from tgsolver.modules.storage.domain import retry_policy as policy
@@ -228,15 +230,21 @@ class SchedulerMixin(OutboxPort):
         self.report_failure(key, error)
 
     def run_job(self, batch: Any, run: Any) -> Any:
-        try:
-            run()
-        except Exception as e:  # any failure counts, so no request can loop forever
-            self.job_failed(batch, e)
-        else:
-            if self.cfg.get("retry_queue", True):
-                with self.retry_db() as db:
-                    for r in batch:
-                        self.retry.mark_done(db, (r["chat"], r["id"]))
+        with structlog.contextvars.bound_contextvars(  # on every log line of the job
+            chat_id=batch[0]["chat"],
+            user_id=batch[0]["sender_id"],
+            message_id=batch[-1]["id"],
+            handler="command" if batch[0]["status"] == "cmd" else "request",
+        ):
+            try:
+                run()
+            except Exception as e:  # any failure counts, so no request can loop forever
+                self.job_failed(batch, e)
+            else:
+                if self.cfg.get("retry_queue", True):
+                    with self.retry_db() as db:
+                        for r in batch:
+                            self.retry.mark_done(db, (r["chat"], r["id"]))
 
     def due_jobs(self, jobs: Any) -> Any:
         """Jobs whose retry time has come (or that never failed). Pending ones wait; ones the

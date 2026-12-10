@@ -247,24 +247,21 @@ class Monitor:
         )
         self.checked_at = None
         self.ping_store, self.telegram_ok_at = ping_store, telegram_ok_at
-        self._ready, self._ready_at = False, None
-        self._ready_lock = threading.Lock()  # the probe threads and the service loop both ask
+        self._ready = False
+        self._ready_lock = threading.Lock()  # the probes and the heartbeat ask
         self._ping: threading.Thread | None = None
 
     def ready(self, now: Any = None) -> bool:
         """Can the service work right now: the last successful Telegram call is recent and the state
-        database answers. Decided once per `check_every_s`, whoever asks, so a hung loop is seen
-        too."""
+        database answers."""
         with self._ready_lock:
             now = time.time() if now is None else now
-            if self._ready_at is None or not 0 <= now - self._ready_at < self.th.check_every_s:
-                self._ready_at = now
-                ok_at = self.telegram_ok_at()
-                telegram = ok_at is not None and now - ok_at < self.th.telegram_age_s
-                database = self._store_answers()
-                if self._ready != (telegram and database):
-                    log.info("readiness: telegram=%s database=%s", telegram, database)
-                self._ready = telegram and database
+            ok_at = self.telegram_ok_at()
+            telegram = ok_at is not None and now - ok_at < self.th.telegram_age_s
+            database = self._store_answers()
+            if self._ready != (telegram and database):
+                log.info("readiness: telegram=%s database=%s", telegram, database)
+            self._ready = telegram and database
             return self._ready
 
     def _store_answers(self) -> bool:

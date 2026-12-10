@@ -1,6 +1,6 @@
 # Locales (Fluent)
 
-User-facing bot texts live in `locales/<lang>/<module>.ftl`, rendered by `tgsolver/i18n.py`.
+User-facing bot texts live in `locales/<lang>/<module>.ftl`, rendered by `tgsolver/shared/i18n.py`.
 
 | File | Covers |
 |---|---|
