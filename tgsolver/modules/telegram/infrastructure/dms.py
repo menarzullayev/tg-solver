@@ -6,6 +6,7 @@ service accounts and the owner's accounts are left out too. A chat where the own
 half hour is the owner's own conversation: the service stays out of it.
 """
 
+import logging
 import time
 from typing import Any
 
@@ -14,6 +15,8 @@ from tgsolver.modules.telegram.domain.dm_watch_policy import (
     SERVICE_IDS,
     parse_ids,
 )
+
+log = logging.getLogger("tgsolver")
 
 
 class DMWatch:
@@ -35,10 +38,17 @@ class DMWatch:
     def refresh_contacts(self) -> Any:
         if time.time() - self.contacts_at < self.contacts_every and self.contacts:
             return
-        contacts = parse_ids(self.svc.tg.call("get_contact_ids", {}))
-        if not contacts:
-            # an empty list would make every family chat look like a stranger's: read none instead
-            raise RuntimeError("contact list came back empty")
+        try:
+            contacts = parse_ids(self.svc.tg.call("get_contact_ids", {}))
+            if not contacts:
+                raise RuntimeError("the answer is not a contact list")
+        except Exception as e:
+            if self.contacts:  # the last valid list stays in use; the next scan asks again
+                log.warning("contacts not refreshed: %s", e)
+                return
+            # without a list every family chat would look like a stranger's: read none instead
+            self.active.clear()
+            raise
         self.contacts, self.contacts_at = contacts, time.time()
 
     def allowed(self, chat: Any) -> Any:
@@ -51,6 +61,13 @@ class DMWatch:
         if BOT_NAME.search(chat.get("username") or ""):
             return False
         return uid not in self.contacts
+
+    def must_wait(self) -> bool:
+        """A stored request of a private chat waits while there is no valid contact list."""
+        return self.enabled and not self.contacts
+
+    def is_contact(self, chat: Any) -> bool:
+        return self.enabled and int(chat) in self.contacts
 
     def scan(self) -> Any:
         """Update the set of private chats to poll; the newest chats come first in the list."""

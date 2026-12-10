@@ -5,6 +5,7 @@ from typing import Any
 
 SERVICE_IDS = {777000, 93372553, 42777}  # Telegram notifications, BotFather, Telegram
 BOT_NAME = re.compile(r"bot$", re.I)
+CONTACT_LIST = re.compile(r"Contact IDs:[0-9, ]+")
 TASK_WORDS = re.compile(
     r"masala|misol|yech|ishla(?:b|ng|sh|y)|topi?ng|hisobla|isbotla|soddalashtir|tenglama|tengsizlik|funksiya|hosila|integral|"
     r"limit|determinant|matritsa|vektor|test|savol|variant|javob|formula|grafik|chizma|kimyo|fizika|matematik|"
@@ -29,5 +30,8 @@ def looks_like_a_task(text: Any, media: Any) -> Any:
 
 
 def parse_ids(text: Any) -> Any:
-    """'Contact IDs: 1295, 0, 46438, 0, ...' -> {1295, 46438, ...} (the zeros are padding)."""
-    return {int(x) for x in re.findall(r"\d+", str(text).split(":", 1)[-1]) if int(x) > 0}
+    """'Contact IDs: 1295, 0, 46438, 0, ...' -> {1295, 46438, ...} (the zeros are padding); an empty
+    set for anything else. The server reports a failure as a text too, and its code has digits."""
+    if not isinstance(text, str) or not CONTACT_LIST.fullmatch(text):
+        return set()
+    return {int(x) for x in re.findall(r"[0-9]+", text) if int(x) > 0}

@@ -418,7 +418,11 @@ class SchedulerMixin(OutboxPort):
         if not self.rt.paused:  # commands are deliberate and run even when paused
             batches = []
             for b in self.store.ready_batches(self.cfg["settle_seconds"]):
-                if str(b[0]["sender_id"]) in self.rt.blocked:
+                chat = b[0]["chat"]
+                dm = str(chat).isdigit() and chat not in self.rt.chats and not self.is_me(chat)
+                if dm and self.dms.must_wait():
+                    continue  # stays 'new' until the contacts are known
+                if str(b[0]["sender_id"]) in self.rt.blocked or (dm and self.dms.is_contact(chat)):
                     self.store.finish(
                         b[0]["chat"], b[0]["sender_id"], [r["id"] for r in b], "blocked"
                     )
