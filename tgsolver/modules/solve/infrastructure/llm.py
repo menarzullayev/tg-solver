@@ -14,7 +14,13 @@ import threading
 from pathlib import Path
 from typing import Any, cast
 
-from tgsolver.modules.solve.domain.llm_errors import EFFORTS, MAX_SIDE, LLMError, media_type
+from tgsolver.modules.solve.domain.llm_errors import (
+    EFFORTS,
+    MAX_BYTES,
+    MAX_SIDE,
+    LLMError,
+    media_type,
+)
 
 # What the last run() spent. `last_usage` is kept for single-threaded callers (product.py, tools/);
 # the service runs
@@ -85,8 +91,8 @@ def run(
 
 
 def image_bytes(path: Any) -> Any:
-    """Bytes of an image for the API: a side over MAX_SIDE is scaled down (long photos, scans);
-    others are untouched."""
+    """Bytes of an image for the API: a side over MAX_SIDE is scaled down (long photos, scans), a
+    file over MAX_BYTES (a picture sent as a file) is packed as JPEG; others are untouched."""
     path = Path(path)
     data = path.read_bytes()
     try:
@@ -95,15 +101,18 @@ def image_bytes(path: Any) -> Any:
         from PIL import Image
 
         with Image.open(io.BytesIO(data)) as im:
-            if max(im.size) <= MAX_SIDE:
+            if max(im.size) <= MAX_SIDE and len(data) <= MAX_BYTES:
                 return data
-            k = MAX_SIDE / max(im.size)
+            k = min(1, MAX_SIDE / max(im.size))
             im = cast(Any, im.convert("RGB")).resize(
                 (max(1, round(im.width * k)), max(1, round(im.height * k))),
                 Image.Resampling.LANCZOS,
             )
-            out = io.BytesIO()
-            im.save(out, "JPEG", quality=90)
+            for quality in (90, 75, 60):
+                out = io.BytesIO()
+                im.save(out, "JPEG", quality=quality)
+                if out.tell() <= MAX_BYTES:
+                    break
             return out.getvalue()
     except Exception:
         return data

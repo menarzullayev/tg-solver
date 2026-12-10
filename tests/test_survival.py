@@ -39,9 +39,20 @@ class SurvivalTest(unittest.TestCase):
     def test_a_removed_message_is_seen(self):
         self.assertTrue(survival_policy.gone({"ok": True, "data": [{"id": 5, "empty": True}]}, 5))
         self.assertTrue(survival_policy.gone({"ok": True, "data": []}, 5))
+        self.assertTrue(survival_policy.gone({"ok": True, "data": {"results": []}}, 5))
         self.assertFalse(
             survival_policy.gone({"ok": True, "data": [{"id": 5, "text": "x"}]}, 5)
         )  # NEGATIVE: still there
+
+    def test_a_failed_look_is_neither_there_nor_removed(self):
+        for answer in (
+            {"ok": False, "error": {"code": "CONNECTIONERROR", "message": "lost"}},
+            "Rate limit exceeded (local FloodGate): get_messages is in the 'history' bucket.",
+            "An error occurred (code: MSG-ERR-617).",
+            {},
+            None,
+        ):
+            self.assertIsNone(survival_policy.gone(answer, 5), answer)
 
     def test_the_second_removal_in_a_row_is_flagged(self):
         self.assertFalse(survival.record(self.store, "K", 1, False, T0))

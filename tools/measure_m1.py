@@ -445,9 +445,10 @@ def load_candidates(conf=None, db_path=DB_COPY, media_dirs=None):
 
 def find_media(dirs, chat, msg_id):
     for d in dirs:
-        p = Path(d) / f"{chat}_{msg_id}.jpg"
-        if p.exists():
-            return p
+        for ext in IMAGE_EXTS:
+            p = Path(d) / f"{chat}_{msg_id}{ext}"
+            if p.exists():
+                return p
     return None
 
 

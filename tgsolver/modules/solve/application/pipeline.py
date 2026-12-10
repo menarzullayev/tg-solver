@@ -178,11 +178,7 @@ class ProcessMixin(ServiceState):
     def ask_person(self, chat: Any, target: Any, ids: Any, question: Any) -> Any:
         """Post the question as a plain reply; the tool returns no id, so ours is read back from
         the chat."""
-
-        def listed() -> Any:
-            return self.tg.call("list_messages", {"chat_id": chat, "limit": 20}).get("results", [])
-
-        known = {m["id"] for m in listed()}
+        known = {m["id"] for m in self.listed(chat, 20)}
         res = str(
             self.post(
                 chat, "reply_to_message", {"chat_id": chat, "message_id": target, "text": question}
@@ -194,8 +190,7 @@ class ProcessMixin(ServiceState):
             r"error|fail", res, re.I
         ):
             raise McpError(f"question not sent: {res[:200]}")
-        mine = f"[id={self.cfg['my_user_id']}]"
-        sent = [m["id"] for m in listed() if m["id"] not in known and mine in m.get("sender", "")]
+        sent = self.posted_since(chat, known, 20)
         self.store.record_sent(chat, sent, "question", chat, target, ids, question)
         log.info("%s/%s: asked: %s", chat, target, question)
 

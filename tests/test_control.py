@@ -16,6 +16,8 @@ class FakeTg:
     def __init__(self):
         self.calls, self.inbox, self.known, self.next_id = [], {}, {"grp", "newgrp"}, 9000
 
+    delete_answer = None
+
     def call(self, tool, args, timeout=120):
         self.calls.append((tool, args))
         if tool == "list_messages":
@@ -38,7 +40,7 @@ class FakeTg:
             self.next_id += 1
             return {"sent": True, "message_id": self.next_id, "photos": len(args["photos"])}
         if tool == "delete_message":
-            return "Message deleted."
+            return self.delete_answer or f"Message {args['message_id']} deleted."
         if tool in ("send_file", "send_album"):
             return "Album sent to chat." if tool == "send_album" else "File sent to chat."
         raise AssertionError(tool)
@@ -362,6 +364,33 @@ class ControlTest(unittest.TestCase):
         _, cmd = self.say(".undo", chat="grp", reply_to=rid)
         self.assertEqual(sorted(self.tg.deleted()), sorted([("grp", rid), ("grp", cmd)]))
         self.assertEqual(self.svc.store.sent("grp", rid, "reply"), [])
+
+    def test_a_failed_undo_keeps_the_answer_as_posted(self):
+        for n, answer in enumerate(
+            (
+                "Rate limit exceeded (FloodWait): Telegram requires waiting 30 seconds before "
+                "repeating this operation. Do NOT retry immediately (code: MSG-ERR-617).",
+                "Message 700 is not in chat grp; nothing was deleted.",
+                "An error occurred (code: MSG-ERR-617).",
+                {"ok": False, "error": {"message": "lost"}},
+            )
+        ):
+            with self.subTest(answer=answer):
+                rid = self.reply_from_service()
+                self.tg.delete_answer = answer
+                self.say(".undo", chat="grp", reply_to=rid)
+                self.assertTrue(self.svc.store.sent("grp", rid, "reply"), n)
+
+    def test_the_owner_is_told_when_undo_gives_up(self):
+        rid = self.reply_from_service()
+        self.tg.delete_answer = f"Message {rid} is not in chat grp; nothing was deleted."
+        _, cmd = self.say(".undo", chat="grp", reply_to=rid)
+        for _ in range(3):
+            self.svc.cycle()
+        notices = [a["text"] for a in self.tg.sent("me") if f"t.me/grp/{cmd}" in a["text"]]
+        self.assertEqual(len(notices), 1)
+        self.assertIn("nothing was deleted", notices[0])
+        self.assertTrue(self.svc.store.sent("grp", rid, "reply"))
 
     def test_undo_on_someone_elses_message_deletes_nothing_but_the_command(self):
         answer, cmd = self.say(".undo", chat="grp", reply_to=50)

@@ -13,6 +13,19 @@ from tgsolver.service import Service
 
 ME, STUDENT, FRIEND, BOT = 9, 501, 502, 503
 
+# what the server answers instead of a list: none of it raises
+NOT_A_LIST = (
+    "An error occurred (code: CONTACT-ERR-617).",
+    "An error occurred (code: CONTACT-ERR-617): Telegram returned AUTH_KEY_INVALID (Unauthorized).",
+    "Rate limit exceeded (FloodWait): Telegram requires waiting 30 seconds before repeating this "
+    "operation. Do NOT retry immediately (code: CONTACT-ERR-617).",
+    "Rate limit exceeded (local FloodGate): list_chats is in the 'dialog_sweep' bucket, which is full "
+    "for account a1; retry in 31 s. Nothing was sent.",
+    "No contact IDs found.",
+    "Contact IDs: ",
+    {"ok": False, "error": {"code": "CONNECTIONERROR", "type": "ConnectionError", "message": "5"}},
+)
+
 
 def now(offset=0):
     return datetime.fromtimestamp(time.time() + offset, timezone.utc).isoformat()
@@ -21,11 +34,14 @@ def now(offset=0):
 class FakeTg:
     def __init__(self):
         self.inbox, self.calls, self.contacts = {}, [], f"Contact IDs: {FRIEND}, 0, 77, 0"
+        self.chats_answer = None
 
     def call(self, tool, args, timeout=120):
         self.calls.append((tool, args))
         if tool == "get_contact_ids":
             return self.contacts
+        if tool == "list_chats" and self.chats_answer is not None:
+            return self.chats_answer
         if tool == "list_chats":
             return {
                 "results": [
@@ -120,6 +136,69 @@ class DMTest(unittest.TestCase):
         self.svc.poll()
         self.assertEqual([c for c in self.svc.tg.read() if c != "me"], [])
 
+    def test_a_failed_first_read_of_the_contacts_reads_no_private_chat(self):
+        for answer in NOT_A_LIST:
+            with self.subTest(answer=answer):
+                self.svc.tg.contacts, self.svc.tg.calls = answer, []
+                self.svc.poll()
+                self.assertEqual([c for c in self.svc.tg.read() if c != "me"], [])
+                self.assertEqual(self.svc.dms.contacts, set())
+
+    def test_a_failed_refresh_keeps_the_last_valid_list(self):
+        self.svc.poll()
+        for answer in NOT_A_LIST:
+            with self.subTest(answer=answer):
+                self.svc.dms.contacts_at = 0  # the list is due again
+                self.svc.tg.contacts, self.svc.tg.calls = answer, []
+                self.svc.poll()
+                self.assertEqual(self.svc.dms.contacts, {FRIEND, 77})
+                self.assertEqual([c for c in self.svc.tg.read() if c != "me"], [str(STUDENT)])
+        # tried again at the next scan, not only after dm_contacts_seconds
+        self.svc.tg.contacts = f"Contact IDs: {FRIEND}, {STUDENT}"
+        self.svc.poll()
+        self.assertEqual(self.svc.dms.contacts, {FRIEND, STUDENT})
+        self.assertEqual(self.svc.dms.active, {})
+
+    def test_a_chat_accepted_earlier_is_dropped_without_a_valid_list(self):
+        self.svc.dms.active = {str(STUDENT): 1.0}
+        self.svc.tg.contacts = NOT_A_LIST[0]
+        self.svc.poll()
+        self.assertEqual([c for c in self.svc.tg.read() if c != "me"], [])
+
+    def test_a_failed_list_of_chats_adds_no_chat(self):
+        self.svc.poll()
+        for answer in (*NOT_A_LIST, "No chats found matching the criteria."):
+            with self.subTest(answer=answer):
+                self.svc.tg.chats_answer = answer
+                self.svc.poll()
+                self.assertEqual(list(self.svc.dms.active), [str(STUDENT)])
+
+    def stored_request(self):
+        """A request kept by an earlier run; the service starts again with no list in memory."""
+        self.say(STUDENT, STUDENT, "shu masalani yechib bering")
+        self.svc.poll()
+        self.svc.dms.contacts, self.svc.dms.active = set(), {}
+        self.solved = []
+        self.svc.process = lambda batch: self.solved.append([r["id"] for r in batch])
+
+    def test_a_stored_request_waits_for_a_valid_list(self):
+        self.stored_request()
+        good, self.svc.tg.contacts = self.svc.tg.contacts, NOT_A_LIST[0]
+        self.svc.cycle()
+        self.assertEqual((self.solved, self.batches()), ([], [[11]]))
+        self.svc.tg.contacts = good
+        self.svc.cycle()
+        self.assertEqual(self.solved, [[11]])
+
+    def test_a_stored_request_of_a_contact_is_closed_unanswered(self):
+        self.stored_request()
+        self.svc.tg.contacts = f"Contact IDs: {STUDENT}"
+        self.svc.cycle()
+        self.assertEqual((self.solved, self.batches()), ([], []))
+        self.assertEqual(
+            [r[0] for r in raw(self.svc.store, "SELECT outcome FROM jobs").fetchall()], ["blocked"]
+        )
+
     def test_it_is_off_unless_the_config_turns_it_on(self):
         self.svc.dms.enabled = False
         self.svc.poll()
@@ -164,6 +243,8 @@ class DMTest(unittest.TestCase):
 
     def test_parse_ids(self):
         self.assertEqual(dm_watch_policy.parse_ids("Contact IDs: 1295, 0, 46438, 0"), {1295, 46438})
+        for answer in (*NOT_A_LIST, "Contact IDs: 0, 0", "Contact IDs: 5, 6 (code: GEN-ERR-617)"):
+            self.assertEqual(dm_watch_policy.parse_ids(answer), set(), answer)
 
 
 if __name__ == "__main__":
