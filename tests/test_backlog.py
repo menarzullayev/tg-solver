@@ -1,6 +1,9 @@
 """DECISION-021 items 14 and 17: skipped tasks nobody answered are solved late, one at a time."""
 
+import contextlib
+import io
 import time
+from unittest import mock
 
 from tgsolver import backlog, llm
 from wiring import GROUP, HER, Base
@@ -96,3 +99,45 @@ class RunTest(BacklogBase):
         self.svc.backlog.wait_until = time.time() + 60
         self.svc.cycle()
         self.assertEqual(self.llm.calls, [])
+
+
+class EdgeTest(BacklogBase):
+    def test_no_queue_file_means_an_empty_queue(self):
+        self.assertEqual(self.svc.backlog.load(), {"items": [], "done": []})
+
+    def test_a_chat_without_stale_jobs_gives_no_candidates(self):
+        self.add(11, age_seconds=100)
+        self.assertEqual(self.found(), [])
+
+    def test_an_unexpected_error_drops_the_item_and_keeps_its_text(self):
+        self.stale(11)
+        self.queue(11)
+        boom = RuntimeError("disk gone")
+        with mock.patch.object(self.svc, "process", side_effect=boom):
+            self.svc.cycle()
+        state = self.svc.backlog.load()
+        self.assertEqual(state["items"], [])
+        self.assertEqual(state["done"][0]["outcome"], "error: disk gone")
+
+    def test_add_job_does_not_schedule_a_chat_that_is_not_live(self):
+        self.queue(11)
+        with mock.patch.object(self.svc.rt, "is_live", return_value=False):
+            groups = {}
+            self.svc.backlog.add_job(groups, busy=set())
+        self.assertEqual(groups, {})
+        self.assertFalse(self.svc.backlog.running)
+
+    def test_report_prints_one_line_per_finished_item(self):
+        self.stale(11)
+        self.svc.backlog.save(
+            {
+                "items": [],
+                "done": [{"chat": GROUP, "ids": [11], "outcome": "ignored"}],
+            }
+        )
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            backlog.report(self.svc)
+        lines = out.getvalue().splitlines()
+        self.assertEqual(lines[0], "left 0, done 1")
+        self.assertEqual(lines[1], f"{GROUP} | 11 | ignored | -")
